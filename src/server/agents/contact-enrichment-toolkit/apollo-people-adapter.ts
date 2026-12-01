@@ -36,6 +36,7 @@ import {
   type ApolloOrgResolutionResult,
 } from './apollo-organization-resolver';
 import { cleanCompanySearchName } from './company-search-name-variants';
+import { prioritizeApolloPeople, type ApolloPersonEntry } from './apollo-people-priority';
 
 /**
  * Sentinel reason for the "no real Apollo call was made" branch (missing
@@ -699,10 +700,10 @@ export async function searchApolloPeopleForCompany(
   // AGENT2-AUDIT-FIXES-1 — antes se quedaba con las personas de UN solo intento y descartaba
   // las de los demás (Macrotech 21-10: 10 de RR. HH. y 10 de dirección, sólo se usaron las
   // primeras). Ahora se juntan todas, sin repetir, en el orden de los intentos (RR. HH. primero).
-  const merged: ApolloPerson[] = [];
+  const merged: ApolloPersonEntry[] = [];
   const mergedKeys = new Set<string>();
   const contributingAttempts: string[] = [];
-  const addToMerged = (people: ApolloPerson[], attemptName: string) => {
+  const addToMerged = (people: ApolloPerson[], attemptName: string, fromLocationAttempt: boolean) => {
     let added = 0;
     for (const person of people) {
       if (!isNormalizablePerson(person)) continue;
@@ -711,7 +712,7 @@ export async function searchApolloPeopleForCompany(
         [person.first_name, person.last_name, person.title].map((v) => v?.trim().toLowerCase() ?? '').join('|');
       if (mergedKeys.has(key)) continue;
       mergedKeys.add(key);
-      merged.push(person);
+      merged.push({ person, fromLocationAttempt });
       added += 1;
     }
     if (added > 0) contributingAttempts.push(attemptName);
@@ -776,7 +777,7 @@ export async function searchApolloPeopleForCompany(
       filters: plan.filters,
       rawResultsCount: capped.length,
     });
-    addToMerged(capped, plan.name);
+    addToMerged(capped, plan.name, /\blocation=/.test(plan.filters));
 
     // Stop early por revisables: detenemos si ya tenemos suficientes candidatos
     // de calidad. Usa TARGET_REVIEWABLE_CONTACTS (no >0) para evitar parar
@@ -817,14 +818,18 @@ export async function searchApolloPeopleForCompany(
     chosenAttempt = bestAttempt;
   }
 
-  // Con más de un intento aportando gente, el runner recibe a todos (revisables primero).
+  // Con más de un intento aportando gente, el runner recibe a los mejores de todos.
+  // AGENT2A-APOLLO-PEOPLE-PRIORITY-1 — antes: revisables primero y luego el orden de llegada,
+  // así que el intento por país llenaba los 10 y los directores regionales de los demás
+  // intentos se perdían (Levi's México 30-11). Ahora: revisables → del país/región → más senior.
   if (contributingAttempts.length > 1) {
-    const reviewableFirst = [
-      ...merged.filter((person) => countReviewablePeople([person]) > 0),
-      ...merged.filter((person) => countReviewablePeople([person]) === 0),
-    ];
+    const prioritized = prioritizeApolloPeople(
+      merged,
+      apolloLocation,
+      (person) => countReviewablePeople([person]) > 0,
+    );
     // Mismo tope de siempre (10): cambia QUIÉNES entran, no cuántos.
-    chosen = reviewableFirst.slice(0, perPage);
+    chosen = prioritized.slice(0, perPage);
     chosenAttempt = contributingAttempts.join('+');
   }
 
