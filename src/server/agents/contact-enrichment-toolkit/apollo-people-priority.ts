@@ -40,9 +40,20 @@ function escapeRegExp(value: string): string {
 /** True si la persona pertenece al país buscado o a su región. */
 export function isLocalToSearch(entry: ApolloPersonEntry, apolloLocation: string | null): boolean {
   if (entry.fromLocationAttempt) return true;
+  return isLocalProfile(entry.person, apolloLocation);
+}
+
+export interface LocalityProfile {
+  country?: string | null;
+  title?: string | null;
+  headline?: string | null;
+}
+
+/** True si el país del perfil es el buscado o su cargo nombra la región/el país. */
+export function isLocalProfile(profile: LocalityProfile, apolloLocation: string | null): boolean {
   const location = normalize(apolloLocation);
-  if (location && normalize(entry.person.country) === location) return true;
-  const roleText = normalize([entry.person.title, entry.person.headline].filter(Boolean).join(' '));
+  if (location && normalize(profile.country) === location) return true;
+  const roleText = normalize([profile.title, profile.headline].filter(Boolean).join(' '));
   if (!roleText) return false;
   if (REGION_PATTERN.test(roleText)) return true;
   return !!location && new RegExp(`\\b${escapeRegExp(location)}\\b`).test(roleText);
