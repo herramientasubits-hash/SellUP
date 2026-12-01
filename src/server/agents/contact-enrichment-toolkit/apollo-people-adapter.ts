@@ -301,6 +301,12 @@ export interface ApolloPeopleAdapterResult {
    * recién entonces recorta, para que los conocidos no ocupen cupo. Ausente ⇒ usar `people`.
    */
   candidatePool?: ApolloPerson[];
+  /**
+   * AGENT2A-APOLLO-LOCAL-NO-COUNTRY-1 — `person_id` de quienes llegaron por un intento filtrado
+   * por país. La búsqueda gratuita no trae el país de la persona; ésta es la única prueba de que
+   * es del país antes de pagar por completarla. Ausente ⇒ no hubo filtro de país.
+   */
+  locationAttemptPersonIds?: string[];
   /** Guardrail de presupuesto de búsqueda (Hito 17A.6D). Siempre presente en runtime. */
   searchGuardrail?: SearchGuardrailMeta;
   /** Resolución de organización Apollo (Hito 17A.8A). Presente cuando se ejecutó el resolver. */
@@ -916,6 +922,13 @@ export async function searchApolloPeopleForCompany(
     status: 'success',
     people: chosen,
     ...(candidatePool ? { candidatePool } : {}),
+    ...(personLocations
+      ? {
+          locationAttemptPersonIds: merged
+            .filter((entry) => entry.fromLocationAttempt && entry.person.id?.trim())
+            .map((entry) => entry.person.id.trim()),
+        }
+      : {}),
     attempts,
     chosenAttempt,
     searchGuardrail: {

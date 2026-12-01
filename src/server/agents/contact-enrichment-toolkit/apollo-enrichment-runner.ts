@@ -1034,8 +1034,19 @@ export async function executeContactEnrichmentApolloRun(
   // del país, tiene cargo regional (Latam, Latin America…) o no trae país. Los demás siguen
   // contados y, si ya traen canal, siguen yendo a revisión: sólo no se paga por completarlos.
   const searchLocation = mapCountryCodeToApolloLocation(run.company_country_code);
-  const isCompletableHere = (contact: NormalizedApolloContact) =>
-    !searchLocation || !contact.country?.trim() || isLocalProfile(contact, searchLocation);
+  // AGENT2A-APOLLO-LOCAL-NO-COUNTRY-1 (Levi's México 01-12) — la búsqueda gratuita no trae el
+  // país, así que «sin país ⇒ se completa» dejó pasar a una Country Manager de Filipinas. Sin
+  // país, sólo se completa a quien llegó por el intento filtrado por país (o cargo regional).
+  const fromCountryAttempt = apollo.locationAttemptPersonIds
+    ? new Set(apollo.locationAttemptPersonIds)
+    : null;
+  const isCompletableHere = (contact: NormalizedApolloContact) => {
+    if (!searchLocation || isLocalProfile(contact, searchLocation)) return true;
+    if (contact.country?.trim()) return false;
+    if (!fromCountryAttempt) return true; // sin dato de procedencia: como antes
+    const personId = contact.sourceContactId?.trim();
+    return !!personId && fromCountryAttempt.has(personId);
+  };
   const skippedNonLocal = classified.filter(
     ({ contact, relevance }) =>
       !isCompletableHere(contact) && (relevance.shouldInsertForReview || relevance.matchedCategory !== null),
