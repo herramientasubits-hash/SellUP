@@ -14,6 +14,7 @@ import type { UpdateAgentRunInput } from '@/modules/usage-tracking/types';
 import type { ContactEnrichmentRunStatus } from '@/modules/contact-enrichment/types';
 import {
   searchApolloPeopleForCompany,
+  mapCountryCodeToApolloLocation,
   DEFAULT_MAX_CANDIDATES,
   APOLLO_NOT_CONNECTED_REASON,
   APOLLO_PEOPLE_SEARCH_CREDITS,
@@ -45,6 +46,7 @@ import {
   titleAfterEmploymentCheck,
 } from '@/modules/contact-enrichment/current-employment-check';
 import { isAlreadyKnownContact } from './known-contact-precheck';
+import { isLocalProfile } from './apollo-people-priority';
 import {
   completeContactWithApollo,
   isActionableContactCandidate,
@@ -69,6 +71,7 @@ import { claimContactEnrichmentAttemptForExecution } from './contact-enrichment-
 import {
   applyProviderNativeNoveltyGate,
   readKnownProviderNativeIdentities,
+  selectKnownNativeIdsForCompanyScope,
   type KnownProviderIdentityLoaderV1,
   type ProviderNoveltyGateObservabilityV1,
 } from './provider-native-novelty-gate';
@@ -387,6 +390,8 @@ interface RelevanceFilterSummary {
 interface ContactCompletionSummary {
   /** AGENT2-KNOWN-CONTACT-PRECHECK-1 — no completados porque ya eran contacto de la empresa. */
   skipped_already_known_count: number;
+  /** AGENT2A-APOLLO-LOCAL-COMPLETION-1 — no completados por ser de fuera del país/región. */
+  skipped_non_local_count: number;
   eligible_count: number;
   /** Perfiles insufficient_data prometedores que entraron a completion (Hito 17A.8B). */
   eligible_from_insufficient_data_count: number;
@@ -758,6 +763,24 @@ export async function executeContactEnrichmentApolloRun(
     companyDomain: run.company_domain,
     companyCountryCode: run.company_country_code,
     maxCandidates: DEFAULT_MAX_CANDIDATES,
+    // AGENT2A-APOLLO-COUNTRY-PAGES-1 — para pedir más páginas del país si la 1 ya está vista.
+    findKnownPersonIds: async (personIds) => {
+      const { rows, lookupError } = await loadKnownProviderIdentities({
+        provider: 'apollo',
+        nativeIds: personIds,
+        excludeRunId: runId,
+      });
+      if (lookupError) throw new Error(lookupError);
+      return selectKnownNativeIdsForCompanyScope(
+        'apollo',
+        {
+          accountId: run.account_id ?? null,
+          hubspotCompanyId: run.hubspot_company_id ?? null,
+          companyDomain: run.company_domain ?? null,
+        },
+        rows,
+      ).knownNativeIds;
+    },
   });
 
   // 5'. Resolver la organización cuesta créditos de la búsqueda de empresas de
@@ -1006,13 +1029,29 @@ export async function executeContactEnrichmentApolloRun(
   //     - 17A.8B: perfiles insufficient_data con señal HR también entran a completion
   //       si hay cupo y tienen identidad mínima para people/match.
   const unitCost = await loadApolloUnitCost();
-  const selected = selectCandidatesForCompletion(reviewableClassified, MAX_COMPLETION_CANDIDATES);
+  // AGENT2A-APOLLO-LOCAL-COMPLETION-1 (Levi's México 01-12) — se pagaron 5 créditos por la CEO
+  // global, EE. UU., Australia e Indonesia. Con país en la empresa, sólo se completa a quien es
+  // del país, tiene cargo regional (Latam, Latin America…) o no trae país. Los demás siguen
+  // contados y, si ya traen canal, siguen yendo a revisión: sólo no se paga por completarlos.
+  const searchLocation = mapCountryCodeToApolloLocation(run.company_country_code);
+  const isCompletableHere = (contact: NormalizedApolloContact) =>
+    !searchLocation || !contact.country?.trim() || isLocalProfile(contact, searchLocation);
+  const skippedNonLocal = classified.filter(
+    ({ contact, relevance }) =>
+      !isCompletableHere(contact) && (relevance.shouldInsertForReview || relevance.matchedCategory !== null),
+  ).length;
+  const selected = selectCandidatesForCompletion(
+    reviewableClassified.filter(({ contact }) => isCompletableHere(contact)),
+    MAX_COMPLETION_CANDIDATES,
+  );
 
   // 17A.8B: perfiles insufficient_data prometedores (señal HR + identidad mínima).
-  const allClassifiedAsCandidates: ClassifiedCandidate[] = classified.map((c) => ({
-    contact: c.contact,
-    relevance: c.relevance,
-  }));
+  const allClassifiedAsCandidates: ClassifiedCandidate[] = classified
+    .filter((c) => isCompletableHere(c.contact))
+    .map((c) => ({
+      contact: c.contact,
+      relevance: c.relevance,
+    }));
   const selectedInsufficients = selectInsufficientsForCompletion(
     allClassifiedAsCandidates,
     selected.length,
@@ -1053,6 +1092,7 @@ export async function executeContactEnrichmentApolloRun(
 
   const completionSummary: ContactCompletionSummary = {
     skipped_already_known_count: skippedAlreadyKnown,
+    skipped_non_local_count: skippedNonLocal,
     eligible_count: selected.length,
     eligible_from_insufficient_data_count: selectedInsufficients.length,
     attempted_count: 0,
