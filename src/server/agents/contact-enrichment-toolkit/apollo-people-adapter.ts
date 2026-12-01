@@ -207,6 +207,12 @@ export interface ApolloPeopleAdapterInput {
   companyDomain?: string | null;
   companyCountryCode?: string | null;
   maxCandidates?: number;
+  /**
+   * AGENT2A-APOLLO-COUNTRY-PAGES-1 — dice qué `person_id` de Apollo ya vio SellUp para esta
+   * empresa. Con él, si la página 1 del intento por país ya está vista, se piden las páginas
+   * siguientes (la búsqueda es gratis). Sin él, sólo la página 1, como siempre.
+   */
+  findKnownPersonIds?: (personIds: string[]) => Promise<ReadonlySet<string>>;
 }
 
 export interface ApolloProviderUsage {
@@ -383,12 +389,61 @@ interface AttemptPlan {
   params: SearchPeopleParams;
 }
 
+interface ExtraCountryPagesInput {
+  plan: ExecutablePlan | undefined;
+  attempts: ApolloSearchAttemptMeta[];
+  merged: readonly ApolloPersonEntry[];
+  perPage: number;
+  findKnownPersonIds?: (personIds: string[]) => Promise<ReadonlySet<string>>;
+  addToMerged: (people: ApolloPerson[], attemptName: string, fromLocationAttempt: boolean) => void;
+}
+
+/** Pide páginas 2… del intento por país mientras falte gente nueva del país. Devuelve los crudos. */
+async function fetchExtraCountryPages(input: ExtraCountryPagesInput): Promise<number> {
+  const { plan, attempts, merged, perPage, findKnownPersonIds, addToMerged } = input;
+  if (!plan || !findKnownPersonIds) return 0;
+  const firstPage = attempts.find((attempt) => attempt.attempt === plan.name);
+  if (!firstPage || firstPage.rawResultsCount < perPage) return 0; // el país no tiene más
+
+  let raw = 0;
+  for (let page = 2; page <= MAX_EXTRA_COUNTRY_PAGES + 1; page += 1) {
+    const localIds = merged.filter((entry) => entry.fromLocationAttempt).map((entry) => entry.person.id);
+    let known: ReadonlySet<string>;
+    try {
+      known = await findKnownPersonIds(localIds);
+    } catch {
+      return raw; // sin saber quién está visto no se pagina: mejor la página 1 que adivinar
+    }
+    if (localIds.filter((id) => !known.has(id)).length >= perPage) return raw;
+
+    let result: ApolloSearchResult<ApolloPerson>;
+    try {
+      result = await plan.execute(page);
+    } catch {
+      return raw;
+    }
+    if (!result.success) return raw;
+    const data = result.data ?? [];
+    raw += data.length;
+    attempts.push({ attempt: `${plan.name}_page${page}`, filters: `${plan.filters}; page=${page}`, rawResultsCount: data.length });
+    addToMerged(data, `${plan.name}_page${page}`, true);
+    if (data.length < perPage) return raw; // última página del país
+  }
+  return raw;
+}
+
 /** Un intento listo para ejecutar, venga de los planes de siempre o de los documentados (v2). */
 interface ExecutablePlan {
   name: string;
   filters: string;
-  execute: () => Promise<ApolloSearchResult<ApolloPerson>>;
+  execute: (page?: number) => Promise<ApolloSearchResult<ApolloPerson>>;
 }
+
+/**
+ * AGENT2A-APOLLO-COUNTRY-PAGES-1 — páginas extra (2…6) del intento por país cuando las de antes
+ * ya están vistas. Gratis (People Search = 0 créditos); acotado para no martillar a Apollo.
+ */
+export const MAX_EXTRA_COUNTRY_PAGES = 5;
 
 /**
  * Construye planes de intento cuando se resolvió un organization_id de Apollo.
@@ -680,11 +735,15 @@ export async function searchApolloPeopleForCompany(
     : [];
   const plans: ExecutablePlan[] =
     documentedPlans.length > 0
-      ? documentedPlans.map((plan) => ({ name: plan.name, filters: plan.filters, execute: () => searchPeopleByQuery(plan.query) }))
+      ? documentedPlans.map((plan) => ({
+          name: plan.name,
+          filters: plan.filters,
+          execute: (page = 1) => searchPeopleByQuery({ ...plan.query, page }),
+        }))
       : buildAttemptPlans(input, perPage, resolvedOrgId, personLocations).map((plan) => ({
           name: plan.name,
           filters: plan.filters,
-          execute: () => searchPeople(plan.params),
+          execute: (page = 1) => searchPeople({ ...plan.params, page }),
         }));
 
   const attempts: ApolloSearchAttemptMeta[] = [];
@@ -816,6 +875,18 @@ export async function searchApolloPeopleForCompany(
   if (stoppedEarlyReason === null) {
     stoppedEarlyReason = 'all_attempts_exhausted';
   }
+
+  // AGENT2A-APOLLO-COUNTRY-PAGES-1 (Levi's México 01-12) — Apollo devuelve siempre la misma
+  // página 1 del país; tras dos búsquedas ya estaba vista y sólo quedaba gente de otros países.
+  // Si quedan menos de `perPage` personas del país sin ver, se piden las páginas siguientes.
+  totalRaw += await fetchExtraCountryPages({
+    plan: plans.find((plan) => /\blocation=/.test(plan.filters)),
+    attempts,
+    merged,
+    perPage,
+    findKnownPersonIds: input.findKnownPersonIds,
+    addToMerged,
+  });
 
   // Ningún intento trajo revisables: devuelve el mejor por normalizables para
   // que el runner los clasifique y cuente como filtrados (o [] si todos vacíos).
