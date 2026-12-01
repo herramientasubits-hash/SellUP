@@ -19,6 +19,10 @@ function normalize(value: string | null | undefined): string {
     .toLowerCase();
 }
 
+/** Nivel del gerente de un punto de venta (tienda, sucursal…): gerencia. */
+const STORE_MANAGEMENT_RANK = 3;
+const POINT_OF_SALE_PATTERN = /\b(store|stores|tienda|tiendas|sucursal|branch|boutique|outlet|shop|punto de venta|loja|agencia)\b/;
+
 /** Reglas por orden de prioridad; la primera que coincide define el nivel. */
 const RANK_RULES: Array<{ rank: number; pattern: RegExp }> = [
   {
@@ -37,6 +41,12 @@ const RANK_RULES: Array<{ rank: number; pattern: RegExp }> = [
  * si no la hay o no se reconoce, el título del cargo.
  */
 export function seniorityRank(seniority: string | null | undefined, title?: string | null): number {
+  // AGENT2A-APOLLO-STORE-MANAGER-1 — el gerente de una tienda o sucursal es gerencia, no la
+  // dirección de la empresa, aunque el cargo diga «General Manager» o el proveedor lo suba.
+  const normalizedTitle = normalize(title);
+  if (POINT_OF_SALE_PATTERN.test(normalizedTitle) && /\b(manager|gerente|director|directora)\b/.test(normalizedTitle)) {
+    return STORE_MANAGEMENT_RANK;
+  }
   for (const source of [normalize(seniority), normalize(title)]) {
     if (!source) continue;
     for (const rule of RANK_RULES) {

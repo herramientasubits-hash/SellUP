@@ -289,6 +289,12 @@ export interface ApolloPeopleAdapterResult {
   attempts: ApolloSearchAttemptMeta[];
   /** Nombre del intento del que provienen `people` (para trazabilidad). */
   chosenAttempt?: string | null;
+  /**
+   * AGENT2A-APOLLO-KNOWN-FIRST-1 — todas las personas de los intentos (sin repetir), ya
+   * ordenadas como `people` pero SIN el recorte a 10. El runner quita aquí a los ya vistos y
+   * recién entonces recorta, para que los conocidos no ocupen cupo. Ausente ⇒ usar `people`.
+   */
+  candidatePool?: ApolloPerson[];
   /** Guardrail de presupuesto de búsqueda (Hito 17A.6D). Siempre presente en runtime. */
   searchGuardrail?: SearchGuardrailMeta;
   /** Resolución de organización Apollo (Hito 17A.8A). Presente cuando se ejecutó el resolver. */
@@ -822,6 +828,7 @@ export async function searchApolloPeopleForCompany(
   // AGENT2A-APOLLO-PEOPLE-PRIORITY-1 — antes: revisables primero y luego el orden de llegada,
   // así que el intento por país llenaba los 10 y los directores regionales de los demás
   // intentos se perdían (Levi's México 30-11). Ahora: revisables → del país/región → más senior.
+  let candidatePool: ApolloPerson[] | undefined;
   if (contributingAttempts.length > 1) {
     const prioritized = prioritizeApolloPeople(
       merged,
@@ -830,12 +837,14 @@ export async function searchApolloPeopleForCompany(
     );
     // Mismo tope de siempre (10): cambia QUIÉNES entran, no cuántos.
     chosen = prioritized.slice(0, perPage);
+    candidatePool = prioritized;
     chosenAttempt = contributingAttempts.join('+');
   }
 
   return {
     status: 'success',
     people: chosen,
+    ...(candidatePool ? { candidatePool } : {}),
     attempts,
     chosenAttempt,
     searchGuardrail: {

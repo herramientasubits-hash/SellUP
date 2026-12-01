@@ -922,7 +922,9 @@ export async function executeContactEnrichmentApolloRun(
 
   // 6. Normalizar
   const rawResultsCount = apollo.providerUsage?.rawResultsCount ?? apollo.people.length;
-  const { normalized } = normalizeApolloPeople(apollo.people);
+  // AGENT2A-APOLLO-KNOWN-FIRST-1 — con varios intentos se normaliza la lista COMPLETA (hasta 30,
+  // ya ordenada); el recorte a 10 ocurre después de quitar a los ya vistos (ver 6c).
+  const { normalized } = normalizeApolloPeople(apollo.candidatePool ?? apollo.people);
 
   // 6b. PRE-PAID PROVIDER-NATIVE NOVELTY GATE
   //     (AGENT2A-PROVIDER-NOVELTY-AND-REUSE-GATE-1)
@@ -959,8 +961,22 @@ export async function executeContactEnrichmentApolloRun(
     excludeRunId: runId,
     loadKnownIdentities: loadKnownProviderIdentities,
   });
-  const novelNormalized = noveltyGate.novel;
   const providerIdentityNovelty = noveltyGate.observability;
+
+  // 6c. AGENT2A-APOLLO-KNOWN-FIRST-1 (Levi's México 01-12) — antes los ya vistos se quitaban
+  //     DESPUÉS de recortar a 10: 5 de los 10 cupos eran personas de la corrida anterior y 2 de
+  //     los 5 de completado eran contactos que ya estaban en HubSpot. Ahora se quitan primero
+  //     (person_id ya visto en 6b; contacto ya conocido por nombre aquí) y recién entonces se
+  //     recorta, con el MISMO tope de 10. Los conocidos por nombre nunca se completan ni se
+  //     insertan (el deduplicador los descartaba igual).
+  const knownByName = noveltyGate.novel.filter((contact) =>
+    isAlreadyKnownContact(contact, dedupSnapshot.existingContactNames),
+  );
+  // El recorte sólo aplica a la lista completa; `people` ya viene recortada por el adaptador.
+  const novelCap = apollo.candidatePool ? DEFAULT_MAX_CANDIDATES : Number.POSITIVE_INFINITY;
+  const novelNormalized = noveltyGate.novel
+    .filter((contact) => !knownByName.includes(contact))
+    .slice(0, novelCap);
 
   // 7. Clasificar relevancia/calidad. Solo los revisables avanzan a completado/
   //    dedup/inserción; los demás se contabilizan (relevance_filter) sin payload crudo.
@@ -1011,7 +1027,7 @@ export async function executeContactEnrichmentApolloRun(
   const allForCompletion = poolForCompletion.filter(
     (item) => !isAlreadyKnownContact(item.contact, dedupSnapshot.existingContactNames),
   );
-  const skippedAlreadyKnown = poolForCompletion.length - allForCompletion.length;
+  const skippedAlreadyKnown = knownByName.length + (poolForCompletion.length - allForCompletion.length);
 
   // Actualizar relevance_filter con los insufficient enviados a completion.
   relevanceFilter.sent_to_completion_from_insufficient_count = selectedInsufficients.length;
