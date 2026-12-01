@@ -22,6 +22,8 @@
 import { createClient as createAdminClient } from '@supabase/supabase-js';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { fetchHubSpotWithRetry } from '@/server/integrations/hubspot-rate-limit';
+import { hubspotCompanyUrl } from '@/components/contact-enrichment/hubspot-company-url';
+import { getHubSpotPortalId } from '@/server/agents/prospecting-toolkit/hubspot-duplicate-checker';
 import { colombiaOfficialTaxProvider, checkIsColombiaProviderConfigured, SocrataDebugInfo } from './tax-identifier-providers/colombia';
 
 // ── Types ──────────────────────────────────────────────────────
@@ -441,7 +443,10 @@ export async function lookupTaxIdentifierForCandidate({
   if (hsCompanyId) {
     const hsConnected = await isHubSpotConnected();
     if (hsConnected) {
-      const hsFiscalProps = await readHubSpotCompanyFiscalProperties(hsCompanyId);
+      const [hsFiscalProps, hsPortalId] = await Promise.all([
+        readHubSpotCompanyFiscalProperties(hsCompanyId),
+        getHubSpotPortalId().catch(() => null),
+      ]);
       if (hsFiscalProps) {
         const hsTaxId = extractFiscalFromHsProps(hsFiscalProps, countryCode);
         if (hsTaxId) {
@@ -456,7 +461,8 @@ export async function lookupTaxIdentifierForCandidate({
               legal_name: hsCompanyName,
               source_name: 'HubSpot CRM (read-only)',
               source_type: 'hubspot',
-              source_url: `https://app.hubspot.com/contacts/companies/${hsCompanyId}`,
+              // HUBSPOT-RECORD-LINKS: la ruta sin portal no abre nada; sin portal, sin enlace.
+              source_url: hubspotCompanyUrl(hsCompanyId, hsPortalId),
               evidence_text: `Identificador fiscal leído de empresa HubSpot ID ${hsCompanyId}${hsCompanyName ? `: ${hsCompanyName}` : ''}.`,
               confidence: 'medium',
               match_reason: `Empresa vinculada en HubSpot (ID: ${hsCompanyId}) tiene identificador fiscal registrado.`,

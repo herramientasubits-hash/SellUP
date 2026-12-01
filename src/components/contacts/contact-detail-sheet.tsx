@@ -57,6 +57,8 @@ import { ContactHubSpotSyncBadge } from './contact-hubspot-sync-badge';
 import { HubSpotActivitySection, useHubSpotActivity } from '@/components/hubspot/hubspot-activity';
 import { HubSpotPropertiesDisclosure } from '@/components/hubspot/hubspot-properties-section';
 import { hubspotContactUrl } from '@/components/contact-enrichment/hubspot-company-url';
+import { useHubSpotPortalId } from '@/components/hubspot/use-hubspot-portal-id';
+import { ViewContactInHubSpotButton } from '@/components/hubspot/view-in-hubspot-button';
 // Comentarios y alertas (168): una pestaña con el hilo y una marca junto a cada dato.
 import { useRecordComments } from '@/components/record-comments/use-record-comments';
 import {
@@ -288,6 +290,8 @@ export function ContactDetailSheet({ contactId, open, onClose }: ContactDetailSh
   // HubSpot (dueña 17-11): su actividad (pestaña Actividad) y todos sus datos (plegados en Resumen).
   const hubspotContactId = open && contact?.id === contactId ? contact?.hubspot_contact_id ?? null : null;
   const hubspotActivity = useHubSpotActivity('contact', tab === 'actividad' ? hubspotContactId : null);
+  // HUBSPOT-RECORD-LINKS — portal para los enlaces a HubSpot de esta ficha.
+  const hubspotPortalId = useHubSpotPortalId();
 
   return (
     <>
@@ -465,7 +469,11 @@ export function ContactDetailSheet({ contactId, open, onClose }: ContactDetailSh
                 {/* Resumen */}
                 <TabsContent value="resumen" className="space-y-4">
                   <div className="grid gap-4 md:grid-cols-2">
-                    <DrawerSection title="Datos de contacto" icon={Mail}>
+                    <DrawerSection
+                      title="Datos de contacto"
+                      icon={Mail}
+                      action={<ViewContactInHubSpotButton hubspotContactId={contact.hubspot_contact_id} />}
+                    >
                       {/* AGENT2A-CONTACT-PAGE-ACTIONS — la MISMA pieza que la página del
                           contacto: correo, teléfonos, LinkedIn, revelar, «Verificar correo»,
                           cambio de empresa y fusión en HubSpot. */}
@@ -514,7 +522,7 @@ export function ContactDetailSheet({ contactId, open, onClose }: ContactDetailSh
                   <HubSpotPropertiesDisclosure
                     kind="contact"
                     hubspotId={hubspotContactId}
-                    hubspotUrl={hubspotContactId ? hubspotContactUrl(hubspotContactId, null) : null}
+                    hubspotUrl={hubspotContactId ? hubspotContactUrl(hubspotContactId, hubspotPortalId) : null}
                   />
                 </TabsContent>
 
@@ -552,7 +560,7 @@ export function ContactDetailSheet({ contactId, open, onClose }: ContactDetailSh
                       <HubSpotActivitySection
                         state={hubspotActivity.state}
                         onRetry={hubspotActivity.retry}
-                        hubspotUrl={hubspotContactUrl(hubspotContactId, null)}
+                        hubspotUrl={hubspotContactUrl(hubspotContactId, hubspotPortalId)}
                       />
                     </div>
                   )}

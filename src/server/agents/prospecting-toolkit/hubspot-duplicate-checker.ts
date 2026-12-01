@@ -34,6 +34,7 @@ import {
   type HubSpotAvailability,
 } from '@/server/integrations/hubspot-free-company-policy';
 import { fetchHubSpotWithRetry } from '@/server/integrations/hubspot-rate-limit';
+import { hubspotCompanyUrl } from '@/components/contact-enrichment/hubspot-company-url';
 import {
   buildHubSpotDomainFilterGroups,
   describeHubSpotDomainMatch,
@@ -817,7 +818,7 @@ export async function checkHubSpotDuplicates(
     for (const match of matches) {
       if (match.matchedId && (match.status === 'existing_in_hubspot' || match.status === 'possible_duplicate')) {
         const fullProps = await getHubSpotCompanyProperties(token, match.matchedId);
-        const hubspotUrl = portalId && match.matchedId ? `https://app.hubspot.com/contacts/${portalId}/company/${match.matchedId}` : null;
+        const hubspotUrl = match.matchedId ? hubspotCompanyUrl(match.matchedId, portalId) : null;
         
         // `matched_by` (dominio secundario, NIT sin ámbito…) sobrevive al reemplazo por la
         // ficha completa: es lo que permite medir cuántas llegan por un secundario.

@@ -21,6 +21,11 @@ import { canActOnAccount, canActOnContact } from '@/modules/access/record-scope.
 import { resolveAccountForEnrichmentRequest } from '@/modules/contact-enrichment/request-account-resolution-core';
 import { importHubSpotContactAsApprovedCandidate } from '@/modules/contact-enrichment/hubspot-contact-import.server';
 import { missingChannelsLabel } from '@/modules/contact-enrichment/hubspot-contact-import-core';
+import {
+  openHubSpotContactForReviewOnServer,
+  rejectHubSpotContactOnServer,
+} from '@/modules/contact-enrichment/hubspot-contact-review.server';
+import { getContactCandidateSheetFlags, type AccountOtherSourcesSheetFlags } from '@/modules/contact-enrichment/actions';
 import { buildHubSpotAccountResolutionDeps } from '@/server/agents/contact-enrichment-toolkit/hubspot-account-resolution-deps';
 import { mapCountryToCode } from '@/server/agents/contact-enrichment-toolkit/company-resolver-core';
 import {
@@ -216,4 +221,79 @@ export async function importHubSpotContact(
     missing: await missingOnContact(saved.contactId),
     approvedFromReview: saved.via === 'pending_candidate_approved',
   };
+}
+
+// ============================================================================
+// AGENT1-HUBSPOT-CONTACTS-REVIEW (Bryan 01-12) — «Contactos en HubSpot» de la empresa con la
+// misma interacción que «Contactos de otras fuentes»: abrir para revisar (ficha del 2A, con
+// revelar), Aprobar (= «Traer», arriba) y Rechazar con motivo.
+// ============================================================================
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const SESSION_CLOSED = 'Tu sesión se cerró. Vuelve a iniciar sesión.';
+const NO_ACCESS = 'No tienes acceso a esta empresa.';
+
+export type OpenHubSpotContactForReviewActionResult =
+  | { status: 'candidate'; candidateId: string; flags: AccountOtherSourcesSheetFlags }
+  | { status: 'contact'; contactId: string }
+  | { status: 'error'; error: string };
+
+/**
+ * Clic en el nombre de un contacto de HubSpot en la empresa: devuelve el candidato a revisar.
+ * Primero mira si ya hay uno de esa persona en la empresa («Por revisar» o «Posible duplicado»)
+ * para no duplicar; si no, lo crea en la corrida interna oculta. Si ya está en SellUp, devuelve
+ * el contacto. Abrir no gasta créditos: sólo revelar.
+ */
+export async function openHubSpotContactForReview(
+  accountId: string,
+  hubspotContactId: string,
+): Promise<OpenHubSpotContactForReviewActionResult> {
+  const userId = await currentInternalUserId();
+  if (!userId) return { status: 'error', error: SESSION_CLOSED };
+  if (typeof accountId !== 'string' || !UUID.test(accountId) || !isHubSpotObjectId(hubspotContactId)) {
+    return { status: 'error', error: 'Ese contacto de HubSpot no es válido.' };
+  }
+  if (!(await canActOnAccount(accountId))) return { status: 'error', error: NO_ACCESS };
+
+  // Ya está en SellUp (en esta u otra empresa que quien mira puede abrir).
+  const already = await existingContact(hubspotContactId);
+  if (already?.success) return { status: 'contact', contactId: already.contactId };
+  if (already && !already.success) return { status: 'error', error: already.error };
+
+  try {
+    const opened = await openHubSpotContactForReviewOnServer({ accountId, triggeredBy: userId, hubspotContactId });
+    if (opened.status !== 'candidate') return opened;
+    return { status: 'candidate', candidateId: opened.candidateId, flags: await getContactCandidateSheetFlags() };
+  } catch (error) {
+    lookupUnavailable(error, 'revisar contacto');
+    return { status: 'error', error: HUBSPOT_DOWN };
+  }
+}
+
+/** «Rechazar» un contacto de HubSpot desde la empresa: queda en «Rechazados» del 2A. No toca HubSpot. */
+export async function rejectHubSpotContactFromAccount(
+  accountId: string,
+  hubspotContactId: string,
+  reason: string,
+): Promise<{ ok: true; message: string } | { ok: false; error: string }> {
+  const userId = await currentInternalUserId();
+  if (!userId) return { ok: false, error: SESSION_CLOSED };
+  if (typeof accountId !== 'string' || !UUID.test(accountId) || !isHubSpotObjectId(hubspotContactId)) {
+    return { ok: false, error: 'Ese contacto de HubSpot no es válido.' };
+  }
+  if (!(await canActOnAccount(accountId))) return { ok: false, error: NO_ACCESS };
+  const already = await existingContact(hubspotContactId);
+  if (already?.success) return { ok: false, error: 'Este contacto ya está en SellUp.' };
+  try {
+    const result = await rejectHubSpotContactOnServer({
+      accountId,
+      triggeredBy: userId,
+      hubspotContactId,
+      reason: typeof reason === 'string' && reason.trim() ? reason.trim() : 'Otro',
+    });
+    return result.ok ? { ok: true, message: result.message } : { ok: false, error: result.error };
+  } catch (error) {
+    lookupUnavailable(error, 'rechazar contacto');
+    return { ok: false, error: HUBSPOT_DOWN };
+  }
 }

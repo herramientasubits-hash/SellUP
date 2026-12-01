@@ -760,6 +760,29 @@ function otherSourcesScopeFacts(run: unknown): ContactRunScopeFacts | null {
   };
 }
 
+/** Banderas de revelado de la ficha del candidato, resueltas en el servidor para este rol. */
+function candidateSheetFlagsFor(roleKey: string | null): AccountOtherSourcesSheetFlags {
+  const authorized = isPhoneRevealRoleAuthorized(roleKey);
+  return {
+    phoneRevealEnabled: isApolloPhoneRevealEnabled(),
+    phoneRevealAuthorized: authorized,
+    lushaPhoneFallbackEnabled: isLushaPhoneRevealFallbackEnabled(),
+    lushaPhoneFallbackAuthorized: !!roleKey && LUSHA_PHONE_FALLBACK_AUTHORIZED_ROLE_KEYS.includes(roleKey),
+    phoneRevealWaterfallEnabled: isPhoneRevealWaterfallEnabled(),
+    phoneRevealWaterfallAuthorized: authorized,
+  };
+}
+
+/**
+ * AGENT1-HUBSPOT-CONTACTS-REVIEW — las mismas banderas para abrir la ficha del candidato desde
+ * «Contactos en HubSpot» de la empresa. Sólo lectura.
+ */
+export async function getContactCandidateSheetFlags(): Promise<AccountOtherSourcesSheetFlags> {
+  await requireActiveUserForEnrichment();
+  const actor = await resolveCurrentActor();
+  return candidateSheetFlagsFor(actor?.roleKey ?? null);
+}
+
 /**
  * «Contactos de otras fuentes» de una empresa: lo que Apollo, Lusha y las demás fuentes (menos
  * HubSpot) trajeron para ella y sigue por revisar o como posible duplicado en el Agente 2A.
@@ -778,15 +801,7 @@ export async function getAccountCandidatesFromOtherSources(
 
   try {
     const [scopeIds, actor] = await Promise.all([resolveCandidateScopeIds(), resolveCurrentActor()]);
-    const authorized = isPhoneRevealRoleAuthorized(actor?.roleKey ?? null);
-    const flags: AccountOtherSourcesSheetFlags = {
-      phoneRevealEnabled: isApolloPhoneRevealEnabled(),
-      phoneRevealAuthorized: authorized,
-      lushaPhoneFallbackEnabled: isLushaPhoneRevealFallbackEnabled(),
-      lushaPhoneFallbackAuthorized: !!actor?.roleKey && LUSHA_PHONE_FALLBACK_AUTHORIZED_ROLE_KEYS.includes(actor.roleKey),
-      phoneRevealWaterfallEnabled: isPhoneRevealWaterfallEnabled(),
-      phoneRevealWaterfallAuthorized: authorized,
-    };
+    const flags = candidateSheetFlagsFor(actor?.roleKey ?? null);
     if (scopeIds?.length === 0) return { status: 'ok', candidates: [], flags };
 
     const supabase = await createClient();

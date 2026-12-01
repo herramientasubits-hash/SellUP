@@ -38,7 +38,7 @@ import {
   type QuickFilterDefinition,
 } from '@/components/filters/quick-filter-strip';
 import { ConfirmDialog } from '@/components/shared/confirm-dialog';
-import { EmptyCell, ExternalLinkCell, RowTitleButton } from '@/components/shared/table-cells';
+import { EmptyCell, ExternalLinkCell, HubSpotRecordCell, RowTitleButton } from '@/components/shared/table-cells';
 import { formatInAppZone } from '@/lib/format-date';
 import {
   ROLE_LABELS,
@@ -501,13 +501,11 @@ export function ContactsDataTableClient({
           const hubspotId = c.hubspot_contact_id?.trim();
           if (!hubspotId) return <EmptyCell label="No está en HubSpot" />;
           return (
-            <ExternalLinkCell
+            <HubSpotRecordCell
+              recordId={hubspotId}
               href={hubspotContactUrl(hubspotId, hubspotPortalId)}
               label={`Abrir ${c.full_name} en HubSpot`}
-              className="tabular-nums"
-            >
-              {hubspotId}
-            </ExternalLinkCell>
+            />
           );
         },
         size: 160,
@@ -728,13 +726,11 @@ export function ContactsDataTableClient({
           const companyId = c.account_hubspot_company_id?.trim();
           if (!companyId) return <EmptyCell label="No existe en HubSpot" />;
           return (
-            <ExternalLinkCell
+            <HubSpotRecordCell
+              recordId={companyId}
               href={hubspotCompanyUrl(companyId, hubspotPortalId)}
               label={`Abrir ${c.account_name ?? 'la empresa'} en HubSpot`}
-              className="tabular-nums"
-            >
-              {companyId}
-            </ExternalLinkCell>
+            />
           );
         },
         size: 150,

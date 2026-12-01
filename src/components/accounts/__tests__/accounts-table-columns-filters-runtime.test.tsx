@@ -173,7 +173,7 @@ describe('Lista de empresas — columnas de entrada', () => {
   it('«Empresa en HubSpot» abre la empresa en el portal; sin ID lo dice', () => {
     renderTable();
     const link = screen.getByRole('link', { name: /Abrir Acme en HubSpot/ });
-    assert.equal(link.getAttribute('href'), 'https://app.hubspot.com/contacts/999/company/111');
+    assert.equal(link.getAttribute('href'), 'https://app.hubspot.com/contacts/999/record/0-2/111');
     assert.ok(screen.getAllByText('No está en HubSpot').length >= 1);
   });
 

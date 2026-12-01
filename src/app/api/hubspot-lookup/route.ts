@@ -5,6 +5,7 @@ import {
   lookupHubSpotCompany,
   lookupHubSpotContact,
   lookupHubSpotContactsForAccount,
+  lookupHubSpotPortal,
   lookupHubSpotProperties,
   lookupHubSpotSearch,
 } from '@/modules/hubspot-lookup/lookup.server';
@@ -21,6 +22,7 @@ import {
  * GET ?op=activity&kind=company|contact&id=… → su actividad en HubSpot.
  * GET ?op=properties&kind=company|contact&id=… → todos sus datos en HubSpot, por grupos.
  * GET ?op=account-contacts&accountId=<uuid> → contactos de HubSpot de una empresa de SellUp.
+ * GET ?op=portal → el portal (Hub ID) de la cuenta conectada, para armar enlaces a HubSpot.
  *
  * Cualquier persona activa puede consultar (decisión de la dueña 17-11).
  */
@@ -47,6 +49,8 @@ export async function GET(request: NextRequest) {
       return NextResponse.json(await lookupHubSpotProperties(params.get('kind'), params.get('id')), { headers: NO_STORE });
     case 'account-contacts':
       return NextResponse.json(await lookupHubSpotContactsForAccount(params.get('accountId')), { headers: NO_STORE });
+    case 'portal':
+      return NextResponse.json(await lookupHubSpotPortal(), { headers: NO_STORE });
     default:
       return NextResponse.json({ error: 'invalid_request' }, { status: 400, headers: NO_STORE });
   }

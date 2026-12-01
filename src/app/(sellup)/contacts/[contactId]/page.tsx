@@ -49,6 +49,7 @@ import { describeContactAuditDetails } from './audit-details';
 import { readProviderPhone } from '@/modules/contact-enrichment/provider-phone';
 import { getOfficialContactStoredPhoneSummaryAction } from '@/modules/contact-enrichment/official-contact-stored-phones-actions';
 import { ContactPageChannels, ContactPageCompanyChangeBanner } from '@/components/contacts/contact-page-channels';
+import { ViewContactInHubSpotButton } from '@/components/hubspot/view-in-hubspot-button';
 import { isAgent3FirstCallEnabled } from '@/lib/feature-flags.server';
 
 interface ContactDetailPageProps {
@@ -228,7 +229,10 @@ export default async function ContactDetailPage({ params, searchParams }: Contac
         <TabsContent value="resumen">
           <div className="grid gap-4 lg:grid-cols-2">
             <SurfaceCard>
-              <SurfaceCardHeader title="Cómo contactarle" />
+              <SurfaceCardHeader
+                title="Cómo contactarle"
+                actions={<ViewContactInHubSpotButton hubspotContactId={contact.hubspot_contact_id} />}
+              />
               {/* AGENT2A-CONTACT-PAGE-ACTIONS — la MISMA pieza que el panel lateral: revelar
                   correo / LinkedIn / teléfono, «Ver más números», «Verificar correo», el aviso
                   de cambio de empresa y la fusión en HubSpot. */}

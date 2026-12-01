@@ -51,3 +51,9 @@ export function fetchHubSpotAccountContacts(accountId: string, signal?: AbortSig
 export function fetchHubSpotProperties(kind: 'company' | 'contact', id: string, signal?: AbortSignal) {
   return getLookup<HubSpotPropertiesLookupResult>({ op: 'properties', kind, id }, signal);
 }
+
+/** HUBSPOT-RECORD-LINKS — portal de HubSpot para los enlaces (`null` si no se pudo saber). */
+export async function fetchHubSpotPortalId(signal?: AbortSignal): Promise<string | null> {
+  const result = await getLookup<{ portalId: string | null }>({ op: 'portal' }, signal);
+  return 'portalId' in result && typeof result.portalId === 'string' && result.portalId.trim() ? result.portalId.trim() : null;
+}

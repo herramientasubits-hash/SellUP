@@ -71,10 +71,10 @@ describe('candidate-account-context — la empresa asociada en este momento', ()
 });
 
 describe('hubspotCompanyUrl', () => {
-  it('con portal abre la ficha de la empresa en ese portal', () => {
-    assert.equal(hubspotCompanyUrl('12345', '987'), 'https://app.hubspot.com/contacts/987/company/12345');
+  it('con portal abre el registro de la empresa (record/0-2) en ese portal', () => {
+    assert.equal(hubspotCompanyUrl('12345', '987'), 'https://app.hubspot.com/contacts/987/record/0-2/12345');
   });
-  it('sin portal usa el enlace genérico de empresas', () => {
-    assert.equal(hubspotCompanyUrl(' 12345 ', null), 'https://app.hubspot.com/contacts/companies/12345');
+  it('HUBSPOT-RECORD-LINKS: sin portal no hay enlace (la ruta genérica no abre nada)', () => {
+    assert.equal(hubspotCompanyUrl(' 12345 ', null), null);
   });
 });

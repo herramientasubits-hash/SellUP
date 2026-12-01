@@ -51,6 +51,7 @@ import {
   CountryCell,
   EmptyCell,
   ExternalLinkCell,
+  HubSpotRecordCell,
   RowTitleButton,
   countryName,
 } from '@/components/shared/table-cells';
@@ -477,13 +478,11 @@ export function AccountsDataTableClient({
           const companyId = row.original.hubspot_company_id?.trim();
           if (!companyId) return <EmptyCell label="No está en HubSpot" />;
           return (
-            <ExternalLinkCell
+            <HubSpotRecordCell
+              recordId={companyId}
               href={hubspotCompanyUrl(companyId, hubspotPortalId)}
               label={`Abrir ${row.original.name} en HubSpot`}
-              className="tabular-nums"
-            >
-              {companyId}
-            </ExternalLinkCell>
+            />
           );
         },
         size: 150,

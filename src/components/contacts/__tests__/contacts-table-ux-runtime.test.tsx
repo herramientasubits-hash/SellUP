@@ -365,7 +365,7 @@ describe('Contactos — columnas del contacto y su empresa (AGENT2-CONTACTS-TABL
     renderEnriched();
 
     const link = screen.getByRole('link', { name: /Abrir Ana Ruiz en HubSpot/ });
-    assert.equal(link.getAttribute('href'), `https://app.hubspot.com/contacts/${PORTAL}/contact/987001`);
+    assert.equal(link.getAttribute('href'), `https://app.hubspot.com/contacts/${PORTAL}/record/0-1/987001`);
     assert.equal(link.getAttribute('target'), '_blank');
     assert.equal(link.textContent?.includes('987001'), true);
 
@@ -398,7 +398,7 @@ describe('Contactos — columnas del contacto y su empresa (AGENT2-CONTACTS-TABL
     assert.ok(row.getByText('acmegroup.co'), 'la web se lee sin protocolo ni «www.»');
     assert.equal(
       row.getByRole('link', { name: /Abrir Acme en HubSpot/ }).getAttribute('href'),
-      `https://app.hubspot.com/contacts/${PORTAL}/company/555001`,
+      `https://app.hubspot.com/contacts/${PORTAL}/record/0-2/555001`,
     );
 
     const empty = within(screen.getByRole('button', { name: 'Beto Gil' }).closest('tr') as HTMLElement);

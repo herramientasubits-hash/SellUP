@@ -4,12 +4,17 @@ import { readFileSync } from 'node:fs';
 import { duplicateMatchLink } from '../duplicate-match-link';
 
 test('coincidencia de HubSpot enlaza a la ficha de esa empresa (caso Sportium)', () => {
-  const link = duplicateMatchLink({ source: 'hubspot', matched_id: '2513369036' }, null);
+  const link = duplicateMatchLink({ source: 'hubspot', matched_id: '2513369036' }, null, '3296735');
   assert.deepEqual(link, {
-    href: 'https://app.hubspot.com/contacts/companies/2513369036',
+    href: 'https://app.hubspot.com/contacts/3296735/record/0-2/2513369036',
     label: 'Ver en HubSpot',
     external: true,
   });
+});
+
+test('HUBSPOT-RECORD-LINKS: sin portal no hay enlace a HubSpot (la ruta sin portal no abre nada)', () => {
+  assert.equal(duplicateMatchLink({ source: 'hubspot', matched_id: '2513369036' }, null), null);
+  assert.equal(duplicateMatchLink({ source: 'hubspot', matched_id: '2513369036' }, null, null), null);
 });
 
 test('coincidencia de SellUp enlaza a la empresa sólo si es la cuenta coincidente', () => {
@@ -31,6 +36,6 @@ test('sin id o fuente desconocida no hay enlace', () => {
 
 test('la fila de «Coincidencias encontradas» pinta el enlace', () => {
   const src = readFileSync('src/components/prospect-batches/candidate-detail-duplicate-sections.tsx', 'utf8');
-  assert.ok(src.includes('duplicateMatchLink(match, matchedAccountId)'));
+  assert.ok(src.includes('duplicateMatchLink(match, matchedAccountId, hubspotPortalId)'));
   assert.ok(src.includes('matchedAccountId={candidate.matched_account_id}'));
 });

@@ -5,6 +5,7 @@ import { Building2, Database, Layers, Link2, ListFilter } from '@/icons';
 import { Badge } from '@/components/ui/badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { DrawerSection } from '@/components/shared/drawer-section';
+import { useHubSpotPortalId } from '@/components/hubspot/use-hubspot-portal-id';
 import {
   DUPLICATE_VERDICT_BADGE,
   readHubSpotExCustomer,
@@ -341,7 +342,8 @@ function DuplicateMatchRow({
   match: DuplicateMatch;
   matchedAccountId: string | null | undefined;
 }) {
-  const link = duplicateMatchLink(match, matchedAccountId);
+  const hubspotPortalId = useHubSpotPortalId();
+  const link = duplicateMatchLink(match, matchedAccountId, hubspotPortalId);
   return (
     <li className="space-y-1 py-2.5 first:pt-0 last:pb-0">
       <div className="flex items-center justify-between gap-2">
