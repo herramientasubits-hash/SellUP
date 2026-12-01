@@ -8,6 +8,7 @@ import {
   searchHubSpotCompaniesForResolver,
   getHubSpotCompanyByIdForResolver,
 } from '@/server/integrations/hubspot-company-search';
+import { accountDomainContainsOrFilter } from '@/modules/accounts/account-domain-filter';
 
 // ── Admin Supabase (service_role) ─────────────────────────────
 
@@ -121,11 +122,13 @@ async function defaultSearchByHubSpotId(hsId: string): Promise<SellUpAccountMatc
 /** Exportada para la búsqueda puntual (LinkedIn/correo): HubSpot primero y luego SellUp. */
 export async function defaultSearchByDomain(domain: string): Promise<SellUpAccountMatch[]> {
   const admin = getAdminClient();
-  const normalized = domain.toLowerCase().replace(/^www\./, '');
+  // Fase 2 (migración 171): el principal por contenido, como antes, o un secundario exacto.
+  const filter = accountDomainContainsOrFilter(domain);
+  if (!filter) return [];
   const { data } = await admin
     .from('accounts')
     .select('id, name, domain, country, country_code, hubspot_company_id, owner_id, created_by')
-    .ilike('domain', `%${normalized}%`)
+    .or(filter)
     .is('archived_at', null)
     .neq('pipeline_status', 'archived')
     .limit(5);

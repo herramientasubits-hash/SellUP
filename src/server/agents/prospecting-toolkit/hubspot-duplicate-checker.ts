@@ -42,6 +42,14 @@ import {
   matchHubSpotDomain,
   normalizeHubSpotSearchDomain,
 } from '@/server/integrations/hubspot-company-domains';
+import {
+  buildHubSpotLinkedinFilterGroup,
+  describeHubSpotLinkedinMatch,
+  HUBSPOT_LINKEDIN_MATCH_CONFIDENCE,
+  HUBSPOT_LINKEDIN_PROPERTY,
+  linkedinCompanySlug,
+  matchHubSpotLinkedin,
+} from '@/server/integrations/hubspot-company-linkedin';
 
 /**
  * AGENT1-APOLLO-ROUND-EXECUTION-TIME-BUDGET § 3 — tope de reloj de CADA llamada
@@ -339,14 +347,19 @@ export class HubSpotDuplicateSearchError extends Error {
 
 async function searchByDomain(
   token: string,
-  domain: string
+  domain: string | null,
+  linkedinSlug: string | null = null,
 ): Promise<HubSpotSearchResult[]> {
-  // Propuesta 25-11 — también los dominios SECUNDARIOS de la ficha (fusiones), en la
-  // misma llamada. Lo que no coincide de verdad lo decide `classifyHubSpotResult`.
-  const searchDomain = normalizeHubSpotSearchDomain(domain) ?? domain.toLowerCase().trim();
+  // Propuesta 25-11 — también los dominios SECUNDARIOS de la ficha (fusiones) y, si hay,
+  // la página de LinkedIn (fase 1b), en la misma llamada. Lo que no coincide de verdad lo
+  // decide `classifyHubSpotResult`.
+  const searchDomain = domain ? (normalizeHubSpotSearchDomain(domain) ?? domain.toLowerCase().trim()) : null;
   const body = {
-    filterGroups: buildHubSpotDomainFilterGroups(searchDomain),
-    properties: [...HS_PROPERTIES, HUBSPOT_ADDITIONAL_DOMAINS_PROPERTY],
+    filterGroups: [
+      ...(searchDomain ? buildHubSpotDomainFilterGroups(searchDomain) : []),
+      ...(linkedinSlug ? [buildHubSpotLinkedinFilterGroup(linkedinSlug)] : []),
+    ],
+    properties: [...HS_PROPERTIES, HUBSPOT_ADDITIONAL_DOMAINS_PROPERTY, HUBSPOT_LINKEDIN_PROPERTY],
     limit: HUBSPOT_DOMAIN_SEARCH_LIMIT,
   };
 
@@ -371,7 +384,7 @@ async function searchByName(
 ): Promise<HubSpotSearchResult[]> {
   const body = {
     query: name.trim(),
-    properties: HS_PROPERTIES,
+    properties: [...HS_PROPERTIES, HUBSPOT_LINKEDIN_PROPERTY],
     limit,
   };
 
@@ -491,10 +504,49 @@ async function searchByTaxIdentifier(
 // Clasificación de resultados HubSpot
 // ============================================================
 
+/**
+ * Fase 1b — misma página de LinkedIn de empresa: POSIBLE duplicado (70), nunca «ya existe».
+ * Una página puede ser de todo un grupo (Santa Elena: dos países, una página).
+ */
+/** Confianza del «HubSpot lo devolvió pero no se parece»: en la búsqueda por dominio no cuenta. */
+const HUBSPOT_UNRELATED_RESULT_CONFIDENCE = 50;
+
+function classifyHubSpotLinkedinResult(
+  result: HubSpotSearchResult,
+  linkedinSlug: string | null,
+): DuplicateMatch | null {
+  if (!linkedinSlug || !matchHubSpotLinkedin(result.properties, linkedinSlug)) return null;
+  const p = result.properties;
+  return {
+    source: 'hubspot',
+    status: 'possible_duplicate',
+    confidence: HUBSPOT_LINKEDIN_MATCH_CONFIDENCE,
+    matchedId: result.id,
+    matchedName: p.name ?? null,
+    matchedDomain: p.domain?.toLowerCase().trim() ?? null,
+    matchedWebsite: p.website,
+    matchedTaxIdentifier: p.nit,
+    reason: describeHubSpotLinkedinMatch(linkedinSlug),
+    raw: {
+      id: result.id,
+      domain: p.domain,
+      name: p.name,
+      lifecyclestage: p.lifecyclestage,
+      country: p.country,
+      city: p.city,
+      industry: p.industry,
+      linkedin_company_page: p.linkedin_company_page,
+      matched_by: 'linkedin',
+      requires_human_review: true,
+    },
+  };
+}
+
 function classifyHubSpotResult(
   result: HubSpotSearchResult,
   input: DuplicateCheckInput,
-  searchedDomain: string | null
+  searchedDomain: string | null,
+  linkedinSlug: string | null = null,
 ): DuplicateMatch {
   const p = result.properties;
   const rDomain = p.domain?.toLowerCase().trim() ?? null;
@@ -549,6 +601,9 @@ function classifyHubSpotResult(
       };
     }
 
+    const linkedinMatch = classifyHubSpotLinkedinResult(result, linkedinSlug);
+    if (linkedinMatch) return linkedinMatch;
+
     const contained = rNorm.includes(iNorm) || iNorm.includes(rNorm);
     if (contained && rNorm.length >= 3 && iNorm.length >= 3) {
       return {
@@ -565,6 +620,9 @@ function classifyHubSpotResult(
       };
     }
   }
+
+  const linkedinOnly = classifyHubSpotLinkedinResult(result, linkedinSlug);
+  if (linkedinOnly) return linkedinOnly;
 
   // Resultado devuelto por HubSpot pero sin match claro → posible duplicado débil
   return {
@@ -721,14 +779,19 @@ export async function checkHubSpotDuplicates(
       (m) => m.status === 'existing_in_hubspot' && m.confidence >= 90
     );
 
-    // ── Búsqueda por dominio ──────────────────────────────────
-    if (!hasExactTaxMatch && domain) {
-      const results = await searchByDomain(token, domain);
+    // ── Búsqueda por dominio (principal o secundario) y página de LinkedIn ──
+    const linkedinSlug = linkedinCompanySlug(input.linkedinUrl);
+    if (!hasExactTaxMatch && (domain || linkedinSlug)) {
+      const results = await searchByDomain(token, domain, linkedinSlug);
       for (const r of results) {
         const alreadyFound = matches.some((m) => m.matchedId === r.id);
-        if (!alreadyFound) {
-          matches.push(classifyHubSpotResult(r, input, domain));
-        }
+        if (alreadyFound) continue;
+        const classified = classifyHubSpotResult(r, input, domain, linkedinSlug);
+        // Un parecido de `domain EQ` (`otec.cl` → `otec-lista.cl`) o de `CONTAINS_TOKEN`
+        // (`santa-elena` → `pasteleria-santa-elena`) que tampoco se parece por nombre no es
+        // coincidencia: antes entraba como «posible duplicado» débil (50).
+        if (classified.confidence <= HUBSPOT_UNRELATED_RESULT_CONFIDENCE) continue;
+        matches.push(classified);
       }
     }
 
@@ -744,7 +807,7 @@ export async function checkHubSpotDuplicates(
         // Evitar duplicar si ya apareció en búsqueda por dominio
         const alreadyFound = matches.some((m) => m.matchedId === r.id);
         if (!alreadyFound) {
-          matches.push(classifyHubSpotResult(r, input, domain));
+          matches.push(classifyHubSpotResult(r, input, domain, linkedinSlug));
         }
       }
     }

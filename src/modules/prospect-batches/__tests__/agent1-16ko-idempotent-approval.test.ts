@@ -31,6 +31,7 @@ interface FakeAccount {
   tax_identifier?: string | null;
   country_code?: string | null;
   domain?: string | null;
+  additional_domains?: string[];
   archived_at?: string | null;
 }
 
@@ -44,6 +45,8 @@ function makeFakeSupabase(accounts: FakeAccount[]): Pick<SupabaseClient, 'from'>
     from(table: string) {
       const filters: Record<string, unknown> = {};
       let requireArchivedNull = false;
+      // `.or('domain.eq.X,additional_domains.cs.{X}')` (fase 2, migración 171).
+      let domainOrAdditional: string | null = null;
 
       const builder = {
         select() {
@@ -51,6 +54,12 @@ function makeFakeSupabase(accounts: FakeAccount[]): Pick<SupabaseClient, 'from'>
         },
         eq(col: string, val: unknown) {
           filters[col] = val;
+          return builder;
+        },
+        or(filter: string) {
+          const m = /^domain\.eq\.([^,]+),additional_domains\.cs\.\{([^}]+)\}$/.exec(filter);
+          if (!m || m[1] !== m[2]) throw new Error(`filtro or inesperado: ${filter}`);
+          domainOrAdditional = m[1];
           return builder;
         },
         is(col: string, val: unknown) {
@@ -67,6 +76,9 @@ function makeFakeSupabase(accounts: FakeAccount[]): Pick<SupabaseClient, 'from'>
               if ((row as unknown as Record<string, unknown>)[key] !== value) return false;
             }
             if (requireArchivedNull && row.archived_at != null) return false;
+            if (domainOrAdditional && row.domain !== domainOrAdditional && !(row.additional_domains ?? []).includes(domainOrAdditional)) {
+              return false;
+            }
             return true;
           });
           resolve({ data: rows.slice(0, 1), error: null });
@@ -164,6 +176,20 @@ describe('findExistingAccountForCandidate — domain fallback', () => {
     assert.ok(match, 'expected a domain match');
     assert.equal(match.accountId, 'acc-domain-1');
     assert.equal(match.matchedBy, 'domain');
+  });
+
+  it('links an existing account through one of its SECONDARY domains (migración 171, caso KEKO)', async () => {
+    const supabase = makeFakeSupabase([
+      { id: 'acc-keko', name: 'KEKO Latam', domain: 'kekoapp.co', additional_domains: ['kekoar.com'], archived_at: null },
+    ]);
+    const match = await findExistingAccountForCandidate(supabase, {
+      tax_identifier: null,
+      country_code: 'AR',
+      domain: 'kekoar.com',
+      website: null,
+    });
+    assert.equal(match?.accountId, 'acc-keko');
+    assert.equal(match?.matchedBy, 'domain');
   });
 
   it('falls back to domain when tax id has no match', async () => {

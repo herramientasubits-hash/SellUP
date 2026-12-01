@@ -73,12 +73,20 @@ export async function loadCorporateTreeBatchRelationships(batchId: string): Prom
     // Migración 166: «ya está en SellUp» mira TODO SellUp (una empresa, un vendedor), no
     // sólo lo que la sesión ve. Sólo devuelve dominios: sí/no por empresa.
     const everyone = createSupabaseAdminClient();
-    const [candidates, accounts] = await Promise.all([
+    // Fase 2 (migración 171): una empresa de SellUp que tiene esa web como dominio SECUNDARIO
+    // (ficha fusionada en HubSpot) también cuenta como «ya está en SellUp».
+    const [candidates, accounts, bySecondary] = await Promise.all([
       everyone.from('prospect_candidates').select('domain').in('domain', ownDomains).neq('batch_id', batchId).limit(MAX_ROWS),
       everyone.from('accounts').select('domain').in('domain', ownDomains).is('archived_at', null).limit(MAX_ROWS),
+      everyone.from('accounts').select('additional_domains').overlaps('additional_domains', ownDomains).is('archived_at', null).limit(MAX_ROWS),
     ]);
+    const secondaryDomains = (bySecondary.data ?? []).flatMap((r) =>
+      Array.isArray(r.additional_domains) ? (r.additional_domains as unknown[]).map((d) => String(d)) : [],
+    );
     const known = new Set(
-      [...(candidates.data ?? []), ...(accounts.data ?? [])].map((r) => String(r.domain ?? '').toLowerCase()).filter(Boolean),
+      [...[...(candidates.data ?? []), ...(accounts.data ?? [])].map((r) => String(r.domain ?? '')), ...secondaryDomains]
+        .map((d) => d.toLowerCase())
+        .filter(Boolean),
     );
     return withReasons.map((rel) => {
       const own = !rel.related_candidate_id && !!rel.related_domain && ownDomains.includes(rel.related_domain) && isOwnWebsiteRow(rel, withReasons);

@@ -55,6 +55,8 @@ export type HubSpotPreCreateGuardInput = {
   domain: string | null;
   taxIdentifier: string | null;
   countryCode: string | null;
+  /** Página de LinkedIn de la empresa: cuarta llave (posible duplicado). */
+  linkedinUrl?: string | null;
   reviewFlagsAtConversion?: string[] | null;
   candidateReviewFlags?: string[] | null;
 };
@@ -65,6 +67,7 @@ export type HubSpotPreCreateGuardPorts = {
     domain: string | null;
     taxIdentifier: string | null;
     countryCode: string | null;
+    linkedinUrl?: string | null;
   }) => Promise<HubSpotPreCreateLiveCheck>;
 };
 
@@ -99,6 +102,7 @@ export async function runHubSpotPreCreateGuard(
       domain: input.domain,
       taxIdentifier: input.taxIdentifier,
       countryCode: input.countryCode,
+      linkedinUrl: input.linkedinUrl ?? null,
     });
   } catch (err) {
     return {

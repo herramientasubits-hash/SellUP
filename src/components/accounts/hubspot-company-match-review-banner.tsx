@@ -22,6 +22,25 @@ export interface PendingHubSpotCompanyMatchView {
   reason: string;
 }
 
+const MATCH_METHOD_LABELS: Record<string, string> = {
+  domain: 'dominio',
+  additional_domain: 'dominio secundario',
+  linkedin: 'página de LinkedIn',
+  tax_identifier: 'identificación fiscal',
+  name: 'nombre',
+};
+
+/** «domain+linkedin» → «dominio y página de LinkedIn». Lo desconocido se muestra tal cual. */
+export function describeHubSpotMatchMethod(matchMethod: string): string {
+  const labels = matchMethod
+    .split('+')
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .map((part) => MATCH_METHOD_LABELS[part] ?? part);
+  if (labels.length <= 1) return labels[0] ?? matchMethod;
+  return `${labels.slice(0, -1).join(', ')} y ${labels[labels.length - 1]}`;
+}
+
 interface HubSpotCompanyMatchReviewBannerProps {
   accountId: string;
   pendingMatch: PendingHubSpotCompanyMatchView | null;
@@ -62,7 +81,8 @@ export function HubSpotCompanyMatchReviewBanner({
         {pendingMatch.domain ? ` (${pendingMatch.domain})` : ''}
       </AlertTitle>
       <AlertDescription className="text-xs leading-relaxed text-warning">
-        Coincidencia por {pendingMatch.matchMethod}, confianza {pendingMatch.confidence}%.
+        Coincidencia por {describeHubSpotMatchMethod(pendingMatch.matchMethod)}
+        {pendingMatch.confidence > 0 ? `, confianza ${pendingMatch.confidence}%` : ''}.
         &iquest;Es la misma empresa?
       </AlertDescription>
       <div className="min-w-0 space-y-2">

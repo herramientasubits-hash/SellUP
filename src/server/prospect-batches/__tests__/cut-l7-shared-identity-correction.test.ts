@@ -1196,7 +1196,7 @@ describe('CUT-L7 §§ 5, 23, 29, 40, 43 — alcance, fidelidad y cableado', () =
     }
     // Ninguna 171 o superior, se llame como se llame. SALES-QUOTE-3 declara la 170 (cotizaciones y aprobadores del cotizador de Ventas: dos tablas nuevas, sólo service_role; sin teléfonos, contactos, presupuesto ni HubSpot). NO APLICADA.
     assert.equal(
-      migrations.filter((f) => /^(17[1-9]|1[89]\d)_/.test(f)).length,
+      migrations.filter((f) => /^(17[2-9]|1[89]\d)_/.test(f)).length,
       0,
     );
   });

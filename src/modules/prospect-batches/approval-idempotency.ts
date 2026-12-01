@@ -12,6 +12,7 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { normalizeDomain, extractDomainFromWebsite } from '@/server/agents/prospecting-toolkit/normalization';
+import { accountDomainOrFilter } from '@/modules/accounts/account-domain-filter';
 
 export type ExistingAccountMatchBy = 'tax_identifier' | 'domain';
 
@@ -64,10 +65,10 @@ export async function findExistingAccountForCandidate(
   const normalizedDomain =
     normalizeDomain(candidate.domain ?? '') ?? extractDomainFromWebsite(candidate.website);
   if (normalizedDomain) {
-    const { data } = await supabase
-      .from('accounts')
-      .select(ACC_SELECT)
-      .eq('domain', normalizedDomain)
+    // Fase 2 (migración 171): también si es uno de sus dominios secundarios.
+    const domainFilter = accountDomainOrFilter(normalizedDomain);
+    const byDomain = supabase.from('accounts').select(ACC_SELECT);
+    const { data } = await (domainFilter ? byDomain.or(domainFilter) : byDomain.eq('domain', normalizedDomain))
       .is('archived_at', null)
       .limit(1);
     if (Array.isArray(data) && data.length > 0) {

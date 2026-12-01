@@ -19,6 +19,7 @@ import {
   type HubSpotCompanyProfileMapping,
 } from './hubspot-company-profile-mapping';
 import { buildHubSpotOwnerSnapshot } from './account-owner-hubspot';
+import { safeAccountDomain, sameDomainList } from './account-domain-filter';
 
 export type HubSpotAccountProfileLoad =
   | { status: 'found'; mapping: HubSpotCompanyProfileMapping; hubspotOwnerUserId: string | null }
@@ -73,14 +74,16 @@ export interface AccountProfileSnapshot {
   company_size: string | null;
   tax_identifier: string | null;
   linkedin_url: string | null;
+  /** Migración 171 — dominios secundarios (copia de HubSpot). */
+  additional_domains?: string[] | null;
   metadata: Record<string, unknown> | null;
 }
 
 export const ACCOUNT_PROFILE_SNAPSHOT_SELECT =
-  'id, owner_id, domain, website, country, country_code, city, region, industry, company_size, tax_identifier, linkedin_url, metadata';
+  'id, owner_id, domain, website, country, country_code, city, region, industry, company_size, tax_identifier, linkedin_url, additional_domains, metadata';
 
 export interface AccountProfileUpdate {
-  patch: AccountFillPatch & { owner_id?: string };
+  patch: AccountFillPatch & { owner_id?: string; additional_domains?: string[] };
   ownerSource: AccountOwnerSource | null;
 }
 
@@ -100,7 +103,14 @@ export function buildAccountProfileUpdate(
   searcherUserId: string | null,
   options: { ownerIsProvisional?: boolean; ignoreHubSpotOwner?: boolean } = {},
 ): AccountProfileUpdate {
-  const fill = profile ? buildAccountFillPatch(account, profile.mapping.fields) : {};
+  const fill: AccountProfileUpdate['patch'] = profile ? buildAccountFillPatch(account, profile.mapping.fields) : {};
+  // Fase 2 (migración 171) — los secundarios son copia de HubSpot: se reescriben cuando
+  // cambian (no sólo si están vacíos), sin el dominio principal que la empresa queda teniendo.
+  if (profile) {
+    const primary = fill.domain ?? account.domain;
+    const additional = profile.mapping.additionalDomains.filter((d) => d !== safeAccountDomain(primary));
+    if (!sameDomainList(account.additional_domains, additional)) fill.additional_domains = additional;
+  }
   // AUDIT-HARDENING-1 — una empresa que estaba LIBRE en HubSpot (Recycled, bolsa,
   // dueño desactivado) sigue a nombre del vendedor anterior mientras la toma no se
   // escriba. Ese dueño no manda: el responsable es quien la aprobó.

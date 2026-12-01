@@ -534,7 +534,9 @@ async function checkHubSpot(
     const isExactMatch = best.status === 'existing_in_hubspot';
 
     let matched_by: string | null = null;
-    if (best.reason?.includes('Dominio')) matched_by = 'domain';
+    const bestMatchedBy = (best.raw as Record<string, unknown> | undefined)?.matched_by;
+    if (bestMatchedBy === 'linkedin') matched_by = 'linkedin';
+    else if (best.reason?.includes('Dominio')) matched_by = 'domain';
     else if (best.reason?.includes('nombre')) matched_by = 'company_name';
     else matched_by = 'company_name';
 
@@ -638,6 +640,7 @@ export async function detectCandidateDuplicates({
     countryCode: countryCode ?? undefined,
     taxIdentifier: candidate.tax_identifier ?? undefined,
     taxIdentifierCandidate: candidate.tax_identifier_candidate ?? undefined,
+    linkedinUrl: candidate.linkedin_url ?? undefined,
   };
 
   const [sellupCheck, hubspotResult] = await Promise.all([

@@ -8,6 +8,7 @@
 // Sin red, sin Supabase: lo que llega de HubSpot entra como datos y sale como un parche.
 
 import { resolveMacroIndustryByDisplayName } from '@/modules/macro-industry-catalog/macro-industries';
+import { accountAdditionalDomainsFromHubSpot } from './account-domain-filter';
 
 /**
  * Propiedades de empresa que se leen de HubSpot. Los nombres internos son los del portal
@@ -31,6 +32,8 @@ export const HUBSPOT_COMPANY_PROFILE_PROPERTIES = [
   'hubspot_owner_id',
   'owneremail',
   'linkedin_company_page',
+  // Fase 2 (migración 171): los dominios secundarios de la ficha (fusiones).
+  'hs_additional_domains',
 ] as const;
 
 export type HubSpotCompanyProfileProperties = Partial<
@@ -54,6 +57,11 @@ export interface AccountFieldsFromHubSpot {
 
 export interface HubSpotCompanyProfileMapping {
   fields: AccountFieldsFromHubSpot;
+  /**
+   * Dominios secundarios de la ficha (`hs_additional_domains`), normalizados y sin el
+   * principal de HubSpot. Se copian a `accounts.additional_domains` (migración 171).
+   */
+  additionalDomains: string[];
   /** Dueño de la empresa en HubSpot (`hubspot_owner_id`) y su correo, si HubSpot lo trae. */
   hubspotOwnerId: string | null;
   hubspotOwnerEmail: string | null;
@@ -133,6 +141,7 @@ export function mapHubSpotCompanyProfile(
       tax_identifier: clean(properties.identificaci_n_fiscal) ?? clean(properties.rfc_mx_),
       linkedin_url: clean(properties.linkedin_company_page),
     },
+    additionalDomains: accountAdditionalDomainsFromHubSpot(properties, null),
     hubspotOwnerId: clean(properties.hubspot_owner_id),
     hubspotOwnerEmail: clean(properties.owneremail)?.toLowerCase() ?? null,
   };
