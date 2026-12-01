@@ -51,8 +51,9 @@ export type DataTableColumnMeta = {
   filterChipLabel?: (value: unknown) => string;
   /**
    * El objeto al que pertenece el dato («Contacto», «Empresa»…). En «Configurar
-   * tabla» las columnas con grupo se listan bajo su encabezado; sin grupo van
-   * arriba, como siempre.
+   * tabla» se muestra en la columna «Objeto» de cada fila; la lista sigue el
+   * orden real de la tabla, sin encabezados de grupo. Sin grupo, la columna
+   * toma el `columnObject` de la tabla.
    */
   group?: string;
   /** Arranca oculta: se pide desde «Configurar tabla». */
