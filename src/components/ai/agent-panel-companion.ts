@@ -46,6 +46,20 @@ export function shouldKeepDrawerBesideAgent(
   return false;
 }
 
+/**
+ * Ancho mínimo de la ventana para tener ficha y Rumbo a la vez (Bryan 01-12: «en pantallas
+ * pequeñas, una ficha a la vez»). La ficha mide como mínimo 660 px (o 58 % de la ventana) y
+ * Rumbo ocupa 400 px más 24 px de marco; a su izquierda quedan al menos 32 px de aire. Con
+ * menos de 1120 px la ficha se saldría por la izquierda: ahí abrir Rumbo cierra la ficha, como
+ * antes.
+ */
+export const DRAWER_BESIDE_AGENT_MIN_VIEWPORT_PX = 1120;
+
+/** ¿Caben la ficha y Rumbo uno al lado del otro en esta ventana? */
+export function drawerBesideAgentFits(viewportWidth: number): boolean {
+  return Number.isFinite(viewportWidth) && viewportWidth >= DRAWER_BESIDE_AGENT_MIN_VIEWPORT_PX;
+}
+
 export interface DrawerBesideAgentProps {
   modal: boolean;
   contentStyle?: React.CSSProperties;

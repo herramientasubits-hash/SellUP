@@ -88,6 +88,7 @@ import { AssignOwnerDrawer } from '@/components/assignment/assign-owner-drawer';
 import { AccountEditDrawer } from './account-edit-drawer';
 import { AccountDetailSheet } from './account-detail-sheet';
 import { markAccountsListLeft } from '@/modules/accounts/accounts-list-return';
+import { useDrawerBesideAgentFits } from '@/components/ai/use-drawer-beside-agent-fits';
 import { FIRST_CALL_TAB_ID } from '@/modules/speech/first-call-links';
 import { FIRST_CONTACT_VIEW_RESULT_EVENT } from '@/modules/speech/first-contact-runs-client';
 import { readOpenAccountParam } from './open-account-link';
@@ -289,8 +290,10 @@ export function AccountsDataTableClient({
   // Agente 3: el panel del agente, abierto desde el menú, la barra o el panel de la empresa.
   const [firstContact, setFirstContact] = React.useState<FirstContactTarget | null>(null);
   // Bryan 01-12 — hay un panel de Rumbo abierto (buscar contactos o primer contacto): la ficha
-  // abierta se corre a la izquierda y convive con él.
-  const rumboPanelOpen = enrichCompany !== null || firstContact !== null;
+  // abierta se corre a la izquierda y convive con él. En ventanas angostas no caben los dos:
+  // una ficha a la vez, como antes (abrir Rumbo cierra la ficha).
+  const besideFits = useDrawerBesideAgentFits();
+  const rumboPanelOpen = besideFits && (enrichCompany !== null || firstContact !== null);
   const closeFirstContact = React.useCallback(() => setFirstContact(null), []);
   // AGENT1-CORPORATE-TREE-1 — «Buscar en árbol» desde la fila.
   const corporateTree = useCorporateTreeAction();
@@ -1170,10 +1173,18 @@ export function AccountsDataTableClient({
           setDetailAccountId(null);
         }}
         onRequestEnrich={(company) => {
+          if (!besideFits) {
+            setDetailOpen(false);
+            setDetailAccountId(null);
+          }
           setRumboOrigin(null);
           setEnrichCompany(company);
         }}
         onRequestFirstContact={(request) => {
+          if (!besideFits) {
+            setDetailOpen(false);
+            setDetailAccountId(null);
+          }
           setFirstContact({ kind: 'request', request });
         }}
       />
@@ -1190,10 +1201,12 @@ export function AccountsDataTableClient({
           openDetail(accountId, tab);
         }}
         onRequestEnrich={(company) => {
+          if (!besideFits) setHubspotPreviewId(null);
           setRumboOrigin(null);
           setEnrichCompany(company);
         }}
         onRequestFirstContact={(accountId) => {
+          if (!besideFits) setHubspotPreviewId(null);
           setFirstContact({ kind: 'account', accountId });
         }}
       />
@@ -1201,7 +1214,7 @@ export function AccountsDataTableClient({
       {/* Agente 3 · Primer contacto */}
       <FirstContactPanelHost
         target={firstContact}
-        besideDetail
+        besideDetail={besideFits}
         onClose={closeFirstContact}
         onDone={() => router.refresh()}
         onViewResult={(id) => openDetail(id, FIRST_CALL_TAB_ID)}
@@ -1241,7 +1254,7 @@ export function AccountsDataTableClient({
       {/* Contact enrichment sidepanel (Agente 2A) */}
       <ContactEnrichmentDrawer
         open={!!enrichCompany}
-        besideDetail
+        besideDetail={besideFits}
         onOpenChange={(v) => {
           if (v) return;
           setEnrichCompany(null);

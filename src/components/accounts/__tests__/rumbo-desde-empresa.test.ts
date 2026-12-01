@@ -24,7 +24,13 @@ import {
   type ContactSearchRunResponse,
 } from '@/modules/contact-enrichment/contact-search-runs-store';
 import { shouldCloseFor } from '@/lib/exclusive-panels';
-import { drawerBesideAgentProps, shouldKeepDrawerBesideAgent } from '@/components/ai/agent-panel-companion';
+import {
+  DRAWER_BESIDE_AGENT_MIN_VIEWPORT_PX,
+  drawerBesideAgentFits,
+  drawerBesideAgentProps,
+  shouldKeepDrawerBesideAgent,
+} from '@/components/ai/agent-panel-companion';
+import { AGENT_PANEL_SHELL_FRAME, AGENT_PANEL_GUTTER } from '@/components/ai/agent-panel-motion';
 import {
   ACCOUNT_REVIEW_CONTACTS_EVENT,
   accountContactsReviewHref,
@@ -256,6 +262,18 @@ describe('la ficha al lado de Rumbo no se cierra por lo que pasa en el panel', (
 
   it('su botón de cerrar sigue cerrando', () => {
     assert.equal(shouldKeepDrawerBesideAgent(true, 'close-press', el('sheet-content')), false);
+  });
+
+  it('en ventanas angostas (menos de 1120 px) una ficha a la vez; desde ahí, las dos', () => {
+    assert.equal(drawerBesideAgentFits(1366), true);
+    assert.equal(drawerBesideAgentFits(1120), true);
+    assert.equal(drawerBesideAgentFits(1100), false);
+    assert.equal(drawerBesideAgentFits(1024), false);
+    // En el umbral la ficha mínima (660 px, o 58 % de la ventana) cabe junto a Rumbo (400 px)
+    // con su marco y al menos el aire de la izquierda.
+    const w = DRAWER_BESIDE_AGENT_MIN_VIEWPORT_PX;
+    const ficha = Math.max(660, 0.58 * w);
+    assert.ok(w - (400 + AGENT_PANEL_SHELL_FRAME) - ficha >= AGENT_PANEL_GUTTER);
   });
 
   it('con el panel deja de ser modal y se corre; sin él, modal como siempre', () => {
