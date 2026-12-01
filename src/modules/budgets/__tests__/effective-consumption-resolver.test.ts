@@ -133,6 +133,10 @@ function apolloUserRule(overrides: Record<string, unknown> = {}) {
     limit_usd: null,
     on_exceed: 'block',
     is_active: true,
+    // Creada en el período en curso: sin meses cerrados que arrastrar (reserva acumulada, #846).
+    // Sin esta fecha, desde el 1-12-2026 la regla «heredaba» noviembre y el resolver leía las
+    // reservas de ese mes cerrado ⇒ una consulta más y §3 fallaba según el día en que corriera.
+    created_at: new Date().toISOString(),
     ...overrides,
   };
 }
