@@ -82,6 +82,19 @@ describe('AGENT2A-APOLLO-COUNTRY-PAGES-1 — más páginas del país', () => {
     assert.equal(result.providerUsage?.creditsUsed, 0, 'la búsqueda sigue siendo gratis');
   });
 
+  it('marca quiénes llegaron por el intento por país (páginas incluidas), no los de fuera', async () => {
+    const calls: PeopleApiSearchQuery[] = [];
+    const seen = new Set(page('mx1-', 10).map((p) => p.id));
+    const result = await searchApolloPeopleForCompany(
+      { ...INPUT, findKnownPersonIds: async (ids) => new Set(ids.filter((id) => seen.has(id))) },
+      adapterDeps([page('mx1-', 10), page('mx2-', 10)], calls),
+    );
+    const local = new Set(result.locationAttemptPersonIds ?? []);
+    assert.equal(local.size, 20);
+    assert.ok(local.has('mx1-0') && local.has('mx2-9'));
+    assert.ok(!local.has('us0') && !local.has('ceo'));
+  });
+
   it('se detiene en la última página del país (corta) y nunca pasa del tope', async () => {
     const calls: PeopleApiSearchQuery[] = [];
     await searchApolloPeopleForCompany(
@@ -196,5 +209,60 @@ describe('AGENT2A-APOLLO-LOCAL-COMPLETION-1 — sólo se completa gente del paí
       unknown
     >;
     assert.equal(completion.skipped_non_local_count, 3);
+  });
+});
+
+describe('AGENT2A-APOLLO-LOCAL-NO-COUNTRY-1 — sin país, sólo si vino del intento por país', () => {
+  it('la búsqueda gratuita no trae país: se completa al del país y al regional, no al resto', async () => {
+    const people = [
+      person('cm-ph', 'Country Manager', null), // Charisse: llegó por el intento sin país
+      person('mx-p2', 'HR Manager', null), // llegó por la página 2 del país
+      person('latam', 'Talent Acquisition Manager Latam', null), // cargo regional
+      person('ph-known', 'HR Director', 'Philippines'), // país conocido y de fuera
+    ];
+    const apollo: ApolloPeopleAdapterResult = {
+      status: 'success',
+      people,
+      locationAttemptPersonIds: ['mx-p2'],
+      attempts: [{ attempt: 'v2_hr_titles_country', filters: 'v2; location=Mexico', rawResultsCount: people.length }],
+      providerUsage: { provider: 'apollo', operation: 'people_search', creditsUsed: 0, rawResultsCount: people.length },
+    };
+    const completed: NormalizedApolloContact[] = [];
+    let lastSummary: Record<string, unknown> = {};
+    const deps: ApolloEnrichmentRunnerDeps = {
+      loadRun: async () => makeRun(),
+      updateRun: async (_id, patch) => {
+        if (patch.summary) lastSummary = patch.summary;
+      },
+      claimRunForExecution: async () => ({ status: 'claimed', row: makeRun() }),
+      runApollo: async () => apollo,
+      writeCandidates: async (_runId, candidates) => ({ inserted: candidates.length, skippedNoName: 0 }),
+      completeContact: async ({ candidate }) => {
+        completed.push(candidate);
+        return {
+          status: 'skipped',
+          contact: candidate,
+          completedFields: [],
+          wasActionableBefore: false,
+          isActionableAfter: false,
+          reason: 'insufficient_input_for_match',
+        } satisfies CompleteContactResult;
+      },
+      loadKnownProviderIdentities: async () => ({ rows: [], lookupError: null }),
+      loadApolloUnitCost: async () => 0,
+      logUsage: async () => true,
+      createStep: async () => ({ id: 'step-1' }) as unknown as AgentRunStep,
+      finishStep: async () => true,
+      updateAgentRun: async () => true,
+    };
+
+    await executeContactEnrichmentApolloRun('run-local', null, deps);
+
+    assert.deepEqual(completed.map((c) => c.sourceContactId).sort(), ['latam', 'mx-p2']);
+    const completion = (lastSummary.apollo_enrichment as Record<string, unknown>).contact_completion as Record<
+      string,
+      unknown
+    >;
+    assert.equal(completion.skipped_non_local_count, 2);
   });
 });
