@@ -57,8 +57,8 @@ function makeFakeSupabase(accounts: FakeAccount[]): Pick<SupabaseClient, 'from'>
           return builder;
         },
         or(filter: string) {
-          const m = /^domain\.eq\.([^,]+),additional_domains\.cs\.\{([^}]+)\}$/.exec(filter);
-          if (!m || m[1] !== m[2]) throw new Error(`filtro or inesperado: ${filter}`);
+          const m = /^domain\.in\.\(([^,]+),www\.([^)]+)\),additional_domains\.cs\.\{([^}]+)\}$/.exec(filter);
+          if (!m || m[1] !== m[2] || m[1] !== m[3]) throw new Error(`filtro or inesperado: ${filter}`);
           domainOrAdditional = m[1];
           return builder;
         },
@@ -76,7 +76,12 @@ function makeFakeSupabase(accounts: FakeAccount[]): Pick<SupabaseClient, 'from'>
               if ((row as unknown as Record<string, unknown>)[key] !== value) return false;
             }
             if (requireArchivedNull && row.archived_at != null) return false;
-            if (domainOrAdditional && row.domain !== domainOrAdditional && !(row.additional_domains ?? []).includes(domainOrAdditional)) {
+            if (
+              domainOrAdditional &&
+              row.domain !== domainOrAdditional &&
+              row.domain !== `www.${domainOrAdditional}` &&
+              !(row.additional_domains ?? []).includes(domainOrAdditional)
+            ) {
               return false;
             }
             return true;
@@ -176,6 +181,19 @@ describe('findExistingAccountForCandidate — domain fallback', () => {
     assert.ok(match, 'expected a domain match');
     assert.equal(match.accountId, 'acc-domain-1');
     assert.equal(match.matchedBy, 'domain');
+  });
+
+  it('links an existing account whose stored domain keeps the www (9 accounts in Prod, 01-12)', async () => {
+    const supabase = makeFakeSupabase([
+      { id: 'acc-castro', name: 'Comercial Castro S.A.', domain: 'www.comercialcastro.cl', archived_at: null },
+    ]);
+    const match = await findExistingAccountForCandidate(supabase, {
+      tax_identifier: null,
+      country_code: 'CL',
+      domain: 'comercialcastro.cl',
+      website: null,
+    });
+    assert.equal(match?.accountId, 'acc-castro');
   });
 
   it('links an existing account through one of its SECONDARY domains (migración 171, caso KEKO)', async () => {

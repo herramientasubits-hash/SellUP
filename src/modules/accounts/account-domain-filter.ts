@@ -7,7 +7,7 @@
 // Puro: arma el filtro `or` de PostgREST. El dominio se valida antes de interpolarlo
 // (sólo letras, dígitos, puntos y guiones), así nunca rompe ni amplía el filtro.
 
-import { hubSpotAdditionalDomains, normalizeHubSpotSearchDomain } from '@/server/integrations/hubspot-company-domains';
+import { hubSpotCompanyDomains, normalizeHubSpotSearchDomain } from '@/server/integrations/hubspot-company-domains';
 
 const SAFE_DOMAIN = /^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?$/;
 
@@ -17,10 +17,13 @@ export function safeAccountDomain(value: string | null | undefined): string | nu
   return domain && SAFE_DOMAIN.test(domain) ? domain : null;
 }
 
-/** `domain = d` O `d` está entre los secundarios. `null` si el dominio no es válido. */
+/**
+ * `domain` es `d` (o `www.d`: 9 cuentas en Prod lo guardan así, visto 01-12) O `d` está entre
+ * los secundarios. `null` si el dominio no es válido.
+ */
 export function accountDomainOrFilter(value: string | null | undefined): string | null {
   const domain = safeAccountDomain(value);
-  return domain ? `domain.eq.${domain},additional_domains.cs.{${domain}}` : null;
+  return domain ? `domain.in.(${domain},www.${domain}),additional_domains.cs.{${domain}}` : null;
 }
 
 /** Igual, pero el principal por contenido (`ilike`), como la búsqueda puntual del Agente 2A. */
@@ -30,20 +33,20 @@ export function accountDomainContainsOrFilter(value: string | null | undefined):
 }
 
 /**
- * Los secundarios de la ficha de HubSpot a guardar en la empresa: normalizados, sin repetir y
- * sin su dominio principal en SellUp (ni el de HubSpot).
+ * Los otros dominios de la empresa según su ficha de HubSpot, a guardar en
+ * `accounts.additional_domains`: el principal de HubSpot y sus secundarios, normalizados, sin
+ * repetir y sin el dominio que la empresa ya tiene en SellUp.
+ *
+ * El principal de HubSpot cuenta porque puede no ser el de SellUp (Comercial Castro, 01-12:
+ * SellUp `comercialcastro.cl`, HubSpot `castro.red` con `comercialcastro.cl` de secundario).
  */
 export function accountAdditionalDomainsFromHubSpot(
   hubspotProperties: Record<string, unknown> | null | undefined,
   accountPrimaryDomain: string | null | undefined,
 ): string[] {
-  const primaries = new Set(
-    [safeAccountDomain(accountPrimaryDomain), safeAccountDomain(hubspotProperties?.domain as string | null | undefined)].filter(
-      (d): d is string => d !== null,
-    ),
-  );
-  return hubSpotAdditionalDomains(hubspotProperties)
-    .filter((d) => SAFE_DOMAIN.test(d) && !primaries.has(d))
+  const accountPrimary = safeAccountDomain(accountPrimaryDomain);
+  return hubSpotCompanyDomains(hubspotProperties)
+    .filter((d) => SAFE_DOMAIN.test(d) && d !== accountPrimary)
     .sort();
 }
 

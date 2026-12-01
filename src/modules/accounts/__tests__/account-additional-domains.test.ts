@@ -44,7 +44,11 @@ function found(props: Record<string, string | null>) {
 
 describe('filtro de dominio de accounts', () => {
   it('principal O secundario, con el dominio limpio', () => {
-    assert.equal(accountDomainOrFilter('https://www.KekoAR.com/es'), 'domain.eq.kekoar.com,additional_domains.cs.{kekoar.com}');
+    // También `www.d` en el principal: 9 cuentas de Prod lo guardan así (visto 01-12).
+    assert.equal(
+      accountDomainOrFilter('https://www.KekoAR.com/es'),
+      'domain.in.(kekoar.com,www.kekoar.com),additional_domains.cs.{kekoar.com}',
+    );
     assert.equal(accountDomainContainsOrFilter('kekoar.com'), 'domain.ilike.*kekoar.com*,additional_domains.cs.{kekoar.com}');
   });
 
@@ -57,10 +61,20 @@ describe('filtro de dominio de accounts', () => {
 });
 
 describe('secundarios desde la ficha de HubSpot', () => {
-  it('normaliza, quita repetidos y el principal (de SellUp y de HubSpot), y ordena', () => {
+  it('normaliza, quita repetidos y el dominio que la empresa ya tiene en SellUp, y ordena', () => {
     assert.deepEqual(
       accountAdditionalDomainsFromHubSpot({ domain: 'kekoapp.co', hs_additional_domains: 'www.KekoMX.com;kekoar.com;kekoapp.co;kekoar.com' }, 'kekoapp.co'),
       ['kekoar.com', 'kekomx.com'],
+    );
+  });
+
+  it('guarda el principal de HubSpot cuando no es el de SellUp (caso Comercial Castro, 01-12)', () => {
+    assert.deepEqual(
+      accountAdditionalDomainsFromHubSpot(
+        { domain: 'castro.red', hs_additional_domains: 'www.comercialcastro.cl;comercialcastro.cl' },
+        'www.comercialcastro.cl',
+      ),
+      ['castro.red'],
     );
   });
 
@@ -103,13 +117,13 @@ describe('buildAccountProfileUpdate · additional_domains', () => {
     assert.deepEqual(update.patch.additional_domains, []);
   });
 
-  it('nunca guarda como secundario el dominio principal de la empresa en SellUp', () => {
+  it('nunca guarda como secundario el dominio de la empresa en SellUp; sí el principal de HubSpot', () => {
     const update = buildAccountProfileUpdate(
       { ...ACCOUNT, domain: 'kekoar.com' },
       found({ domain: 'kekoapp.co', hs_additional_domains: 'kekoar.com;kekomx.com' }),
       null,
     );
-    assert.deepEqual(update.patch.additional_domains, ['kekomx.com']);
+    assert.deepEqual(update.patch.additional_domains, ['kekoapp.co', 'kekomx.com']);
   });
 
   it('sin ficha de HubSpot no se toca', () => {
