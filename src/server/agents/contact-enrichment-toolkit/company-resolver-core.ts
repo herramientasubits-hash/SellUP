@@ -240,7 +240,8 @@ export function hubspotMatchToCandidate(match: HubSpotCompanyMatch, confidence =
     source: 'hubspot',
     hubspotCompanyId: match.id,
     name: match.name ?? 'Empresa sin nombre',
-    domain: match.domain,
+    // Encontrada por un dominio secundario: los contactos se buscan con ése (el de este país).
+    domain: match.matchedAdditionalDomain ?? match.domain,
     country,
     countryCode,
     linkedinUrl: null,

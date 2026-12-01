@@ -15,6 +15,7 @@ import {
   readHubSpotChurn,
 } from '@/server/integrations/hubspot-free-company-policy';
 import { phoneSuffix, type SearchCriteria } from '@/modules/global-search/search-criteria';
+import { buildHubSpotDomainFilterGroups, normalizeHubSpotSearchDomain } from '../hubspot-company-domains';
 
 /** Un Company ID / Contact ID de HubSpot: sólo dígitos. */
 export function isHubSpotObjectId(value: unknown): value is string {
@@ -319,6 +320,17 @@ export function buildHubSpotLookupPlan(criteria: SearchCriteria): HubSpotLookupP
     taxFilters.push({ propertyName: 'identificaci_n_fiscal', operator: 'EQ', value: criteria.taxText });
   }
   if (taxFilters.length > 0) companySearches.push(filterSearchBody(taxFilters.slice(0, 5), HUBSPOT_LOOKUP_COMPANY_PROPERTIES));
+  // Propuesta 25-11 — un dominio escrito también se busca en los dominios SECUNDARIOS de la
+  // ficha (fusiones): el texto libre de HubSpot no los ve (`kekoar.com` → 0). Es la única
+  // llamada extra; va antes del texto libre porque es exacta.
+  const searchDomain = criteria.email ? null : normalizeHubSpotSearchDomain(criteria.domain);
+  if (searchDomain) {
+    companySearches.push({
+      filterGroups: buildHubSpotDomainFilterGroups(searchDomain),
+      limit: HUBSPOT_LOOKUP_SEARCH_LIMIT,
+      properties: [...HUBSPOT_LOOKUP_COMPANY_PROPERTIES],
+    });
+  }
   // Nombre, dominio, web y teléfono de la empresa: el texto libre de HubSpot.
   companySearches.push(buildLookupSearchBody(textQuery, HUBSPOT_LOOKUP_COMPANY_PROPERTIES));
 

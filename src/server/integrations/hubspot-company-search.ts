@@ -16,6 +16,14 @@ import {
   getHubSpotCompanyById,
   HUBSPOT_COMPANY_SEARCH_TIMEOUT_MS,
 } from './hubspot-company-search-request';
+import {
+  buildHubSpotDomainFilterGroups,
+  HUBSPOT_ADDITIONAL_DOMAINS_PROPERTY,
+  HUBSPOT_DOMAIN_SEARCH_LIMIT,
+  matchHubSpotDomain,
+  normalizeHubSpotSearchDomain,
+  type HubSpotDomainMatch,
+} from './hubspot-company-domains';
 
 const supabaseUrl =
   process.env.NEXT_PUBLIC_SUPABASE_URL ||
@@ -83,6 +91,8 @@ export interface HubSpotCompany {
   website: string | null;
   country: string | null;
   city: string | null;
+  /** Dominio buscado, cuando coincidió con un SECUNDARIO de la ficha (fusiones). */
+  matchedAdditionalDomain?: string | null;
 }
 
 export interface DuplicateCheckInput {
@@ -112,6 +122,22 @@ export interface DuplicateCheckResult {
  */
 const COMPANY_PROPERTIES = ['name', 'domain', 'website', 'country', 'pais', 'city'];
 
+type HubSpotCompanySearchHit = { id: string; properties: Record<string, string | null> };
+
+function toHubSpotCompany(r: HubSpotCompanySearchHit): HubSpotCompany {
+  return {
+    id: r.id,
+    name: r.properties.name ?? null,
+    domain: r.properties.domain ?? null,
+    website: r.properties.website ?? null,
+    country: preferredHubSpotCompanyCountry(r.properties),
+    city: r.properties.city ?? null,
+  };
+}
+
+/** Fichas que devuelve una búsqueda por dominio (como antes), ya comprobadas. */
+const DOMAIN_RESULTS_RETURNED = 5;
+
 export function preferredHubSpotCompanyCountry(
   properties: Record<string, string | null | undefined> | null | undefined,
 ): string | null {
@@ -133,20 +159,14 @@ async function searchCompaniesByDomain(
   token: string,
   domain: string
 ): Promise<HubSpotCompany[]> {
+  const searchDomain = normalizeHubSpotSearchDomain(domain) ?? domain.toLowerCase().trim();
+  // Propuesta 25-11 — principal O secundario (fusiones) en la misma llamada. `domain EQ`
+  // trae parecidos (`otec.cl` → `otec-lista.cl`): se piden más y sólo quedan los que
+  // coinciden de verdad (o los que no traen los secundarios: «unknown», como antes).
   const body = {
-    filterGroups: [
-      {
-        filters: [
-          {
-            propertyName: 'domain',
-            operator: 'EQ',
-            value: domain.toLowerCase().trim(),
-          },
-        ],
-      },
-    ],
-    properties: COMPANY_PROPERTIES,
-    limit: 5,
+    filterGroups: buildHubSpotDomainFilterGroups(searchDomain),
+    properties: [...COMPANY_PROPERTIES, HUBSPOT_ADDITIONAL_DOMAINS_PROPERTY],
+    limit: HUBSPOT_DOMAIN_SEARCH_LIMIT,
   };
 
   const response = await postHubSpotCompanySearch(token, body);
@@ -155,17 +175,20 @@ async function searchCompaniesByDomain(
   // «HubSpot no disponible» (antes, un 429 dejaba a una empresa de HubSpot como nueva).
   if (!response.ok) throw new HubSpotCompanySearchError(response.status);
 
-  const data = await response.json();
-  return (data.results ?? []).map(
-    (r: { id: string; properties: Record<string, string | null> }) => ({
-      id: r.id,
-      name: r.properties.name ?? null,
-      domain: r.properties.domain ?? null,
-      website: r.properties.website ?? null,
-      country: preferredHubSpotCompanyCountry(r.properties),
-      city: r.properties.city ?? null,
-    })
-  );
+  const data = (await response.json()) as { results?: HubSpotCompanySearchHit[] };
+  const rank = { primary: 0, additional: 1, unknown: 2 } as const;
+  const verified: Array<{ hit: HubSpotCompanySearchHit; match: Exclude<HubSpotDomainMatch, null> }> = [];
+  for (const hit of data.results ?? []) {
+    const match = matchHubSpotDomain(hit.properties, searchDomain);
+    if (match !== null) verified.push({ hit, match });
+  }
+  return [...verified]
+    .sort((a, b) => rank[a.match] - rank[b.match])
+    .slice(0, DOMAIN_RESULTS_RETURNED)
+    .map(({ hit, match }) => ({
+      ...toHubSpotCompany(hit),
+      ...(match === 'additional' ? { matchedAdditionalDomain: searchDomain } : {}),
+    }));
 }
 
 // ============================================================
@@ -188,17 +211,8 @@ async function searchCompaniesByName(
   // «HubSpot no disponible» (antes, un 429 dejaba a una empresa de HubSpot como nueva).
   if (!response.ok) throw new HubSpotCompanySearchError(response.status);
 
-  const data = await response.json();
-  return (data.results ?? []).map(
-    (r: { id: string; properties: Record<string, string | null> }) => ({
-      id: r.id,
-      name: r.properties.name ?? null,
-      domain: r.properties.domain ?? null,
-      website: r.properties.website ?? null,
-      country: preferredHubSpotCompanyCountry(r.properties),
-      city: r.properties.city ?? null,
-    })
-  );
+  const data = (await response.json()) as { results?: HubSpotCompanySearchHit[] };
+  return (data.results ?? []).map(toHubSpotCompany);
 }
 
 // ============================================================

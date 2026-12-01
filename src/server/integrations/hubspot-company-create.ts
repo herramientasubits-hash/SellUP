@@ -17,6 +17,13 @@ import { createClient as createAdminClient } from '@supabase/supabase-js';
 import { ensureHubSpotSellUpCreatedPropertyCached } from './hubspot-property-ensure-cache';
 import { fetchHubSpotWithRetry } from './hubspot-rate-limit';
 import { normalizeCompanyName } from '@/server/agents/prospecting-toolkit/normalization';
+import {
+  buildHubSpotDomainFilterGroups,
+  HUBSPOT_DOMAIN_PROPERTIES,
+  HUBSPOT_DOMAIN_SEARCH_LIMIT,
+  matchHubSpotDomain,
+  normalizeHubSpotSearchDomain,
+} from './hubspot-company-domains';
 
 const HUBSPOT_API = 'https://api.hubapi.com';
 // AGENT1-AUDIT-WS4 — topes de espera por intento. Antes: `fetch` sin tope ni
@@ -856,23 +863,18 @@ export async function readHubSpotCompanyProperties(
 // o error ⇒ `lookup_failed`: quien llama NO crea (nunca se lee un fallo como
 // «no existe»).
 
+/** `additional_domain`: el dominio coincide con un SECUNDARIO de la ficha (fusiones). */
+export type HubSpotPreCreateMatchMethod = 'domain' | 'additional_domain' | 'tax_identifier' | 'name';
+
 export type HubSpotPreCreateLiveCheck =
   | { status: 'no_match' }
-  | { status: 'match'; companyIds: string[]; matchedBy: Array<'domain' | 'tax_identifier' | 'name'> }
+  | { status: 'match'; companyIds: string[]; matchedBy: HubSpotPreCreateMatchMethod[] }
   | { status: 'lookup_failed'; error: string };
 
-type PreCreateSearchHit = { id: string; properties?: { name?: string | null; domain?: string | null } };
-
-function normalizeDomainForSearch(value: string | null | undefined): string | null {
-  if (!value) return null;
-  const host = value
-    .trim()
-    .toLowerCase()
-    .replace(/^https?:\/\//, '')
-    .replace(/^www\./, '')
-    .split(/[/?#]/)[0];
-  return host.length > 3 && host.includes('.') ? host : null;
-}
+type PreCreateSearchHit = {
+  id: string;
+  properties?: { name?: string | null; domain?: string | null; hs_additional_domains?: string | null };
+};
 
 export async function searchHubSpotCompaniesBeforeCreate(
   input: { name: string; domain: string | null; taxIdentifier: string | null; countryCode: string | null },
@@ -900,20 +902,25 @@ export async function searchHubSpotCompaniesBeforeCreate(
     };
 
     const ids = new Set<string>();
-    const matchedBy = new Set<'domain' | 'tax_identifier' | 'name'>();
+    const matchedBy = new Set<HubSpotPreCreateMatchMethod>();
 
-    // 1. Dominio exacto.
-    const domain = normalizeDomainForSearch(input.domain);
+    // 1. Dominio: el principal O un secundario (fichas fusionadas), en la misma llamada.
+    //    `domain EQ` de HubSpot trae parecidos (`otec.cl` → `otec-lista.cl`): sólo cuenta el
+    //    resultado cuyo dominio coincide de verdad. Si la respuesta no trae los secundarios
+    //    («unknown»), cuenta como antes: ante la duda, no se crea.
+    const domain = normalizeHubSpotSearchDomain(input.domain);
     if (domain) {
       const hits = await search({
-        filterGroups: [{ filters: [{ propertyName: 'domain', operator: 'EQ', value: domain }] }],
-        properties: ['name', 'domain'],
-        limit: 5,
+        filterGroups: buildHubSpotDomainFilterGroups(domain),
+        properties: ['name', ...HUBSPOT_DOMAIN_PROPERTIES],
+        limit: HUBSPOT_DOMAIN_SEARCH_LIMIT,
       });
       if (!Array.isArray(hits)) return { status: 'lookup_failed', error: hits.error };
       for (const hit of hits) {
+        const match = matchHubSpotDomain(hit.properties, domain);
+        if (match === null) continue;
         ids.add(String(hit.id));
-        matchedBy.add('domain');
+        matchedBy.add(match === 'additional' ? 'additional_domain' : 'domain');
       }
     }
 

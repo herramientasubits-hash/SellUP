@@ -23,6 +23,12 @@ import { normalizeCompanyName, normalizeDomain } from './normalization';
 import { buildFiscalLookupNeedles } from './fiscal-identity';
 import { fetchHubSpotWithRetry } from '@/server/integrations/hubspot-rate-limit';
 import {
+  buildHubSpotDomainFilterGroups,
+  HUBSPOT_ADDITIONAL_DOMAINS_PROPERTY,
+  HUBSPOT_DOMAIN_SEARCH_LIMIT,
+  matchHubSpotDomain,
+} from '@/server/integrations/hubspot-company-domains';
+import {
   HUBSPOT_CHURN_PROPERTIES,
   HUBSPOT_CLIENT_LIFECYCLE_VALUE,
   HUBSPOT_FORECAST_LIFECYCLE_VALUE,
@@ -233,13 +239,30 @@ async function searchByDomainCommercial(
   domain: string
 ): Promise<HubSpotSearchHit[]> {
   const body = {
-    filterGroups: [
-      { filters: [{ propertyName: 'domain', operator: 'EQ', value: domain }] },
-    ],
-    properties: HS_COMMERCIAL_PROPERTIES,
-    limit: 3,
+    // Propuesta 25-11 — principal O secundario (fusiones) en la misma llamada; con más
+    // resultados porque `domain EQ` trae parecidos que se descartan después.
+    filterGroups: buildHubSpotDomainFilterGroups(domain),
+    properties: [...HS_COMMERCIAL_PROPERTIES, HUBSPOT_ADDITIONAL_DOMAINS_PROPERTY],
+    limit: HUBSPOT_DOMAIN_SEARCH_LIMIT,
   };
   return postCompanySearch(token, body);
+}
+
+/**
+ * La ficha cuyo dominio es de verdad el buscado: primero principal o secundario
+ * comprobado; si ninguna lo está, la primera sin secundarios en la respuesta («unknown»).
+ */
+function pickHubSpotDomainHit(
+  hits: HubSpotSearchHit[],
+  domain: string,
+): { hit: HubSpotSearchHit; kind: 'primary' | 'additional' | 'unknown' } | null {
+  let fallback: { hit: HubSpotSearchHit; kind: 'unknown' } | null = null;
+  for (const hit of hits) {
+    const kind = matchHubSpotDomain(hit.properties as unknown as Record<string, unknown>, domain);
+    if (kind === 'primary' || kind === 'additional') return { hit, kind };
+    if (kind === 'unknown' && !fallback) fallback = { hit, kind };
+  }
+  return fallback;
 }
 
 async function searchByNameCommercial(
@@ -432,6 +455,7 @@ export function buildHubspotTraceFromLookup(params: {
   matchStatus: HubspotMatchStatus;
   matchedCompanyId: string | null;
   matchedBy: 'nit' | 'domain' | 'name' | 'id' | null;
+  matchedDomainKind?: 'primary' | 'additional' | 'unknown';
   possibleMatches?: Array<{ hubspotId: string; name: string | null; confidence: number }>;
   error?: string | null;
 }): HubspotTrace {
@@ -441,6 +465,7 @@ export function buildHubspotTraceFromLookup(params: {
     matchStatus: params.matchStatus,
     matchedCompanyId: params.matchedCompanyId,
     matchedBy: params.matchedBy,
+    ...(params.matchedDomainKind ? { matchedDomainKind: params.matchedDomainKind } : {}),
     possibleMatches: params.possibleMatches ?? [],
     syncAttempted: false,
     syncAt: null,
@@ -495,6 +520,7 @@ export async function checkHubSpotCompanyCommercialStatus(input: {
     let bestMatch: HubSpotExtendedCompanyMatch | null = null;
     const possibleMatches: Array<{ hubspotId: string; name: string | null; confidence: number }> = [];
     let matchedBy: HubSpotCompanyMatchMethod = 'none';
+    let matchedDomainKind: 'primary' | 'additional' | 'unknown' | undefined;
 
     // 1. NIT exacto — máxima confianza
     const normalizedNit = input.taxId?.replace(/[\s.\-]/g, '').trim() ?? null;
@@ -516,9 +542,14 @@ export async function checkHubSpotCompanyCommercialStatus(input: {
       const domain = normalizeDomain(input.domain) ?? '';
       if (domain.length > 3) {
         const hits = await searchByDomainCommercial(token, domain);
-        if (hits.length > 0) {
-          bestMatch = mapHitToMatch(hits[0], 'domain', 92);
+        // Sólo cuenta la ficha cuyo dominio (principal o secundario) es el buscado: antes
+        // el primer resultado valía 92 aunque fuera un parecido (`otec.cl` → `otec-lista.cl`).
+        // Sin los secundarios en la respuesta («unknown») vale como antes.
+        const picked = pickHubSpotDomainHit(hits, domain);
+        if (picked) {
+          bestMatch = mapHitToMatch(picked.hit, 'domain', 92);
           matchedBy = 'domain';
+          matchedDomainKind = picked.kind;
         }
       }
     }
@@ -565,6 +596,7 @@ export async function checkHubSpotCompanyCommercialStatus(input: {
       matchStatus: classification.hubspotMatchStatus,
       matchedCompanyId: bestMatch?.hubspotCompanyId ?? null,
       matchedBy: matchedBy === 'none' ? null : matchedBy,
+      matchedDomainKind,
       possibleMatches,
     });
 

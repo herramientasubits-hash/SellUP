@@ -260,9 +260,28 @@ describe('plan de búsqueda en HubSpot por criterio', () => {
     assert.deepEqual(plan.companyIds, []);
   });
 
-  it('una web: se busca el dominio limpio', () => {
+  it('una web: se busca el dominio limpio en el texto libre', () => {
     const plan = buildHubSpotLookupPlan(parseSearchCriteria('https://www.sportium.co/es'));
-    assert.equal(plan.companySearches[0].query, 'sportium.co');
+    assert.equal(plan.companySearches.at(-1)?.query, 'sportium.co');
+  });
+
+  it('un dominio: también por dominio principal O secundario (fusiones), antes del texto libre', () => {
+    const plan = buildHubSpotLookupPlan(parseSearchCriteria('kekoar.com'));
+    assert.equal(plan.companySearches.length, 2);
+    assert.deepEqual(plan.companySearches[0].filterGroups, [
+      { filters: [{ propertyName: 'domain', operator: 'EQ', value: 'kekoar.com' }] },
+      {
+        filters: [
+          { propertyName: 'hs_additional_domains', operator: 'IN', values: ['kekoar.com', 'www.kekoar.com'] },
+        ],
+      },
+    ]);
+    assert.equal(plan.companySearches[1].query, 'kekoar.com');
+  });
+
+  it('un correo: no agrega la búsqueda por dominio de empresas', () => {
+    const plan = buildHubSpotLookupPlan(parseSearchCriteria('ana@kekoar.com'));
+    assert.equal(plan.companySearches.length, 1);
   });
 
   it('un NIT: filtro por número fiscal (también sin dígito de verificación) antes que el texto libre', () => {
