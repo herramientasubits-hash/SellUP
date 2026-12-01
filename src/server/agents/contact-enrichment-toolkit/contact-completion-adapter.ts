@@ -24,6 +24,7 @@ import type {
   ContactRelevanceStatus,
 } from './contact-relevance-classifier';
 import { APOLLO_CONTACT_ENRICHMENT_GUARDRAILS } from '@/lib/apollo-guardrails';
+import { seniorityRank } from './contact-seniority-ranking';
 import {
   computeApolloPersonIdentityObservation,
   type ApolloPersonIdentityObservationV1,
@@ -538,6 +539,11 @@ function baseFieldsCount(contact: NormalizedApolloContact): number {
   return count;
 }
 
+/** Nivel de seniority del contacto (0 = más senior). */
+function contactSeniorityRank(contact: NormalizedApolloContact): number {
+  return seniorityRank(contact.seniority, contact.title);
+}
+
 const RELEVANCE_RANK: Record<ContactRelevanceStatus, number> = {
   high_relevance: 0,
   medium_relevance: 1,
@@ -563,6 +569,8 @@ export function selectCandidatesForCompletion(
     if (b.relevance.relevanceScore !== a.relevance.relevanceScore) {
       return b.relevance.relevanceScore - a.relevance.relevanceScore;
     }
+    const bySeniority = contactSeniorityRank(a.contact) - contactSeniorityRank(b.contact);
+    if (bySeniority !== 0) return bySeniority;
     if (b.relevance.qualityScore !== a.relevance.qualityScore) {
       return b.relevance.qualityScore - a.relevance.qualityScore;
     }
@@ -610,6 +618,10 @@ export function selectInsufficientsForCompletion(
   const sorted = [...eligible].sort((a, b) => {
     const byScore = b.relevance.relevanceScore - a.relevance.relevanceScore;
     if (byScore !== 0) return byScore;
+    // AGENT2A-APOLLO-PEOPLE-PRIORITY-1 — con el mismo puntaje, el crédito va primero al más
+    // senior (antes ganaba el orden de Apollo: generalistas antes que el director, Levi's 30-11).
+    const bySeniority = contactSeniorityRank(a.contact) - contactSeniorityRank(b.contact);
+    if (bySeniority !== 0) return bySeniority;
     return baseFieldsCount(b.contact) - baseFieldsCount(a.contact);
   });
 
