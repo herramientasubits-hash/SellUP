@@ -34,6 +34,14 @@ import {
   type HubSpotAvailability,
 } from '@/server/integrations/hubspot-free-company-policy';
 import { fetchHubSpotWithRetry } from '@/server/integrations/hubspot-rate-limit';
+import {
+  buildHubSpotDomainFilterGroups,
+  describeHubSpotDomainMatch,
+  HUBSPOT_ADDITIONAL_DOMAINS_PROPERTY,
+  HUBSPOT_DOMAIN_SEARCH_LIMIT,
+  matchHubSpotDomain,
+  normalizeHubSpotSearchDomain,
+} from '@/server/integrations/hubspot-company-domains';
 
 /**
  * AGENT1-APOLLO-ROUND-EXECUTION-TIME-BUDGET § 3 — tope de reloj de CADA llamada
@@ -333,20 +341,13 @@ async function searchByDomain(
   token: string,
   domain: string
 ): Promise<HubSpotSearchResult[]> {
+  // Propuesta 25-11 — también los dominios SECUNDARIOS de la ficha (fusiones), en la
+  // misma llamada. Lo que no coincide de verdad lo decide `classifyHubSpotResult`.
+  const searchDomain = normalizeHubSpotSearchDomain(domain) ?? domain.toLowerCase().trim();
   const body = {
-    filterGroups: [
-      {
-        filters: [
-          {
-            propertyName: 'domain',
-            operator: 'EQ',
-            value: domain.toLowerCase().trim(),
-          },
-        ],
-      },
-    ],
-    properties: HS_PROPERTIES,
-    limit: 5,
+    filterGroups: buildHubSpotDomainFilterGroups(searchDomain),
+    properties: [...HS_PROPERTIES, HUBSPOT_ADDITIONAL_DOMAINS_PROPERTY],
+    limit: HUBSPOT_DOMAIN_SEARCH_LIMIT,
   };
 
   const res = await fetchHubSpotWithRetry('https://api.hubapi.com/crm/v3/objects/companies/search', {
@@ -499,8 +500,12 @@ function classifyHubSpotResult(
   const rDomain = p.domain?.toLowerCase().trim() ?? null;
   const rName = p.name ?? null;
 
-  // Dominio exacto → existing_in_hubspot
-  if (searchedDomain && rDomain && rDomain === searchedDomain) {
+  // Dominio exacto (principal o secundario) → existing_in_hubspot. Se compara normalizado:
+  // HubSpot guarda a veces `www.brenntag.com` y antes esa coincidencia caía al nombre.
+  // Un secundario vale lo mismo: alguien de UBITS lo agrupó en esa ficha (fusión).
+  const domainMatch = searchedDomain ? matchHubSpotDomain(p, searchedDomain) : null;
+  if (searchedDomain && (domainMatch === 'primary' || domainMatch === 'additional')) {
+    const primary = normalizeHubSpotSearchDomain(rDomain);
     return {
       source: 'hubspot',
       status: 'existing_in_hubspot',
@@ -510,8 +515,17 @@ function classifyHubSpotResult(
       matchedDomain: rDomain,
       matchedWebsite: p.website,
       matchedTaxIdentifier: p.nit,
-      reason: `Dominio exacto coincide en HubSpot: ${rDomain}`,
-      raw: { id: result.id, domain: rDomain, name: rName, lifecyclestage: p.lifecyclestage, country: p.country, city: p.city, industry: p.industry },
+      reason: describeHubSpotDomainMatch(domainMatch, normalizeHubSpotSearchDomain(searchedDomain) ?? searchedDomain, primary),
+      raw: {
+        id: result.id,
+        domain: rDomain,
+        name: rName,
+        lifecyclestage: p.lifecyclestage,
+        country: p.country,
+        city: p.city,
+        industry: p.industry,
+        matched_by: domainMatch === 'additional' ? 'additional_domain' : 'domain',
+      },
     };
   }
 
@@ -742,10 +756,15 @@ export async function checkHubSpotDuplicates(
         const fullProps = await getHubSpotCompanyProperties(token, match.matchedId);
         const hubspotUrl = portalId && match.matchedId ? `https://app.hubspot.com/contacts/${portalId}/company/${match.matchedId}` : null;
         
+        // `matched_by` (dominio secundario, NIT sin ámbito…) sobrevive al reemplazo por la
+        // ficha completa: es lo que permite medir cuántas llegan por un secundario.
+        const previousRaw = match.raw as Record<string, unknown> | null | undefined;
+        const matchedBy = typeof previousRaw?.matched_by === 'string' ? previousRaw.matched_by : null;
         match.raw = {
           id: match.matchedId,
           hubspot_url: hubspotUrl,
-          ...(fullProps || {})
+          ...(fullProps || {}),
+          ...(matchedBy ? { matched_by: matchedBy } : {}),
         };
 
         if (fullProps) {
