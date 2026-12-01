@@ -224,6 +224,38 @@ export const NEGATIVE_KEYWORDS: string[] = [
   'desenvolvedor',
 ];
 
+/**
+ * AGENT2A-APOLLO-STORE-MANAGER-1 (Levi's México 01-12) — «Store General Manager» entraba como
+ * gerente general (sponsor ejecutivo) y se llevaba un crédito de completado. Un cargo que nombra
+ * un punto de venta es el gerente de ESE punto, no de la empresa: los títulos de dirección
+ * general no cuentan cuando aparece alguno de estos calificativos. No afecta a RR. HH.
+ * («Store HR Manager» sigue siendo alta relevancia).
+ */
+export const POINT_OF_SALE_QUALIFIERS: string[] = [
+  'store',
+  'stores',
+  'tienda',
+  'tiendas',
+  'sucursal',
+  'branch',
+  'boutique',
+  'outlet',
+  'shop',
+  'punto de venta',
+  'loja',
+  'agencia',
+];
+
+/** Títulos de dirección general que pierden el peso de sponsor con un calificativo de tienda. */
+const GENERAL_MANAGEMENT_KEYWORDS = new Set([
+  'gerente general',
+  'general manager',
+  'director general',
+  'managing director',
+  'gerente geral',
+  'diretor geral',
+]);
+
 // ── Scores base por estado de relevancia ───────────────────────
 
 const RELEVANCE_BASE_SCORE: Record<ContactRelevanceStatus, number> = {
@@ -351,7 +383,10 @@ function classifyRole(haystack: string): RoleClassification {
   }
 
   // 2. Media relevancia (sponsor ejecutivo / transformación / innovación).
-  const mediumMatches = collectMatches(haystack, MEDIUM_RELEVANCE_KEYWORDS);
+  const pointOfSale = POINT_OF_SALE_QUALIFIERS.some((kw) => matchesKeyword(haystack, kw));
+  const mediumMatches = collectMatches(haystack, MEDIUM_RELEVANCE_KEYWORDS).filter(
+    (kw) => !(pointOfSale && GENERAL_MANAGEMENT_KEYWORDS.has(kw)),
+  );
   if (mediumMatches.length > 0) {
     return {
       status: 'medium_relevance',
