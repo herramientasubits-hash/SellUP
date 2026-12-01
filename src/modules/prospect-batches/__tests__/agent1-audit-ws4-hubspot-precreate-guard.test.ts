@@ -116,7 +116,12 @@ describe('searchHubSpotCompaniesBeforeCreate', () => {
     assert.deepEqual(out, { status: 'no_match' });
     const searches = hs.calls.filter((c) => c.url.endsWith('/search')).map((c) => c.body as Record<string, unknown>);
     assert.equal(searches.length, 3);
-    assert.deepEqual(searches[0].filterGroups, [{ filters: [{ propertyName: 'domain', operator: 'EQ', value: 'acme.co' }] }]);
+    // Dominio principal O secundario (fichas fusionadas), en la misma llamada.
+    assert.deepEqual(searches[0].filterGroups, [
+      { filters: [{ propertyName: 'domain', operator: 'EQ', value: 'acme.co' }] },
+      { filters: [{ propertyName: 'hs_additional_domains', operator: 'IN', values: ['acme.co', 'www.acme.co'] }] },
+    ]);
+    assert.ok((searches[0].properties as string[]).includes('hs_additional_domains'));
     // NIT de Colombia: crudo y sin dígito de verificación, en la propiedad fiscal del portal.
     assert.deepEqual(searches[1].filterGroups, [
       { filters: [{ propertyName: 'identificaci_n_fiscal', operator: 'EQ', value: '900123456-7' }] },
@@ -150,6 +155,52 @@ describe('searchHubSpotCompaniesBeforeCreate', () => {
     );
     const out = await searchHubSpotCompaniesBeforeCreate(BASE, { fetchFn: hs.fetchFn, resolveToken: async () => 't', sleep: noSleep });
     assert.deepEqual(out, { status: 'match', companyIds: ['5'], matchedBy: ['domain'] });
+  });
+
+  it('dominio secundario de una ficha fusionada (caso KEKO) ⇒ match por additional_domain', async () => {
+    const hs = fakeSearch((body) =>
+      Array.isArray(body.filterGroups) && JSON.stringify(body.filterGroups).includes('"domain"')
+        ? jsonRes({
+            results: [{ id: '61', properties: { name: 'KEKO Latam', domain: 'kekoapp.co', hs_additional_domains: 'kekoar.com;kekomx.com' } }],
+          })
+        : jsonRes({ results: [] }),
+    );
+    const out = await searchHubSpotCompaniesBeforeCreate(
+      { ...BASE, name: 'KEKO Argentina', domain: 'https://www.kekoar.com', taxIdentifier: null },
+      { fetchFn: hs.fetchFn, resolveToken: async () => 't', sleep: noSleep },
+    );
+    assert.deepEqual(out, { status: 'match', companyIds: ['61'], matchedBy: ['additional_domain'] });
+  });
+
+  it('un parecido de `domain EQ` (caso OTEC) NO es coincidencia por dominio', async () => {
+    const hs = fakeSearch((body) =>
+      Array.isArray(body.filterGroups) && JSON.stringify(body.filterGroups).includes('"domain"')
+        ? jsonRes({
+            results: [
+              { id: '70', properties: { name: 'OTEC Lista', domain: 'otec-lista.cl', hs_additional_domains: null } },
+              { id: '71', properties: { name: 'Pro OTEC', domain: 'pro-otec.cl', hs_additional_domains: null } },
+            ],
+          })
+        : jsonRes({ results: [] }),
+    );
+    const out = await searchHubSpotCompaniesBeforeCreate(
+      { ...BASE, name: 'OTEC', domain: 'otec.cl', taxIdentifier: null },
+      { fetchFn: hs.fetchFn, resolveToken: async () => 't', sleep: noSleep },
+    );
+    assert.deepEqual(out, { status: 'no_match' });
+  });
+
+  it('www guardado en HubSpot (caso Brenntag) sigue siendo dominio exacto', async () => {
+    const hs = fakeSearch((body) =>
+      Array.isArray(body.filterGroups) && JSON.stringify(body.filterGroups).includes('"domain"')
+        ? jsonRes({ results: [{ id: '44', properties: { name: 'Brenntag', domain: 'www.brenntag.com', hs_additional_domains: null } }] })
+        : jsonRes({ results: [] }),
+    );
+    const out = await searchHubSpotCompaniesBeforeCreate(
+      { ...BASE, name: 'Brenntag Colombia', domain: 'brenntag.com', taxIdentifier: null },
+      { fetchFn: hs.fetchFn, resolveToken: async () => 't', sleep: noSleep },
+    );
+    assert.deepEqual(out, { status: 'match', companyIds: ['44'], matchedBy: ['domain'] });
   });
 
   it('respuesta no-OK ⇒ lookup_failed (antes los lectores la leían como «no existe»)', async () => {

@@ -38,6 +38,11 @@ export interface HubSpotCompanyMatch {
   website: string | null;
   country?: string | null;
   city?: string | null;
+  /**
+   * Dominio por el que se encontró, cuando es un SECUNDARIO de la ficha (fusiones). Para
+   * buscar contactos se usa éste y no el principal: la ficha agrupada puede ser de otro país.
+   */
+  matchedAdditionalDomain?: string | null;
 }
 
 export interface CompanyResolverDeps {

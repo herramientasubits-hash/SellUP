@@ -151,6 +151,12 @@ export type HubspotTrace = {
   matchStatus: HubspotMatchStatus;
   matchedCompanyId: string | null;
   matchedBy: 'nit' | 'domain' | 'name' | 'id' | null;
+  /**
+   * Con `matchedBy: 'domain'`: si coincidió el dominio principal de la ficha o uno
+   * SECUNDARIO (`hs_additional_domains`, fichas fusionadas). Sirve para medir cuántas
+   * llegan por un secundario. Ausente en trazas anteriores.
+   */
+  matchedDomainKind?: 'primary' | 'additional' | 'unknown';
   possibleMatches: Array<{
     hubspotId: string;
     name: string | null;
