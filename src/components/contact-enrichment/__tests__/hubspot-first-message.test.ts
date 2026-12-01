@@ -124,7 +124,7 @@ describe('AGENT2A-COMPANY-SEARCH-COUNTS — el chat: aprobados y por aprobar, y 
         approvedContactsTotal: 5,
       }),
     );
-    assert.match(content, /^No se encontraron contactos nuevos\./);
+    assert.match(content, /^Ya tienes 3 contactos de esta empresa por aprobar en «Por revisar»/);
     assert.match(content, /• 5 contactos aprobados \| 0 contactos nuevos/);
     assert.match(content, /• 3 contactos por aprobar \| 0 encontrados, 3 de ejecuciones anteriores/);
     assert.equal(tone, undefined);
