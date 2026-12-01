@@ -249,6 +249,18 @@ describe('buildAutomaticRoutingMessage — aprobados y por aprobar, y el detalle
     assert.equal(msg.content, 'No se encontraron contactos nuevos.\n\n• 0 contactos aprobados | 0 contactos nuevos\n• 0 contactos por aprobar | 0 encontrados, 0 de ejecuciones anteriores\n\nFuentes Apollo y Lusha fallaron.');
   });
 
+  it('1 pendiente de antes → singular, sin «No se encontraron»', () => {
+    const msg = buildAutomaticRoutingMessage(
+      automaticResult({
+        status: 'fallback_skipped_local_reuse',
+        reusedExistingCandidates: 1,
+        providerCandidatesCreated: { apollo: 0, lusha: null },
+      }),
+    );
+    assert.match(msg.content, /^Ya tienes 1 contacto de esta empresa por aprobar en «Por revisar», de búsquedas anteriores\./);
+    assert.equal(msg.tone, undefined);
+  });
+
   it('0 new but pending candidates reused → tells how many are already waiting', () => {
     const msg = buildAutomaticRoutingMessage(
       automaticResult({
@@ -257,7 +269,9 @@ describe('buildAutomaticRoutingMessage — aprobados y por aprobar, y el detalle
         providerCandidatesCreated: { apollo: 0, lusha: null },
       }),
     );
-    assert.match(msg.content, /^No se encontraron contactos nuevos\./);
+    // Citigroup 01-12: lo primero que se lee es que ya hay contactos esperando, no «no hay».
+    assert.match(msg.content, /^Ya tienes 2 contactos de esta empresa por aprobar en «Por revisar», de búsquedas anteriores\. Esta búsqueda no encontró otros nuevos\./);
+    assert.doesNotMatch(msg.content, /No se encontraron contactos nuevos/);
     assert.match(msg.content, /• 2 contactos por aprobar \| 0 encontrados, 2 de ejecuciones anteriores/);
     assert.equal(msg.tone, undefined);
   });

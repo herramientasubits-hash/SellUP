@@ -603,6 +603,12 @@ export function leftCompanyLine(result: Pick<AutomaticRoutingUiResult, 'contacts
   return `${n === 1 ? '1 ya no está' : `${n} ya no están`} en la empresa (lo comprobé con Apollo o la web): ${n === 1 ? 'queda' : 'quedan'} aparte, en «Ya no están en la empresa» de «Por revisar».`;
 }
 
+/** Título del cero: con pendientes de antes, dice primero que ya hay contactos por aprobar. */
+function zeroResultHeadline(previousPending: number): string {
+  if (previousPending <= 0) return 'No se encontraron contactos nuevos.';
+  return `Ya tienes ${contactsCountLabel(previousPending)} de esta empresa por aprobar en «Por revisar», de búsquedas anteriores. Esta búsqueda no encontró otros nuevos.`;
+}
+
 export function buildAutomaticRoutingMessage(
   result: AutomaticRoutingUiResult,
 ): { content: string; tone?: AgentChatTone } {
@@ -628,10 +634,12 @@ export function buildAutomaticRoutingMessage(
     .join('\n');
   const fresh = s.newForReview + s.hubspotToContacts;
 
-  // Nada nuevo ni aprobado ahora: un cero explicado, como siempre.
+  // Nada nuevo ni aprobado ahora: un cero explicado, como siempre. Si ya hay contactos esperando
+  // de búsquedas anteriores, eso va primero (Citigroup 01-12: «No se encontraron contactos nuevos»
+  // se leía como «no hay contactos» y los 20 por aprobar quedaban escondidos debajo).
   if (fresh === 0 && s.earlierToContacts === 0) {
     return {
-      content: `No se encontraron contactos nuevos.\n\n${counts}${failed ? `\n\n${failed.trim()}` : ''}${explainHubSpotFirstZero(result.diagnosis)}${explainZeroResult(result.diagnosis)}`,
+      content: `${zeroResultHeadline(s.previousPending)}\n\n${counts}${failed ? `\n\n${failed.trim()}` : ''}${explainHubSpotFirstZero(result.diagnosis)}${explainZeroResult(result.diagnosis)}`,
       tone: s.approvedTotal + s.previousPending > 0 ? undefined : 'warning',
     };
   }
