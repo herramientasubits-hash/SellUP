@@ -367,6 +367,8 @@ export function ContactsDataTableClient({
           // Enumerable: el embudo ofrece las empresas que aparecen en la lista.
           label: 'Empresa',
           popoverTitle: 'Empresa',
+          // Es dato de la empresa asociada: su objeto es Empresa, no Contacto.
+          group: COMPANY_GROUP,
           // Sin tope de 50: el embudo trae buscador.
           unboundedFacets: true,
         },
@@ -996,6 +998,7 @@ export function ContactsDataTableClient({
           ref={dataTableRef}
           tableId="contacts"
           noun="contactos"
+          columnObject={CONTACT_GROUP}
           getRowLabel={(row) => row.full_name}
           columns={columns}
           data={quick.rows}

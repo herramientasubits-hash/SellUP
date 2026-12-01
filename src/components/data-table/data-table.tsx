@@ -96,6 +96,7 @@ function DataTableInner<TData>(
     tableId,
     noun = "resultados",
     nounGender = "m",
+    columnObject,
     defaultRowsMode,
     getRowLabel,
     renderListItem,
@@ -152,12 +153,12 @@ function DataTableInner<TData>(
         label: columnLabel(column, id),
         fixed: pinnedColumnIds.includes(id),
         hideable: column.enableHiding !== false,
-        group: column.meta?.group,
+        group: column.meta?.group ?? columnObject,
         hiddenByDefault: column.meta?.hiddenByDefault,
       });
     }
     return specs;
-  }, [columns, enableRowReorder, enableRowSelection, pinnedColumnIds]);
+  }, [columns, columnObject, enableRowReorder, enableRowSelection, pinnedColumnIds]);
 
   const storedConfig = useTableConfig(tableId, columnSpecs, {
     defaultMode: defaultRowsMode,

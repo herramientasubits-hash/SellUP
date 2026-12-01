@@ -39,7 +39,9 @@ import type {
  * antes de ponerse a leer, sin perder de vista la tabla que se está ajustando.
  *
  * Reordenar se puede hacer aquí y también arrastrando la cabecera de la tabla:
- * las dos formas mueven el mismo estado.
+ * las dos formas mueven el mismo estado, y el panel lo pinta tal cual: una sola
+ * lista en el orden real, sin encabezados de grupo. El objeto de cada columna
+ * («Contacto», «Empresa»…) va en su propia fila, en la columna «Objeto».
  */
 
 interface Choice<T extends string> {
@@ -138,6 +140,9 @@ function ChoiceGroup<T extends string>({
   );
 }
 
+/** Ancho de la columna «Objeto»: igual en todas las filas para que se lea como columna. */
+const OBJECT_COLUMN = "w-20 shrink-0 truncate text-xs";
+
 const ICON_BUTTON =
   "flex size-6 shrink-0 items-center justify-center rounded-md outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/40";
 
@@ -197,23 +202,34 @@ export function TableConfigButton({
             "after:absolute after:inset-x-1 after:bottom-0 after:h-0.5 after:rounded-full after:bg-primary after:content-['']",
         )}
       >
+        {/* Se arrastra desde toda la fila, de los seis puntos hasta antes de la
+            chincheta: tirador, nombre y objeto. Fijar y ocultar quedan fuera. */}
         <span
           {...drag.dragHandleProps(column.id)}
           role="button"
           tabIndex={-1}
           aria-label={`Mover ${column.label}`}
-          className="flex h-5 w-4 shrink-0 cursor-grab items-center justify-center text-text-muted transition-colors hover:text-foreground active:cursor-grabbing"
+          data-slot="table-config-drag-zone"
+          className="group/drag flex min-w-0 flex-1 cursor-grab items-center gap-2 active:cursor-grabbing"
         >
-          <GripVertical aria-hidden className="size-3.5" />
-        </span>
+          <span className="flex h-5 w-4 shrink-0 items-center justify-center text-text-muted transition-colors group-hover/drag:text-foreground">
+            <GripVertical aria-hidden className="size-3.5" />
+          </span>
 
-        <span
-          className={cn(
-            "min-w-0 flex-1 truncate text-xs",
-            isHidden ? "text-muted-foreground line-through" : "text-foreground",
+          <span
+            className={cn(
+              "min-w-0 flex-1 truncate text-xs",
+              isHidden ? "text-muted-foreground line-through" : "text-foreground",
+            )}
+          >
+            {column.label}
+          </span>
+
+          {showObjects && (
+            <span data-slot="table-config-object" className={cn(OBJECT_COLUMN, "text-muted-foreground")}>
+              {column.group ?? ""}
+            </span>
           )}
-        >
-          {column.label}
         </span>
 
         <button
@@ -265,20 +281,10 @@ export function TableConfigButton({
     );
   };
 
-  // Con grupos (Contacto, Empresa…) cada objeto lleva su encabezado; las
-  // columnas sin grupo van arriba, como siempre. El orden dentro de cada
-  // grupo es el elegido: arrastrar sigue moviendo el mismo estado.
-  const ungroupedColumns = config.movableColumns.filter((column) => !column.group);
-  const columnGroups = config.movableColumns.reduce<{ name: string; columns: TableColumnSpec[] }[]>(
-    (groups, column) => {
-      if (!column.group) return groups;
-      const existing = groups.find((group) => group.name === column.group);
-      if (existing) existing.columns.push(column);
-      else groups.push({ name: column.group, columns: [column] });
-      return groups;
-    },
-    [],
-  );
+  // Una sola lista en el orden real: lo que se ve aquí es lo que se ve en la
+  // tabla, también cuando se mezclan columnas de objetos distintos. La
+  // columna «Objeto» solo aparece si la tabla declara objetos.
+  const showObjects = config.movableColumns.some((column) => Boolean(column.group));
 
   return (
     <Popover>
@@ -352,6 +358,20 @@ export function TableConfigButton({
             deja una columna quieta al desplazarte de lado.
           </p>
 
+          {showObjects && (
+            <div
+              aria-hidden
+              data-slot="table-config-columns-head"
+              className="mt-1 flex items-center gap-2 px-1 text-xs font-medium text-muted-foreground"
+            >
+              <span className="w-4 shrink-0" />
+              <span className="min-w-0 flex-1">Columna</span>
+              <span className={OBJECT_COLUMN}>Objeto</span>
+              {/* Lo que ocupan la chincheta y el ojo. */}
+              <span className="w-14 shrink-0" />
+            </div>
+          )}
+
           <ul className="mt-1 flex flex-col">
             {config.fixedColumns.map((column) => (
               <li
@@ -364,14 +384,7 @@ export function TableConfigButton({
               </li>
             ))}
 
-            {ungroupedColumns.map(renderColumn)}
-
-            {columnGroups.map((group) => (
-              <li key={`group:${group.name}`} className="mt-2 flex flex-col">
-                <p className="px-1 pb-1 pt-1.5 text-xs font-semibold text-muted-foreground">{group.name}</p>
-                <ul className="flex flex-col">{group.columns.map(renderColumn)}</ul>
-              </li>
-            ))}
+            {config.movableColumns.map(renderColumn)}
           </ul>
         </section>
 

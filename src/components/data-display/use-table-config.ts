@@ -45,7 +45,11 @@ export interface TableColumnSpec {
   hideable?: boolean;
   /** Arranca oculta y se pide desde el panel. */
   hiddenByDefault?: boolean;
-  /** El objeto al que pertenece («Contacto», «Empresa»): agrupa la lista del panel. */
+  /**
+   * El objeto al que pertenece («Contacto», «Empresa»): se muestra en la
+   * columna «Objeto» de cada fila del panel. No agrupa ni reordena: el panel
+   * sigue el orden real de la tabla.
+   */
   group?: string;
 }
 

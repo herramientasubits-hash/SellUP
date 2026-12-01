@@ -195,10 +195,13 @@ const LAST_ACTIVITY_SOURCE_LABELS: Record<LastActivitySource, string> = {
   sellup: 'SellUp',
 };
 
-/** Grupos de «Configurar tabla» para las columnas que arrancan ocultas. */
+/**
+ * Objeto de cada columna en «Configurar tabla» (columna «Objeto»). Las que no
+ * declaran grupo toman el de la tabla: Empresa.
+ */
 const HUBSPOT_GROUP = 'HubSpot';
 const CONTACTS_GROUP = 'Contactos';
-const COMPANY_GROUP = 'Datos de la empresa';
+const COMPANY_GROUP = 'Empresa';
 
 /** Las cifras de la fila (la página las calcula; sin ellas, en cero). */
 function signalsOf(account: AccountListItem): AccountListSignals {
@@ -1095,6 +1098,7 @@ export function AccountsDataTableClient({
           ref={dataTableRef}
           tableId="accounts"
           noun="empresas"
+          columnObject={COMPANY_GROUP}
           nounGender="f"
           getRowLabel={(row) => row.name}
           columns={columns}

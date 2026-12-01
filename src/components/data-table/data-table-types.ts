@@ -87,6 +87,11 @@ export interface DataTableProps<TData> {
   noun?: string;
   /** Género del sustantivo: «3 seleccionadas» frente a «3 seleccionados». */
   nounGender?: "f" | "m";
+  /**
+   * El objeto de la tabla («Contacto», «Empresa»…): lo que se muestra en la
+   * columna «Objeto» de «Configurar tabla» para las columnas sin `meta.group`.
+   */
+  columnObject?: string;
   /** Cómo llegan las filas de fábrica. Por defecto, scroll infinito. */
   defaultRowsMode?: TableRowsMode;
   /** Cómo se nombra una fila en su menú de acciones («Acciones de <nombre>»). */
