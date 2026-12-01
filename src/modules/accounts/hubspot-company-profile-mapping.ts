@@ -58,8 +58,9 @@ export interface AccountFieldsFromHubSpot {
 export interface HubSpotCompanyProfileMapping {
   fields: AccountFieldsFromHubSpot;
   /**
-   * Dominios secundarios de la ficha (`hs_additional_domains`), normalizados y sin el
-   * principal de HubSpot. Se copian a `accounts.additional_domains` (migración 171).
+   * Todos los dominios de la ficha (principal de HubSpot y `hs_additional_domains`),
+   * normalizados. Se copian a `accounts.additional_domains` (migración 171) sin el que la
+   * empresa ya tiene en SellUp.
    */
   additionalDomains: string[];
   /** Dueño de la empresa en HubSpot (`hubspot_owner_id`) y su correo, si HubSpot lo trae. */
