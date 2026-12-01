@@ -106,6 +106,25 @@ describe('HubSpotCompanyMatchReviewBanner', () => {
     assert.match(document.body.textContent ?? '', /65%/);
   });
 
+  it('dice en palabras por qué coincide (dominio secundario, LinkedIn) y oculta una confianza 0', () => {
+    render(
+      React.createElement(HubSpotCompanyMatchReviewBanner, {
+        accountId: 'account-1',
+        pendingMatch: {
+          hubspotCompanyId: 'hs-61',
+          name: 'KEKO Latam',
+          domain: 'kekoapp.co',
+          matchMethod: 'additional_domain+linkedin',
+          confidence: 0,
+          reason: 'hubspot_live_match',
+        },
+      }),
+    );
+    const text = document.body.textContent ?? '';
+    assert.match(text, /Coincidencia por dominio secundario y página de LinkedIn\./);
+    assert.doesNotMatch(text, /confianza 0%/);
+  });
+
   it('«Sí, es la misma» llama a la acción con decision: same', async () => {
     render(
       React.createElement(HubSpotCompanyMatchReviewBanner, {

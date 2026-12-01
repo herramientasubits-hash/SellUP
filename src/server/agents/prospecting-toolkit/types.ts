@@ -34,6 +34,8 @@ export type DuplicateCheckInput = {
   countryCode?: string | null;
   taxIdentifier?: string | null;
   taxIdentifierCandidate?: string | null;
+  /** Página de LinkedIn de la empresa: cuarta llave contra HubSpot (posible duplicado). */
+  linkedinUrl?: string | null;
 };
 
 export type DuplicateMatch = {

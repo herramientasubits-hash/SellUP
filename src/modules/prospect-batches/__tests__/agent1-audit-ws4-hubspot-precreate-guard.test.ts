@@ -172,6 +172,36 @@ describe('searchHubSpotCompaniesBeforeCreate', () => {
     assert.deepEqual(out, { status: 'match', companyIds: ['61'], matchedBy: ['additional_domain'] });
   });
 
+  it('misma página de LinkedIn ⇒ match por linkedin (frena la creación y pasa a revisión); un parecido no', async () => {
+    const hs = fakeSearch((body) =>
+      Array.isArray(body.filterGroups) && JSON.stringify(body.filterGroups).includes('linkedin_company_page')
+        ? jsonRes({
+            results: [
+              { id: '25', properties: { name: 'Grupo Santa Elena', domain: 'santaelena.com.pe', hs_additional_domains: null, linkedin_company_page: 'http://www.linkedin.com/company/santa-elena' } },
+              { id: '26', properties: { name: 'Pastelería', domain: 'pasteleria.com', hs_additional_domains: null, linkedin_company_page: 'linkedin.com/company/pasteleria-santa-elena' } },
+            ],
+          })
+        : jsonRes({ results: [] }),
+    );
+    const out = await searchHubSpotCompaniesBeforeCreate(
+      { ...BASE, name: 'Santa Elena', domain: 'santaelena.com', taxIdentifier: null, linkedinUrl: 'https://linkedin.com/company/santa-elena/' },
+      { fetchFn: hs.fetchFn, resolveToken: async () => 't', sleep: noSleep },
+    );
+    assert.deepEqual(out, { status: 'match', companyIds: ['25'], matchedBy: ['linkedin'] });
+    const domainSearch = hs.calls.filter((c) => c.url.endsWith('/search'))[0].body as { filterGroups: unknown[] };
+    assert.equal(domainSearch.filterGroups.length, 3);
+  });
+
+  it('sin LinkedIn ni dominio no hay búsqueda por filtros', async () => {
+    const hs = fakeSearch(() => jsonRes({ results: [] }));
+    await searchHubSpotCompaniesBeforeCreate(
+      { ...BASE, domain: null, taxIdentifier: null },
+      { fetchFn: hs.fetchFn, resolveToken: async () => 't', sleep: noSleep },
+    );
+    const searches = hs.calls.filter((c) => c.url.endsWith('/search')).map((c) => c.body as Record<string, unknown>);
+    assert.deepEqual(searches.map((b) => Boolean(b.query)), [true]);
+  });
+
   it('un parecido de `domain EQ` (caso OTEC) NO es coincidencia por dominio', async () => {
     const hs = fakeSearch((body) =>
       Array.isArray(body.filterGroups) && JSON.stringify(body.filterGroups).includes('"domain"')

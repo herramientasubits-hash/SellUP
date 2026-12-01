@@ -105,6 +105,7 @@ async function createCompanyForAccount(
         domain: account.domain,
         taxIdentifier: account.taxIdentifier,
         countryCode: account.countryCode,
+        linkedinUrl: account.linkedinUrl,
       },
       { liveDuplicateCheck: (query) => searchHubSpotCompaniesBeforeCreate(query) },
     ),

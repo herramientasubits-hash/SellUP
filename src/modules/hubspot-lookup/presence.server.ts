@@ -13,6 +13,7 @@ import {
   type SellUpPresence,
   type SellUpRecordRow,
 } from '@/server/integrations/hubspot-lookup/hubspot-lookup-core';
+import { accountDomainOrFilter } from '@/modules/accounts/account-domain-filter';
 
 type AccountRow = { id: string; owner_id: string | null; created_by: string | null; hubspot_company_id: string | null };
 type ContactRow = { id: string; hubspot_contact_id: string | null; account: { owner_id: string | null; created_by: string | null } | null };
@@ -80,10 +81,13 @@ export async function sellUpPresenceForContacts(hubspotContactIds: readonly stri
  * fuera del alcance de quien pide, no se toca.
  */
 export async function sellUpPresenceForDomain(domain: string): Promise<SellUpPresence> {
+  // Fase 2 (migración 171): el principal o uno de sus dominios secundarios.
+  const filter = accountDomainOrFilter(domain);
+  if (!filter) return { status: 'none' };
   const { data, error } = await createSupabaseAdminClient()
     .from('accounts')
     .select('id, owner_id, created_by')
-    .eq('domain', domain.trim().toLowerCase())
+    .or(filter)
     .is('archived_at', null)
     .order('created_at', { ascending: true })
     .limit(1);

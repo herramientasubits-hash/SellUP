@@ -363,6 +363,8 @@ describe('4O-E2 § 1 · la migración nueva y solo ella', () => {
       '169_bootstrap_legacy_contact_phone_incumbent.sql',
       // Cotizador de Ventas (170): dos tablas nuevas (sales_quotes y sales_quote_approvers), sólo service_role; no toca teléfonos, contactos, candidatos, presupuesto ni HubSpot. NO APLICADA.
       '170_sales_quotes.sql',
+      // Dominios secundarios de la empresa (171): una columna nueva en accounts (additional_domains) con su índice; no toca teléfonos, contactos, candidatos, presupuesto ni HubSpot. NO APLICADA.
+      '171_accounts_additional_domains.sql',
     ]);
   });
 

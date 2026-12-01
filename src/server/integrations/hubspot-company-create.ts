@@ -24,6 +24,12 @@ import {
   matchHubSpotDomain,
   normalizeHubSpotSearchDomain,
 } from './hubspot-company-domains';
+import {
+  buildHubSpotLinkedinFilterGroup,
+  HUBSPOT_LINKEDIN_PROPERTY,
+  linkedinCompanySlug,
+  matchHubSpotLinkedin,
+} from './hubspot-company-linkedin';
 
 const HUBSPOT_API = 'https://api.hubapi.com';
 // AGENT1-AUDIT-WS4 — topes de espera por intento. Antes: `fetch` sin tope ni
@@ -863,8 +869,12 @@ export async function readHubSpotCompanyProperties(
 // o error ⇒ `lookup_failed`: quien llama NO crea (nunca se lee un fallo como
 // «no existe»).
 
-/** `additional_domain`: el dominio coincide con un SECUNDARIO de la ficha (fusiones). */
-export type HubSpotPreCreateMatchMethod = 'domain' | 'additional_domain' | 'tax_identifier' | 'name';
+/**
+ * `additional_domain`: el dominio coincide con un SECUNDARIO de la ficha (fusiones).
+ * `linkedin`: misma página de LinkedIn de empresa (posible duplicado: la ficha puede ser
+ * de todo un grupo); como cualquier coincidencia, frena la creación y pasa a revisión.
+ */
+export type HubSpotPreCreateMatchMethod = 'domain' | 'additional_domain' | 'linkedin' | 'tax_identifier' | 'name';
 
 export type HubSpotPreCreateLiveCheck =
   | { status: 'no_match' }
@@ -873,11 +883,22 @@ export type HubSpotPreCreateLiveCheck =
 
 type PreCreateSearchHit = {
   id: string;
-  properties?: { name?: string | null; domain?: string | null; hs_additional_domains?: string | null };
+  properties?: {
+    name?: string | null;
+    domain?: string | null;
+    hs_additional_domains?: string | null;
+    linkedin_company_page?: string | null;
+  };
 };
 
 export async function searchHubSpotCompaniesBeforeCreate(
-  input: { name: string; domain: string | null; taxIdentifier: string | null; countryCode: string | null },
+  input: {
+    name: string;
+    domain: string | null;
+    taxIdentifier: string | null;
+    countryCode: string | null;
+    linkedinUrl?: string | null;
+  },
   options: HubSpotCreateOptions = {},
 ): Promise<HubSpotPreCreateLiveCheck> {
   const fetchFn = options.fetchFn ?? fetch;
@@ -904,23 +925,38 @@ export async function searchHubSpotCompaniesBeforeCreate(
     const ids = new Set<string>();
     const matchedBy = new Set<HubSpotPreCreateMatchMethod>();
 
-    // 1. Dominio: el principal O un secundario (fichas fusionadas), en la misma llamada.
-    //    `domain EQ` de HubSpot trae parecidos (`otec.cl` → `otec-lista.cl`): sólo cuenta el
-    //    resultado cuyo dominio coincide de verdad. Si la respuesta no trae los secundarios
-    //    («unknown»), cuenta como antes: ante la duda, no se crea.
+    // 1. Dominio (principal O secundario, fichas fusionadas) y página de LinkedIn, en la
+    //    misma llamada. `domain EQ` y `CONTAINS_TOKEN` traen parecidos (`otec.cl` →
+    //    `otec-lista.cl`, `santa-elena` → `pasteleria-santa-elena`): sólo cuenta el resultado
+    //    cuyo dominio o página coincide de verdad. Si la respuesta no trae los secundarios
+    //    («unknown») y tampoco es la misma página, cuenta como dominio: ante la duda, no se crea.
     const domain = normalizeHubSpotSearchDomain(input.domain);
-    if (domain) {
+    const linkedinSlug = linkedinCompanySlug(input.linkedinUrl);
+    if (domain || linkedinSlug) {
       const hits = await search({
-        filterGroups: buildHubSpotDomainFilterGroups(domain),
-        properties: ['name', ...HUBSPOT_DOMAIN_PROPERTIES],
+        filterGroups: [
+          ...(domain ? buildHubSpotDomainFilterGroups(domain) : []),
+          ...(linkedinSlug ? [buildHubSpotLinkedinFilterGroup(linkedinSlug)] : []),
+        ],
+        properties: ['name', ...HUBSPOT_DOMAIN_PROPERTIES, HUBSPOT_LINKEDIN_PROPERTY],
         limit: HUBSPOT_DOMAIN_SEARCH_LIMIT,
       });
       if (!Array.isArray(hits)) return { status: 'lookup_failed', error: hits.error };
       for (const hit of hits) {
-        const match = matchHubSpotDomain(hit.properties, domain);
-        if (match === null) continue;
+        const domainMatch = domain ? matchHubSpotDomain(hit.properties, domain) : null;
+        const method: HubSpotPreCreateMatchMethod | null =
+          domainMatch === 'primary'
+            ? 'domain'
+            : domainMatch === 'additional'
+              ? 'additional_domain'
+              : matchHubSpotLinkedin(hit.properties, linkedinSlug)
+                ? 'linkedin'
+                : domainMatch === 'unknown'
+                  ? 'domain'
+                  : null;
+        if (!method) continue;
         ids.add(String(hit.id));
-        matchedBy.add(match === 'additional' ? 'additional_domain' : 'domain');
+        matchedBy.add(method);
       }
     }
 

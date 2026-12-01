@@ -1916,6 +1916,7 @@ async function attemptHubSpotSync(params: {
     domain: domain ?? null,
     taxIdentifier: accountTaxIdentifier ?? null,
     countryCode: accountCountryCode ?? null,
+    linkedinUrl: linkedinUrl ?? null,
     reviewFlagsAtConversion,
     candidateReviewFlags: candidateReviewFlags ?? null,
   });
@@ -2892,6 +2893,7 @@ async function convertClaimedCandidate(ctx: {
         domain: candidate.domain ?? null,
         taxIdentifier: candidate.tax_identifier ?? null,
         countryCode: candidate.country_code ?? null,
+        linkedinUrl: typeof candidate.linkedin_url === 'string' ? candidate.linkedin_url : null,
         reviewFlagsAtConversion: Array.isArray(accountMeta.review_flags_at_conversion)
           ? (accountMeta.review_flags_at_conversion as string[])
           : null,

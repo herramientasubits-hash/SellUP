@@ -11,6 +11,7 @@ import { syncAccountFromHubSpotProfile } from '@/modules/accounts/hubspot-compan
 import { scheduleAccountOfficialEnrichment } from '@/modules/accounts/account-official-enrichment.server';
 import { scheduleAccountProfileCompletion } from '@/modules/accounts/account-profile-completion.server';
 import { requireOwnerForCreate } from '@/lib/ownership/resolve-owner-for-create';
+import { accountDomainOrFilter } from '@/modules/accounts/account-domain-filter';
 
 export type HubSpotAccountCreatedFrom =
   | 'contact_enrichment_approval'
@@ -68,10 +69,13 @@ export function buildHubSpotAccountResolutionDeps(
       return data ? { id: data.id as string } : null;
     },
     findByDomain: async (domain) => {
+      // Fase 2 (migración 171): el principal o uno de sus dominios secundarios.
+      const filter = accountDomainOrFilter(domain);
+      if (!filter) return null;
       const { data } = await admin
         .from('accounts')
         .select('id, hubspot_company_id')
-        .eq('domain', domain)
+        .or(filter)
         .is('archived_at', null)
         .order('created_at', { ascending: true })
         .limit(1)
