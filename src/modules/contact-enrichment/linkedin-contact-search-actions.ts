@@ -43,7 +43,15 @@ import {
 import { isOfferableHubSpotContact } from '@/server/agents/contact-enrichment-toolkit/hubspot-first-core';
 import { resolveHubSpotFirstOwnership } from '@/server/agents/contact-enrichment-toolkit/hubspot-first-stage.server';
 import { createContactEnrichmentRequestAction, requireActiveUserForEnrichment } from './actions';
-import { canActOnContact } from '@/modules/access/record-scope.server';
+import { canActOnAccount, canActOnContact } from '@/modules/access/record-scope.server';
+import { buildHubSpotAccountResolutionDeps } from '@/server/agents/contact-enrichment-toolkit/hubspot-account-resolution-deps';
+import { normalizeAccountDomain } from './hubspot-account-resolver';
+import {
+  describeQuickSearchCompanyScope,
+  keepQuickSearchCompanyInScope,
+  type LinkedSellUpAccount,
+} from './contact-quick-search-company-scope-core';
+import type { CompanyCandidate } from './types';
 import { canSeeContactCandidate } from './candidate-scope.server';
 import { createQuickSearchCandidate } from './contact-quick-search-candidate-core';
 import { resolveQuickSearchCompany } from './contact-quick-search-company-core';
@@ -241,6 +249,40 @@ async function findHubSpotContactMatchByEmail(email: string): Promise<KnownConta
   };
 }
 
+/**
+ * La cuenta de SellUp que tomaría la solicitud para esta empresa: el mismo orden que
+ * `resolveAccountForEnrichmentRequest` (id de SellUp; si viene de HubSpot, su id y luego el
+ * dominio). Sólo lee.
+ */
+async function findLinkedSellUpAccount(
+  admin: SupabaseClient,
+  internalUserId: string,
+  company: CompanyCandidate,
+): Promise<LinkedSellUpAccount | null> {
+  let accountId = company.sellupAccountId ?? null;
+  const hubspotCompanyId = company.hubspotCompanyId?.trim();
+  if (!accountId && hubspotCompanyId) {
+    const lookup = buildHubSpotAccountResolutionDeps(admin, internalUserId, 'contact_enrichment_request');
+    accountId = (await lookup.findByHubspotId(hubspotCompanyId))?.id ?? null;
+    const domain = !accountId && company.domain ? normalizeAccountDomain(company.domain) : null;
+    if (domain) accountId = (await lookup.findByDomain(domain))?.id ?? null;
+  }
+  if (!accountId) return null;
+  const { data, error } = await admin
+    .from('accounts')
+    .select('id, name, domain, country')
+    .eq('id', accountId)
+    .maybeSingle();
+  if (error) throw new Error('quick_search_linked_account_failed');
+  if (!data) return null;
+  return {
+    id: data.id as string,
+    name: (data.name as string | null) ?? company.name,
+    domain: (data.domain as string | null) ?? null,
+    country: (data.country as string | null) ?? null,
+  };
+}
+
 // ── Acción ────────────────────────────────────────────────────────────────────
 
 export type ContactQuickSearchResult =
@@ -286,6 +328,11 @@ export type ContactQuickSearchResult =
       company: { name: string; source: 'sellup' | 'hubspot' } | null;
       /** La empresa asignada no coincide con la que dice la fuente (posible cambio de trabajo). */
       companyMismatch: boolean;
+      /**
+       * La empresa de HubSpot es de otra persona: se usó la gemela del usuario o quedó «Sin
+       * empresa asociada». Texto listo para mostrar; null si no pasó.
+       */
+      companyNotice?: string | null;
       /** HubSpot no respondió en algún paso (revisión de correo o empresa). */
       hubspotUnavailable: boolean;
     };
@@ -486,13 +533,31 @@ export async function searchContactQuickAction(rawInput: unknown): Promise<Conta
       toSellUpCandidate: (match) => sellupMatchToCandidate(match, 1),
     },
   ).catch(() => ({ status: 'none' as const, hubspotUnavailable: true }));
-  const company = resolution.status === 'resolved' ? resolution.company : null;
+  const resolvedCompany = resolution.status === 'resolved' ? resolution.company : null;
+
+  // 2b. Empresa de otra persona (duplicada por país): su gemela del usuario o «Sin empresa».
+  const scope = await keepQuickSearchCompanyInScope(resolvedCompany, {
+    findLinkedAccount: (candidate) => findLinkedSellUpAccount(admin, internalUserId, candidate),
+    canActOnAccount,
+    searchSellUpByName: defaultSearchByName,
+    toSellUpCandidate: (match) => sellupMatchToCandidate(match, 1),
+  }).catch(() => ({ status: 'kept' as const, company: resolvedCompany }));
+  const company = scope.status === 'unassigned' ? null : scope.company;
+  const companyMatchedBy =
+    scope.status === 'swapped'
+      ? ('sellup_in_scope_sibling' as const)
+      : resolution.status === 'resolved' && company
+        ? resolution.matchedBy
+        : null;
+  const companyNotice = describeQuickSearchCompanyScope(scope);
+  const companyScopeNote =
+    scope.status !== 'kept' && companyNotice ? { outOfScope: scope.outOfScope, message: companyNotice } : null;
 
   // 3. Crear el candidato (siempre, con o sin empresa).
   const agentRunByRun = new Map<string, string | null>();
   try {
     const created = await createQuickSearchCandidate(
-      { data, company, companyMatchedBy: resolution.status === 'resolved' ? resolution.matchedBy : null },
+      { data, company, companyMatchedBy, companyScopeNote },
       {
         findPendingCandidateByLinkedin: (slug) => findPendingCandidateByLinkedin(admin, slug),
         findPendingCandidateByEmail: (email) => findPendingCandidateByEmail(admin, email),
@@ -604,6 +669,7 @@ export async function searchContactQuickAction(rawInput: unknown): Promise<Conta
           ? { name: created.company.name, source: created.company.source }
           : null,
       companyMismatch: created.companyConsistency?.status === 'possible_mismatch',
+      companyNotice,
       hubspotUnavailable: found.hubspotCheck === 'unavailable' || resolution.hubspotUnavailable,
     };
   } catch {

@@ -135,9 +135,15 @@ export function quickSearchCreatedMessage(result: CreatedResult): string {
       ? `Encontré a ${name} en HubSpot (sin gastar créditos) y lo dejé en «Por revisar»`
       : `Encontré a ${name} y lo dejé en «Por revisar»`,
   ];
-  parts[0] += result.company
-    ? ` con ${result.company.name}.`
-    : ' sin empresa: no hubo una coincidencia única en HubSpot ni en SellUp. Asígnala con «Reasignar empresa» antes de aprobar.';
+  if (result.companyNotice) {
+    // La empresa de HubSpot es de otra persona: el aviso ya dice dónde quedó y qué hacer.
+    parts[0] += '.';
+    parts.push(result.companyNotice);
+  } else {
+    parts[0] += result.company
+      ? ` con ${result.company.name}.`
+      : ' sin empresa: no hubo una coincidencia única en HubSpot ni en SellUp. Asígnala con «Reasignar empresa» antes de aprobar.';
+  }
   if (result.company && result.companyMismatch) {
     parts.push(
       `Ojo: según ${sourceLabel(result.preview.provider)} trabaja en otra empresa; puede haber cambiado de trabajo.`,
