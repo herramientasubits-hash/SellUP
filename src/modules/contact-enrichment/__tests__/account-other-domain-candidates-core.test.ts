@@ -76,3 +76,27 @@ describe('«Buscar correo»', () => {
     assert.equal(classifyOtherDomainEmailSearch({ ok: false, status: 'provider_error', emailAvailable: false }), 'failed');
   });
 });
+
+describe('readOtherDomainInfo — pedido B con correo de otra empresa (QA 02-12)', () => {
+  it('marca el caso y trae la empresa de la página de LinkedIn', () => {
+    const info = readOtherDomainInfo({
+      other_domain: {
+        domain: 'amarilo.com',
+        lusha_company_name: null,
+        linkedin_company_name: 'Hunter Douglas Colombia',
+        reason: 'linkedin_fallback_email_other_company',
+        found_at: '2026-12-02T15:09:39Z',
+        email_search: { status: 'found', at: '2026-12-02T15:09:39Z' },
+      },
+    });
+    assert.equal(info?.emailFromOtherCompany, true);
+    assert.equal(info?.linkedinCompanyName, 'Hunter Douglas Colombia');
+    assert.equal(info?.emailNotFoundAt, null);
+    assert.match(OTHER_DOMAIN_COPY.noticeEmailOtherCompany(info!.domain, info!.linkedinCompanyName), /amarilo\.com.*ya no trabaje aquí/);
+  });
+
+  it('un otro-dominio normal (pedido A) no se marca', () => {
+    const info = readOtherDomainInfo({ other_domain: { domain: 'castro.red', lusha_company_name: 'Castro Red' } });
+    assert.equal(info?.emailFromOtherCompany, false);
+  });
+});

@@ -174,6 +174,33 @@ describe('Lusha — todos los dominios y LinkedIn', () => {
     assert.equal(r.prospectingBodies.length, 1);
   });
 
+  it('pedido B: correo de OTRA empresa (QA 02-12, Amarilo) → «otros dominios» con el correo ya revelado', async () => {
+    const r = await run([[], [person('b', 'hunterdoglas.com.co')]], { emailDomain: 'amarilo.com' });
+    assert.deepEqual(r.enrichIds, ['b'], 'el correo se reveló una sola vez');
+    assert.equal(r.candidates.filter((c) => c.status === 'pending_review').length, 0, 'no entra a «Por revisar»');
+    const other = r.candidates.find((c) => c.source_contact_id === 'b');
+    assert.ok(other);
+    assert.equal(other.status, 'other_domain_pending');
+    assert.equal(other.email, 'b@amarilo.com', 'se guarda el correo ya pagado');
+    const block = (other.enrichment_metadata as Record<string, unknown>).other_domain as Record<string, unknown>;
+    assert.equal(block.domain, 'amarilo.com');
+    assert.equal(block.reason, 'linkedin_fallback_email_other_company');
+    assert.equal(block.lusha_company_name, null, 'el grupo no dice que amarilo.com es de la empresa de LinkedIn');
+    assert.equal((block.email_search as { status: string }).status, 'found');
+    const usageRow = r.usage.find((u) => (u.metadata as Record<string, unknown>)?.linkedin_email_other_company_saved !== undefined);
+    const meta = usageRow?.metadata as Record<string, unknown>;
+    assert.equal(meta.linkedin_email_other_company_saved, 1);
+    assert.equal(meta.other_domain_saved, 1);
+    assert.equal(meta.candidates_created, 0);
+  });
+
+  it('pedido B: correo del dominio que Lusha asocia a la persona → sigue a revisión con la señal', async () => {
+    const r = await run([[], [person('b', 'otra-filial.com')]], { emailDomain: 'otra-filial.com' });
+    const created = r.candidates.find((c) => c.source_contact_id === 'b');
+    assert.equal(created?.status, 'pending_review');
+    assert.equal(created?.email, 'b@otra-filial.com');
+  });
+
   it('pedido B: dominio desconocido sin perfil → descartado', async () => {
     const r = await run([[], [person('c', 'otra.com', { title: 'Software Engineer' })]]);
     assert.equal(r.candidates.length, 0);

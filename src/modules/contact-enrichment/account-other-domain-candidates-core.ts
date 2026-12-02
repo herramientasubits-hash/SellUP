@@ -19,7 +19,7 @@ export const ACCOUNT_OTHER_DOMAIN_LIMIT = 200;
 
 export const OTHER_DOMAIN_COPY = {
   title: 'Posibles contactos con otros dominios',
-  hint: 'Lusha los encontró con un dominio que no está en la ficha de la empresa. No se ha gastado nada en ellos: revísalos y decide.',
+  hint: 'Lusha los encontró con un dominio que no está en la ficha de la empresa. Los que no tienen correo no han gastado nada: revísalos y decide.',
   loading: 'Leyendo los posibles contactos con otros dominios…',
   errorTitle: 'No pudimos leer los posibles contactos con otros dominios',
   emptyTitle: 'No hay posibles contactos con otros dominios',
@@ -27,6 +27,9 @@ export const OTHER_DOMAIN_COPY = {
     `${domain}${company ? ` (${company}, según Lusha)` : ''} — ${count} ${count === 1 ? 'persona' : 'personas'}`,
   notice: (domain: string | null, company: string | null) =>
     `Encontrado por Lusha en ${domain ?? 'otro dominio'}${company ? ` (${company})` : ''}. Este dominio no está en la ficha de la empresa.`,
+  /** Pedido B (LinkedIn) con correo de otra empresa (QA 02-12). */
+  noticeEmailOtherCompany: (domain: string | null, linkedinCompany: string | null) =>
+    `Encontrado por la página de LinkedIn${linkedinCompany ? ` de ${linkedinCompany}` : ' de la empresa'}, pero su correo es de ${domain ?? 'otro dominio'}: puede que ya no trabaje aquí. Revisa su LinkedIn antes de aprobarlo.`,
   emailNotSearched: 'Correo: no buscado todavía',
   lushaHasEmail: 'Lusha tiene correo disponible',
   emailNotFound: (day: string | null) => `Correo no encontrado${day ? ` (${day})` : ''}`,
@@ -51,6 +54,10 @@ export interface OtherDomainInfo {
   emailNotFoundAt: string | null;
   /** Lusha dice que tiene correo para revelar. */
   lushaHasEmail: boolean;
+  /** Pedido B (LinkedIn): el correo ya revelado es de otra empresa. */
+  emailFromOtherCompany: boolean;
+  /** Empresa de la página de LinkedIn por la que llegó (pedido B). */
+  linkedinCompanyName: string | null;
 }
 
 export interface RecoveredFromInfo {
@@ -94,6 +101,8 @@ export function readOtherDomainInfo(metadata: unknown): OtherDomainInfo | null {
     foundAt: str(block.found_at),
     emailNotFoundAt: search && search.status === 'not_found' ? str(search.at) : null,
     lushaHasEmail: meta?.has_work_email === true || meta?.can_reveal_email === true,
+    emailFromOtherCompany: block.reason === 'linkedin_fallback_email_other_company',
+    linkedinCompanyName: str(block.linkedin_company_name),
   };
 }
 

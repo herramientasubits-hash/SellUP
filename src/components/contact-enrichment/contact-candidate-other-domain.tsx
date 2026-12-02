@@ -80,7 +80,11 @@ export function OtherDomainCandidateBody({ candidate }: { candidate: PendingCont
   return (
     <div className="space-y-4" data-other-domain-body="">
       <Alert variant="warning" role="note" className="p-3">
-        <span className="text-xs leading-relaxed">{OTHER_DOMAIN_COPY.notice(info?.domain ?? null, info?.lushaCompanyName ?? null)}</span>
+        <span className="text-xs leading-relaxed">
+          {info?.emailFromOtherCompany
+            ? OTHER_DOMAIN_COPY.noticeEmailOtherCompany(info.domain, info.linkedinCompanyName)
+            : OTHER_DOMAIN_COPY.notice(info?.domain ?? null, info?.lushaCompanyName ?? null)}
+        </span>
       </Alert>
       <RecoveredCandidateNotice candidate={candidate} />
       <DrawerSection icon={Globe} title="Información según Lusha">
@@ -178,6 +182,8 @@ export function OtherDomainCandidateActions({
   }
 
   const disabled = busy !== null;
+  // Con el correo ya revelado no se ofrece «Buscar correo»: sería pagarlo otra vez.
+  const hasEmail = !!candidate.email?.trim();
   return (
     <div className="flex flex-wrap items-center justify-end gap-2" data-other-domain-actions="">
       {href ? (
@@ -192,10 +198,12 @@ export function OtherDomainCandidateActions({
         {busy === 'discard' ? <Spinner size="xs" decorative /> : <UserX aria-hidden="true" />}
         {OTHER_DOMAIN_COPY.discard}
       </Button>
-      <Button variant="outline" size="sm" disabled={disabled} onClick={() => void searchEmail()}>
-        {busy === 'email' ? <Spinner size="xs" decorative /> : <Search aria-hidden="true" />}
-        {OTHER_DOMAIN_COPY.searchEmail}
-      </Button>
+      {hasEmail ? null : (
+        <Button variant="outline" size="sm" disabled={disabled} onClick={() => void searchEmail()}>
+          {busy === 'email' ? <Spinner size="xs" decorative /> : <Search aria-hidden="true" />}
+          {OTHER_DOMAIN_COPY.searchEmail}
+        </Button>
+      )}
       <Button size="sm" disabled={disabled} onClick={() => void approve()}>
         {busy === 'approve' ? <Spinner size="xs" decorative /> : <UserCheck aria-hidden="true" />}
         {OTHER_DOMAIN_COPY.approve}
