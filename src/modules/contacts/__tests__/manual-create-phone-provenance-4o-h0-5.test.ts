@@ -720,7 +720,8 @@ describe('4O-H0.5 estático — el alcance declarado', () => {
       // Cotizador de Ventas (170): dos tablas nuevas (sales_quotes y sales_quote_approvers), sólo service_role; no toca teléfonos, contactos, candidatos, presupuesto ni HubSpot. NO APLICADA.
       // Dominios secundarios de la empresa (171): una columna nueva en accounts (additional_domains) con su índice; no toca teléfonos, contactos, candidatos, presupuesto ni HubSpot. NO APLICADA.
       // «Posibles contactos con otros dominios» (172): amplía los estados de contact_enrichment_candidates con `other_domain_pending` y un índice parcial; no toca teléfonos, contactos, presupuesto ni HubSpot. NO APLICADA.
-      '172_contact_candidates_other_domain_pending.sql',
+      // Dólares del teléfono en el candidato (173): trigger que deriva phone_reveal_cost_usd de los créditos y la tarifa activa; sin esquema ni backfill. NO APLICADA.
+      '173_candidate_phone_reveal_cost_usd.sql',
       'H0.5 no añade esquema: `phone_source` y `manual` ya existen desde la 094',
     );
     for (const agent2 of [

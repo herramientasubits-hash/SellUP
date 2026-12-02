@@ -367,6 +367,8 @@ describe('4O-E2 § 1 · la migración nueva y solo ella', () => {
       '171_accounts_additional_domains.sql',
       // «Posibles contactos con otros dominios» (172): amplía los estados de contact_enrichment_candidates con `other_domain_pending` y un índice parcial; no toca teléfonos, contactos, presupuesto ni HubSpot. NO APLICADA.
       '172_contact_candidates_other_domain_pending.sql',
+      // Dólares del teléfono en el candidato (173): trigger que deriva phone_reveal_cost_usd de los créditos y la tarifa activa; sin esquema ni backfill. NO APLICADA.
+      '173_candidate_phone_reveal_cost_usd.sql',
     ]);
   });
 
