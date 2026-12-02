@@ -15,6 +15,10 @@ import assert from 'node:assert/strict';
 
 import { estimateLinkedinSearchUsageCostUsd } from '../linkedin-contact-search-cost';
 import type { LinkedinProviderUsage } from '../linkedin-contact-search-core';
+import type { IdentityProviderUsage } from '../candidate-identity-completion-core';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const RATES: Record<string, number> = { apollo: 0.00867168, lusha: 0.06821193 };
 
@@ -67,5 +71,30 @@ describe('dólares de la búsqueda por LinkedIn o correo', () => {
 
   it('sin tarifa activa ⇒ null, nunca 0', async () => {
     assert.equal((await usd(usage({ credits_used: 1 }), {})).value, null);
+  });
+});
+
+/**
+ * «Revelar correo / LinkedIn» (candidate-identity-completion-runner) usa la misma regla. Prueba en
+ * Prod del 02-12-2026: Lusha buscó (1) y trajo el dato (1) y las dos filas quedaron con dólares
+ * NULL. Ahora la búsqueda sigue sin precio y el enriquecimiento lleva su tarifa.
+ */
+describe('dólares de «Revelar correo / LinkedIn»', () => {
+  it('el caso de Prod: búsqueda de Lusha sin precio, enrich de Lusha con su tarifa', async () => {
+    const entries: IdentityProviderUsage[] = [
+      { provider_key: 'lusha', operation_key: 'lusha_contact_search', credits_used: 1, status: 'success', results_returned: 1 },
+      { provider_key: 'lusha', operation_key: 'lusha_contact_enrich', credits_used: 1, status: 'success', results_returned: 1 },
+    ];
+    const values = await Promise.all(entries.map((entry) => estimateLinkedinSearchUsageCostUsd(entry, async (p) => RATES[p] ?? null)));
+    assert.deepEqual(values, [null, 0.06821193]);
+  });
+
+  it('el runner ya no escribe dólares NULL fijos en el registro de uso', () => {
+    const source = readFileSync(
+      join(dirname(fileURLToPath(import.meta.url)), '..', 'candidate-identity-completion-runner.server.ts'),
+      'utf8',
+    );
+    assert.doesNotMatch(source, /estimated_cost_usd:\s*null/);
+    assert.match(source, /estimated_cost_usd:\s*await estimateLinkedinSearchUsageCostUsd\(entry\)/);
   });
 });
