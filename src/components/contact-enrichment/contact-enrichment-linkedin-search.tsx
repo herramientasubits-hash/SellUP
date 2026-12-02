@@ -56,6 +56,17 @@ export const REVIEW_NOW_LABEL = 'Revisar ahora';
 export const OPEN_CANDIDATE_LABEL = 'Abrir candidato';
 export const OPEN_CONTACT_LABEL = 'Abrir contacto';
 
+/**
+ * Rosario 02-12 — el correo encontrado ya estaba en HubSpot y el vendedor quedaba sin salida
+ * («ya existe en HubSpot», pero sin teléfono para llamar). Se ofrece traerlo desde HubSpot por
+ * el camino del ID: cero créditos, regla de dueño de siempre, y el teléfono se revela desde la
+ * ficha del candidato.
+ */
+export const BRING_FROM_HUBSPOT_LABEL = 'Traer de HubSpot y revelar teléfono';
+export const BRING_FROM_HUBSPOT_USER_MESSAGE = 'Traer de HubSpot.';
+export const BRING_FROM_HUBSPOT_HINT =
+  'Si en HubSpot no tiene teléfono, tráelo de HubSpot (sin gastar créditos) y revela el teléfono desde su ficha.';
+
 /** Ficha del contacto de SellUp con el que coincidió la búsqueda. */
 export function contactDetailHref(contactId: string): string {
   return `/contacts/${encodeURIComponent(contactId)}`;
@@ -155,6 +166,7 @@ export function linkedinResultMessage(result: Exclude<ContactQuickSearchResult, 
       const parts = [result.message];
       if (who) parts.push(`Coincide ${where} con: ${who}.`);
       if (result.creditsSpent) parts.push(CREDITS_SPENT_NOTE);
+      if (result.hubspotContactId) parts.push(BRING_FROM_HUBSPOT_HINT);
       return { content: parts.join(' '), tone: 'default' };
     }
     case 'not_found':
@@ -186,6 +198,7 @@ type LastOutcome =
   | { kind: 'created'; result: CreatedResult }
   | { kind: 'pending'; candidateId: string }
   | { kind: 'contact'; contactId: string }
+  | { kind: 'hubspot'; hubspotContactId: string }
   | null;
 
 interface ContactEnrichmentLinkedinSearchProps {
@@ -273,6 +286,8 @@ export function ContactEnrichmentLinkedinSearch({
     } else if (result.status === 'already_known' && result.contactId) {
       // AGENT2A-LINKEDIN-SEARCH-ATTACH-EXISTING: el contacto aprobado con el que coincidió.
       setOutcome({ kind: 'contact', contactId: result.contactId });
+    } else if (result.status === 'already_known' && result.hubspotContactId) {
+      setOutcome({ kind: 'hubspot', hubspotContactId: result.hubspotContactId });
     }
     if (result.status === 'provider_error') {
       setStep('retry');
@@ -300,6 +315,13 @@ export function ContactEnrichmentLinkedinSearch({
     setMessages((prev) => [...prev, message('user', userMessageFor(raw))]);
     void runSearch(raw);
   }, [initialInput]);
+
+  /** Vuelve a buscar por el ID de HubSpot: crea el candidato y ofrece «Revisar ahora». */
+  async function handleBringFromHubSpot(hubspotContactId: string) {
+    if (searching) return;
+    setMessages((prev) => [...prev, message('user', BRING_FROM_HUBSPOT_USER_MESSAGE)]);
+    await runSearch(hubspotContactId);
+  }
 
   async function handleRetry() {
     const raw = lastInputRef.current;
@@ -384,6 +406,17 @@ export function ContactEnrichmentLinkedinSearch({
             >
               <UserSearch className="h-4 w-4" aria-hidden />
               {OPEN_CANDIDATE_LABEL}
+            </Button>
+          )}
+
+          {outcome?.kind === 'hubspot' && !isRevealing && (
+            <Button
+              className="w-full"
+              onClick={() => handleBringFromHubSpot(outcome.hubspotContactId)}
+              data-testid="linkedin-bring-from-hubspot"
+            >
+              <UserSearch className="h-4 w-4" aria-hidden />
+              {BRING_FROM_HUBSPOT_LABEL}
             </Button>
           )}
 
