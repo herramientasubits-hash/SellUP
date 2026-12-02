@@ -27,6 +27,7 @@ import {
   type EmailCheckBlock,
 } from '../email-change-classifier-core';
 import {
+  apolloAlreadyMatchedWithoutEmail,
   evaluateCandidateIdentityCompletion,
   identityCompletionInputKey,
   runCandidateIdentityCompletion,
@@ -221,10 +222,13 @@ describe('«Revelar correo»: un correo de otra empresa no se guarda', () => {
     assert.equal(readEmailCheckBlock(persisted[0].enrichment_metadata), null);
   });
 
-  it('candidatos que no son de HubSpot: sólo con allowAnySource (ficha del contacto oficial)', async () => {
+  it('candidatos que no son de HubSpot: LinkedIn sólo con allowAnySource; el correo, siempre (02-12)', async () => {
     const apollo: IdentityLookup = { kind: 'not_found', usage: USAGE };
-    const blocked = deps(apollo, candidate({ source: 'apollo' }));
-    assert.equal((await runCandidateIdentityCompletion({ candidateId: 'cand-1', purpose: 'email', allowApproved: true }, blocked.d)).status, 'not_hubspot_candidate');
+    const blocked = deps(apollo, candidate({ source: 'apollo', email: 'ana@weatherford.com', linkedinUrl: null }));
+    assert.equal((await runCandidateIdentityCompletion({ candidateId: 'cand-1', purpose: 'linkedin', allowApproved: true }, blocked.d)).status, 'not_hubspot_candidate');
+    // AGENT2A-LUSHA-EMAIL-FALLBACK-1 — «Revelar correo» ya no exige que venga de HubSpot.
+    const emailAnySource = deps(apollo, candidate({ source: 'apollo' }));
+    assert.equal((await runCandidateIdentityCompletion({ candidateId: 'cand-1', purpose: 'email', allowApproved: true }, emailAnySource.d)).status, 'not_found');
     const allowed = deps(apollo, candidate({ source: 'manual' }));
     assert.equal(
       (await runCandidateIdentityCompletion({ candidateId: 'cand-1', purpose: 'email', allowApproved: true, allowAnySource: true }, allowed.d)).status,
@@ -664,5 +668,48 @@ describe('guardas estáticas', () => {
     assert.match(src, /contacts\/v1\/secondary-email\//);
     assert.match(src, /associationTypeId: HUBSPOT_PRIMARY_CONTACT_TO_COMPANY_TYPE_ID/);
     assert.match(src, /HUBSPOT_PRIMARY_CONTACT_TO_COMPANY_TYPE_ID = 1/);
+  });
+});
+
+// AGENT2A-LUSHA-EMAIL-FALLBACK-1 (Luis Pacheco 02-12) — contactos de Apollo que quedaron sin correo.
+describe('«Revelar correo» en candidatos de Apollo sin correo', () => {
+  const APOLLO_MATCHED = {
+    completion: { status: 'completed', provider: 'apollo', operation: 'person_match', completed_fields: ['linkedin_url'] },
+  };
+  const LUSHA_FOUND: IdentityLookup = {
+    kind: 'found',
+    person: { id: 'lu-1', firstName: 'Ana', lastName: 'Márquez', linkedinUrl: null, email: 'ana@weatherford.com' },
+    usage: [{ provider_key: 'lusha', operation_key: 'lusha_contact_search', credits_used: 1, status: 'success', results_returned: 1 }],
+  };
+
+  it('Apollo ya lo completó sin correo: no se le vuelve a pagar, va directo a Lusha', async () => {
+    const cand = candidate({ source: 'apollo', status: 'pending_review', enrichmentMetadata: APOLLO_MATCHED });
+    const { d, apolloQueries, lushaQueries } = deps({ kind: 'not_found', usage: USAGE }, cand, LUSHA_FOUND);
+    const result = await runCandidateIdentityCompletion({ candidateId: 'cand-1', purpose: 'email' }, d);
+    assert.equal(apolloQueries.length, 0);
+    assert.equal(lushaQueries.length, 1);
+    assert.equal(result.emailProvider, 'lusha');
+    assert.equal(result.emailAvailable, true);
+  });
+
+  it('Apollo nunca lo completó: primero Apollo, después Lusha', async () => {
+    const cand = candidate({ source: 'apollo', status: 'pending_review' });
+    const { d, apolloQueries, lushaQueries } = deps({ kind: 'not_found', usage: USAGE }, cand, LUSHA_FOUND);
+    await runCandidateIdentityCompletion({ candidateId: 'cand-1', purpose: 'email' }, d);
+    assert.equal(apolloQueries.length, 1);
+    assert.equal(lushaQueries.length, 1);
+  });
+
+  it('el botón se ofrece a cualquier origen con LinkedIn y sin correo; LinkedIn sigue siendo sólo HubSpot', () => {
+    const e = evaluateCandidateIdentityCompletion({ email: null, linkedinUrl: 'https://www.linkedin.com/in/ana', source: 'apollo' });
+    assert.equal(e.canRevealEmail, true);
+    const l = evaluateCandidateIdentityCompletion({ email: 'ana@weatherford.com', linkedinUrl: null, source: 'apollo' });
+    assert.equal(l.canRevealLinkedin, false);
+  });
+
+  it('apolloAlreadyMatchedWithoutEmail', () => {
+    assert.equal(apolloAlreadyMatchedWithoutEmail({ email: null, enrichmentMetadata: APOLLO_MATCHED }), true);
+    assert.equal(apolloAlreadyMatchedWithoutEmail({ email: 'a@b.com', enrichmentMetadata: APOLLO_MATCHED }), false);
+    assert.equal(apolloAlreadyMatchedWithoutEmail({ email: null, enrichmentMetadata: {} }), false);
   });
 });

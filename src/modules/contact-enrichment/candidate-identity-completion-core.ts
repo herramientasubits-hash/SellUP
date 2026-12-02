@@ -216,7 +216,10 @@ export function evaluateCandidateIdentityCompletion(
     previousAttemptFruitless,
     identityChannels,
     canRevealLinkedin: offerable && hasEmail && missingLinkedin,
-    canRevealEmail: offerable && hasLinkedin && missingEmail,
+    // AGENT2A-LUSHA-EMAIL-FALLBACK-1 (Luis Pacheco 02-12) — «Revelar correo» vale para CUALQUIER
+    // origen (Apollo, Lusha, HubSpot…): un candidato con LinkedIn y sin correo puede pedirlo.
+    // LinkedIn y teléfono siguen con la regla de siempre.
+    canRevealEmail: !previousAttemptFruitless && hasLinkedin && missingEmail,
     phoneRevealNeedsIdentity: offerable && identityChannels.length > 0 && missingProviderIdentity,
   };
 }
@@ -410,6 +413,20 @@ function result(
  *   2. Apollo por LinkedIn (si hay LinkedIn y lo pedido sigue faltando);
  *   3. Lusha — sólo para «Revelar LinkedIn» / «Revelar correo», nunca en el camino del teléfono.
  */
+/**
+ * AGENT2A-LUSHA-EMAIL-FALLBACK-1 — ¿Apollo ya completó a esta persona con `people/match` y la dejó
+ * sin correo? Entonces «Revelar correo» no vuelve a pagar Apollo.
+ */
+export function apolloAlreadyMatchedWithoutEmail(
+  candidate: Pick<IdentityCompletionCandidate, 'email' | 'enrichmentMetadata'>,
+): boolean {
+  if (normalizeCandidateEmail(candidate.email) !== null) return false;
+  const completion = candidate.enrichmentMetadata?.completion;
+  if (!completion || typeof completion !== 'object' || Array.isArray(completion)) return false;
+  const c = completion as Record<string, unknown>;
+  return c.provider === 'apollo' && c.operation === 'person_match' && c.status === 'completed';
+}
+
 export async function runCandidateIdentityCompletion(
   input: {
     candidateId: unknown;
@@ -437,7 +454,11 @@ export async function runCandidateIdentityCompletion(
   const reviewable =
     candidate.status === 'pending_review' || (input.allowApproved === true && candidate.status === 'approved');
   if (!reviewable) return result('not_pending_review');
-  if (input.allowAnySource !== true && clean(candidate.source)?.toLowerCase() !== 'hubspot') {
+  if (
+    input.allowAnySource !== true &&
+    input.purpose !== 'email' &&
+    clean(candidate.source)?.toLowerCase() !== 'hubspot'
+  ) {
     return result('not_hubspot_candidate');
   }
 
@@ -552,8 +573,10 @@ export async function runCandidateIdentityCompletion(
     }
   };
 
-  // 1–2. Apollo, canal por canal.
-  for (const channel of channels) {
+  // 1–2. Apollo, canal por canal. Si Apollo YA completó a esta persona (`people/match`) y no
+  //      trajo correo, preguntarle otra vez sería pagar por la misma respuesta: va directo a Lusha.
+  const skipApollo = input.purpose === 'email' && apolloAlreadyMatchedWithoutEmail(candidate);
+  for (const channel of skipApollo ? [] : channels) {
     if (satisfied()) break;
     const lookup = await deps.lookupApollo({ ...baseQuery, channel });
     if (lookup.usage.length > 0 && !providers.includes('apollo')) providers.push('apollo');
@@ -684,6 +707,8 @@ export const REVEAL_EMAIL_BUTTON_LABEL = 'Revelar correo';
 export const IDENTITY_COMPLETION_COPY = {
   linkedinHelper: `Busca a la persona en Apollo por su correo (${IDENTITY_COMPLETION_APOLLO_CREDITS} crédito) y, si Apollo no trae el LinkedIn, en Lusha. No revela teléfonos.`,
   emailHelper: `Busca a la persona en Apollo por su LinkedIn (${IDENTITY_COMPLETION_APOLLO_CREDITS} crédito) y, si Apollo no trae el correo, en Lusha. No revela teléfonos.`,
+  /** AGENT2A-LUSHA-EMAIL-FALLBACK-1 — Apollo ya lo completó sin correo: sólo Lusha. */
+  emailHelperLushaOnly: 'Apollo ya buscó a esta persona y no tenía su correo: se busca en Lusha por su LinkedIn. No revela teléfonos.',
   linkedinCompleted: 'LinkedIn encontrado y guardado en el candidato.',
   emailCompleted: 'Correo encontrado y guardado en el candidato.',
   identityCompleted: 'Persona identificada en Apollo.',

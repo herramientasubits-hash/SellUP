@@ -92,6 +92,7 @@ import {
 import {
   IDENTITY_COMPLETION_COPY,
   REVEAL_EMAIL_BUTTON_LABEL,
+  apolloAlreadyMatchedWithoutEmail,
   REVEAL_LINKEDIN_BUTTON_LABEL,
   evaluateCandidateIdentityCompletion,
   identityCompletionMessage,
@@ -2238,7 +2239,14 @@ export function ContactCandidateDetailSheet({
                   <ChannelRevealControl
                     offer={canOfferEmailReveal}
                     label={REVEAL_EMAIL_BUTTON_LABEL}
-                    helper={IDENTITY_COMPLETION_COPY.emailHelper}
+                    helper={
+                      apolloAlreadyMatchedWithoutEmail({
+                        email: candidate.email ?? null,
+                        enrichmentMetadata: candidate.enrichment_metadata ?? {},
+                      })
+                        ? IDENTITY_COMPLETION_COPY.emailHelperLushaOnly
+                        : IDENTITY_COMPLETION_COPY.emailHelper
+                    }
                     icon={Mail}
                     running={revealingChannel === 'email'}
                     disabled={busy || revealingChannel !== null || revealingPhone}
