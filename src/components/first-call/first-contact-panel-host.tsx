@@ -24,13 +24,15 @@ interface FirstContactPanelHostProps {
    * se ve ninguno (dueña 19-10: «se cierra por un momento el drawer y vuelve a salir»).
    */
   onReady?: () => void;
+  /** Bryan 01-12 — se abre al lado de la ficha de la empresa sin cerrarla. */
+  besideDetail?: boolean;
 }
 
 /**
  * Monta el Agente 3 para una empresa elegida en una lista (menú de la fila, barra de
  * selección, Contactos, Pipeline). Si sólo llega el id, carga lo necesario primero.
  */
-export function FirstContactPanelHost({ target, onClose, onDone, onViewResult, onReady }: FirstContactPanelHostProps) {
+export function FirstContactPanelHost({ target, onClose, onDone, onViewResult, onReady, besideDetail = false }: FirstContactPanelHostProps) {
   // Lo cargado para una empresa (cuando sólo llega su id), recordando para cuál.
   const [loaded, setLoaded] = React.useState<{ target: FirstContactTarget; request: FirstContactLaunchRequest } | null>(null);
   const request =
@@ -81,6 +83,7 @@ export function FirstContactPanelHost({ target, onClose, onDone, onViewResult, o
       regenerate={request.regenerate}
       onDone={onDone}
       onViewResult={onViewResult ? () => onViewResult(request.accountId) : undefined}
+      besideDetail={besideDetail}
     />
   );
 }

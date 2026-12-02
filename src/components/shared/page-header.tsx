@@ -20,6 +20,11 @@ interface PageHeaderProps {
   className?: string;
   backHref?: string;
   /**
+   * Una flecha «Volver» propia (p. ej. la que regresa a la lista con sus filtros). Si llega,
+   * se pinta en lugar del enlace de `backHref`.
+   */
+  backAction?: ReactNode;
+  /**
    * Ancho máximo de la cabecera, cuando la página estrecha su contenido sin
    * envolverse en `PageShell`: `narrow` 720 · `normal` 1140 · `wide` 1600 ·
    * `full`. Sin valor, ocupa el ancho que le dé su contenedor.
@@ -42,6 +47,7 @@ export function PageHeader({
   meta,
   className,
   backHref,
+  backAction,
   width,
 }: PageHeaderProps) {
   return (
@@ -62,7 +68,8 @@ export function PageHeader({
       <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
         <div className="min-w-0 space-y-1.5">
           <div className="flex items-center gap-2">
-            {backHref && (
+            {backAction}
+            {!backAction && backHref && (
               <Link
                 href={backHref}
                 aria-label="Volver"

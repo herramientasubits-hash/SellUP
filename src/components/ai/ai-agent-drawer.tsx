@@ -31,6 +31,11 @@ export interface AiAgentDrawerProps {
    * pone la cabecera, la malla y el hilo).
    */
   customPanel?: React.ReactNode;
+  /**
+   * Bryan 01-12 — el panel convive con las fichas de detalle (se abre al lado de la ficha de la
+   * empresa y no la cierra; abrir otra ficha tampoco lo cierra a él).
+   */
+  besideDetail?: boolean;
 }
 
 /**
@@ -43,11 +48,12 @@ export interface AiAgentDrawerProps {
  * El contenido se desmonta al terminar de cerrarse, igual que el de un drawer:
  * un asistente reabierto empieza de cero.
  */
-export function AiAgentDrawer({ open, onOpenChange, customPanel }: AiAgentDrawerProps) {
+export function AiAgentDrawer({ open, onOpenChange, customPanel, besideDetail = false }: AiAgentDrawerProps) {
   const surfaceRef = React.useRef<HTMLDivElement>(null);
-  // Un solo panel abierto: éste cierra la ficha de detalle y cualquier otro panel de IA.
+  // Un solo panel abierto: éste cierra cualquier otro panel de IA y, salvo que conviva con
+  // ellas (`besideDetail`), también la ficha de detalle.
   const closeSelf = React.useCallback(() => onOpenChange(false), [onOpenChange]);
-  useExclusivePanel("agent", open, closeSelf);
+  useExclusivePanel(besideDetail ? "agent-side" : "agent", open, closeSelf);
 
   // Lo de dentro sigue pintado mientras el hueco se cierra y se va al terminar.
   const [present, setPresent] = React.useState(open);

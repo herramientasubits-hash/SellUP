@@ -86,6 +86,8 @@ export interface FirstContactAgentPanelProps {
   onDone?: () => void;
   /** «Ver el primer contacto»: a dónde lleva el botón final. */
   onViewResult?: () => void;
+  /** Bryan 01-12 — convive con la ficha de la empresa abierta, al lado. */
+  besideDetail?: boolean;
 }
 
 function seedSelection(props: Pick<FirstContactAgentPanelProps, 'initialSelection' | 'regenerate' | 'contacts'>): FirstContactSelection {
@@ -549,6 +551,7 @@ export function FirstContactAgentPanel(props: FirstContactAgentPanelProps) {
   return (
     <ChatPanel
       open={open}
+      besideDetail={props.besideDetail}
       // Cerrar mientras trabaja es como minimizar (dueña 19-10): la preparación sigue y
       // queda a la vista en el Centro de procesos.
       onOpenChange={(next) => (!next && working ? minimize() : onOpenChange(next))}

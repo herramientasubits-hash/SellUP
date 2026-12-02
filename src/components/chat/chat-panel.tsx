@@ -46,6 +46,8 @@ export interface ChatPanelProps {
   backLabel?: string;
   /** El cuerpo del panel: el hilo, la caja, lo que el asistente necesite. */
   children: React.ReactNode;
+  /** Convive con la ficha de detalle abierta, al lado (Bryan 01-12). Ver `AiAgentDrawer`. */
+  besideDetail?: boolean;
 }
 
 /**
@@ -75,6 +77,7 @@ export function ChatPanel({
   onBack,
   backLabel = "Volver",
   children,
+  besideDetail = false,
 }: ChatPanelProps) {
   const heading = title ?? t("chat.title");
   const newLabel = newConversationLabel ?? t("chat.newConversation");
@@ -88,6 +91,7 @@ export function ChatPanel({
         onOpenChange(next);
       }}
       context="custom"
+      besideDetail={besideDetail}
       customPanel={
         <aside
           aria-labelledby={titleId}

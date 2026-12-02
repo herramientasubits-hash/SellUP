@@ -8,10 +8,45 @@
 
 import { ExternalLink } from '@/icons';
 import { Button } from '@/components/ui/button';
-import { hubspotContactUrl } from '@/components/contact-enrichment/hubspot-company-url';
+import { hubspotCompanyUrl, hubspotContactUrl } from '@/components/contact-enrichment/hubspot-company-url';
 import { useHubSpotPortalId } from './use-hubspot-portal-id';
 
 export const VIEW_IN_HUBSPOT_LABEL = 'Ver en HubSpot';
+
+/** Un Company ID de HubSpot válido: sólo dígitos (hasta 20). */
+const HUBSPOT_COMPANY_ID_RE = /^\d{1,20}$/;
+
+/**
+ * Enlace de «Ver en HubSpot» de una empresa: `null` sin un Company ID válido o sin portal
+ * conocido (entonces no se pinta nada).
+ */
+export function viewCompanyInHubSpotHref(
+  hubspotCompanyId: string | null | undefined,
+  portalId: string | null | undefined,
+): string | null {
+  const id = typeof hubspotCompanyId === 'string' ? hubspotCompanyId.trim() : '';
+  if (!HUBSPOT_COMPANY_ID_RE.test(id)) return null;
+  return hubspotCompanyUrl(id, portalId);
+}
+
+/**
+ * «Ver en HubSpot» de la empresa (Bryan 01-12), gemelo del de contactos: junto al nombre y el
+ * estado, en la ficha y en la página. También en archivadas.
+ */
+export function ViewCompanyInHubSpotButton({ hubspotCompanyId }: { hubspotCompanyId: string | null | undefined }) {
+  const portalId = useHubSpotPortalId();
+  const href = viewCompanyInHubSpotHref(hubspotCompanyId, portalId);
+  if (!href) return null;
+  return (
+    <Button type="button" variant="outline" size="sm" asChild>
+      <a href={href} target="_blank" rel="noopener noreferrer" data-testid="view-company-in-hubspot">
+        <ExternalLink className="h-3.5 w-3.5" />
+        {VIEW_IN_HUBSPOT_LABEL}
+        <span className="sr-only">(se abre en una pestaña nueva)</span>
+      </a>
+    </Button>
+  );
+}
 
 export function ViewContactInHubSpotButton({ hubspotContactId }: { hubspotContactId: string | null | undefined }) {
   const portalId = useHubSpotPortalId();

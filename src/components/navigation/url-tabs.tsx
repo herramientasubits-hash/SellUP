@@ -24,6 +24,22 @@ export interface UrlTabsProps {
   className?: string;
 }
 
+/** Evento de ventana para cambiar de pestaña desde fuera (p. ej. «Revisar en empresa» de Rumbo). */
+export const URL_TABS_SELECT_EVENT = "sellup:url-tabs:select";
+
+interface UrlTabsSelectDetail {
+  tabId: string;
+  paramName: string;
+}
+
+/** Pide a las pestañas de la página (las del parámetro `paramName`) que muestren `tabId`. */
+export function selectUrlTab(tabId: string, paramName = "tab"): void {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(
+    new window.CustomEvent<UrlTabsSelectDetail>(URL_TABS_SELECT_EVENT, { detail: { tabId, paramName } }),
+  );
+}
+
 function resolveTab(tabs: readonly UrlTab[], candidate: string | undefined): string {
   const fallback = tabs[0]?.id ?? "";
   return tabs.some((tab) => tab.id === candidate) ? (candidate as string) : fallback;
@@ -77,6 +93,18 @@ export function UrlTabs({
     },
     [tabs, defaultTab, paramName],
   );
+
+  // Cambio de pestaña pedido desde fuera, sin navegar (Bryan 01-12).
+  React.useEffect(() => {
+    const onSelect = (event: Event) => {
+      const detail = (event as CustomEvent<UrlTabsSelectDetail>).detail;
+      if (!detail || detail.paramName !== paramName) return;
+      if (!tabs.some((tab) => tab.id === detail.tabId)) return;
+      handleChange(detail.tabId);
+    };
+    window.addEventListener(URL_TABS_SELECT_EVENT, onSelect);
+    return () => window.removeEventListener(URL_TABS_SELECT_EVENT, onSelect);
+  }, [tabs, paramName, handleChange]);
 
   return (
     <ThemaTabs

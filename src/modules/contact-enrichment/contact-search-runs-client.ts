@@ -14,6 +14,7 @@
 import * as React from 'react';
 import { toast } from 'sonner';
 import { CONTACTS_CANDIDATES_ROUTE } from '@/config/navigation';
+import { requestAccountContactsReview } from '@/modules/accounts/account-contacts-review-link';
 import {
   CONTACT_SEARCH_FALLBACK_PROGRESS,
   CONTACT_SEARCH_PROGRESS_POLL_MS,
@@ -60,17 +61,41 @@ export const CONTACT_SEARCH_TOAST_CLASSNAMES = {
   description: 'whitespace-pre-line !line-clamp-none',
 } as const;
 
+/** «Ver en Por revisar»: la cola de candidatos del Agente 2A. */
+export const CONTACT_SEARCH_REVIEW_QUEUE_LABEL = 'Ver en Por revisar';
+/** «Revisar en empresa»: la pestaña Contactos de la empresa (Bryan 01-12). */
+export const CONTACT_SEARCH_REVIEW_ACCOUNT_LABEL = 'Revisar en empresa';
+
 const reviewAction = () => ({
-  label: 'Ver en Por revisar',
+  label: CONTACT_SEARCH_REVIEW_QUEUE_LABEL,
   onClick: () => window.location.assign(CONTACT_SEARCH_REVIEW_HREF),
 });
+
+/** «Revisar en empresa»: la ficha o la página abiertas cambian de pestaña; si no, se navega. */
+const reviewAccountAction = (accountId: string) => ({
+  label: CONTACT_SEARCH_REVIEW_ACCOUNT_LABEL,
+  onClick: () => requestAccountContactsReview(accountId, (href) => window.location.assign(href)),
+});
+
+/**
+ * Las acciones del aviso. Búsqueda de UNA empresa con algo por revisar: «Revisar en empresa»
+ * (principal) y «Ver en Por revisar» (secundaria, en el hueco `cancel` de Sonner). Lote o sin
+ * empresa: sólo «Ver en Por revisar», como siempre.
+ */
+export function contactSearchNoticeActions(notice: Pick<ContactSearchNotice, 'review' | 'reviewAccountId'>) {
+  if (!notice.review) return {};
+  if (notice.reviewAccountId) {
+    return { action: reviewAccountAction(notice.reviewAccountId), cancel: reviewAction() };
+  }
+  return { action: reviewAction() };
+}
 
 /** Muestra el aviso de una búsqueda (o de un lote) terminada. */
 export function showContactSearchNotice(notice: ContactSearchNotice, duration = 10000) {
   const options = {
     description: notice.description,
     classNames: CONTACT_SEARCH_TOAST_CLASSNAMES,
-    ...(notice.review ? { action: reviewAction() } : {}),
+    ...contactSearchNoticeActions(notice),
     duration,
   };
   if (notice.kind === 'error') toast.error(notice.title, options);

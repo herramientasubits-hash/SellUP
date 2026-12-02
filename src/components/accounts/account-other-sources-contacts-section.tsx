@@ -15,6 +15,7 @@
 
 import * as React from 'react';
 import { toast } from 'sonner';
+import { CONTACT_SEARCH_SETTLED_EVENT } from '@/modules/contact-enrichment/contact-search-runs-client';
 import { ChevronDown, GitMerge, Inbox, Mail, Phone, RefreshCw, UserCheck, UserX } from '@/icons';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -106,6 +107,19 @@ function useAccountOtherSourcesCandidates(accountId: string, enabled: boolean) {
   // Al recargar se conserva la lista anterior (sin parpadeo) hasta que llega la nueva.
   const state: SectionState | null = !key ? null : loaded?.key === key ? loaded.state : loaded?.state ?? { status: 'loading' };
   const reload = React.useCallback(() => setAttempt((n) => n + 1), []);
+
+  // Bryan 01-12 — terminó una búsqueda de contactos de esta empresa (Rumbo al lado de la ficha o
+  // de la página): lo nuevo «Por revisar» aparece sin recargar.
+  React.useEffect(() => {
+    if (!enabled) return;
+    const onSettled = (event: Event) => {
+      const settledId = (event as CustomEvent<{ accountId?: string | null }>).detail?.accountId;
+      if (settledId === accountId) reload();
+    };
+    window.addEventListener(CONTACT_SEARCH_SETTLED_EVENT, onSettled);
+    return () => window.removeEventListener(CONTACT_SEARCH_SETTLED_EVENT, onSettled);
+  }, [accountId, enabled, reload]);
+
   return { state, reload };
 }
 

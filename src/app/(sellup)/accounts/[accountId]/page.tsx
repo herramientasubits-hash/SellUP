@@ -44,6 +44,8 @@ import {
 } from '@/modules/accounts/types';
 import { AccountDetailActions } from '@/components/accounts/account-detail-actions';
 import { AccountEnrichContactsButton } from '@/components/accounts/account-enrich-contacts-button';
+import { AccountPageBackLink, AccountPageRumboSync } from '@/components/accounts/account-page-rumbo-sync';
+import { ViewCompanyInHubSpotButton } from '@/components/hubspot/view-in-hubspot-button';
 import { RollbackBanner } from '@/components/accounts/rollback-banner';
 import { readPendingHubSpotMatch } from '@/modules/accounts/hubspot-company-resolution-state';
 import { HubSpotCompanyMatchReviewBanner } from '@/components/accounts/hubspot-company-match-review-banner';
@@ -179,6 +181,8 @@ export default async function AccountDetailPage({ params, searchParams }: Accoun
         title={account.name}
         description={account.legal_name ?? undefined}
         backHref="/accounts"
+        // Bryan 01-12 — vuelve a la lista con sus filtros, página y scroll si se vino de ella.
+        backAction={<AccountPageBackLink />}
         breadcrumbs={
           <Breadcrumbs items={[{ label: 'Empresas', href: '/accounts' }, account.name]} />
         }
@@ -189,12 +193,22 @@ export default async function AccountDetailPage({ params, searchParams }: Accoun
               label={PIPELINE_STATUS_LABELS[account.pipeline_status]}
             />
             {isRolledBack && <StatusBadge status="warning" label="No operativa" />}
+            {/* «Ver en HubSpot» junto al nombre y el estado (Bryan 01-12), también en archivadas. */}
+            <ViewCompanyInHubSpotButton hubspotCompanyId={hubspotCompanyId} />
           </>
         }
+        // Bryan 01-12 — el mismo orden que la ficha: «⋯» · Preparar primer contacto (principal) ·
+        // Buscar contactos (secundaria). Sin el Agente 3, buscar es la principal.
         actions={
           <>
+            <AccountDetailActions
+              accountId={account.id}
+              users={users}
+              archived={Boolean(account.archived_at)}
+            />
             {firstCallLauncher}
             <AccountEnrichContactsButton
+              variant={firstCallLauncher ? 'outline' : 'default'}
               preloadedCompany={{
                 name: account.name,
                 domain: account.domain,
@@ -205,14 +219,12 @@ export default async function AccountDetailPage({ params, searchParams }: Accoun
               }}
               disabled={account.pipeline_status === 'archived'}
             />
-            <AccountDetailActions
-              accountId={account.id}
-              users={users}
-              archived={Boolean(account.archived_at)}
-            />
           </>
         }
       />
+
+      {/* Rumbo terminó de buscar contactos de esta empresa, o pidió «Revisar en empresa». */}
+      <AccountPageRumboSync accountId={account.id} />
 
       <AccountOwnerHubSpotNotice ownerId={account.owner_id ?? null} metadata={safeMetadata} />
 

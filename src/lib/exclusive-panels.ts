@@ -13,11 +13,17 @@
  *    desde la empresa).
  *
  * Un panel de IA que trabaja no pierde nada al cerrarse: se minimiza al centro de procesos.
+ *
+ * Bryan 01-12 — se rompe la regla para Rumbo al lado de una ficha: `agent-side` es un panel de
+ * IA (buscar contactos o preparar el primer contacto desde la lista de empresas) que CONVIVE con
+ * las fichas de detalle. Abrirlo no cierra la ficha, y abrir o cerrar fichas no lo cierra a él.
+ * Sigue habiendo un solo panel de IA a la vez: `agent-side` cierra a cualquier otro de IA y al
+ * revés.
  */
 
 import * as React from 'react';
 
-export type ExclusivePanelKind = 'agent' | 'detail';
+export type ExclusivePanelKind = 'agent' | 'agent-side' | 'detail';
 
 export const EXCLUSIVE_PANEL_OPEN_EVENT = 'sellup:exclusive-panel:open';
 
@@ -28,7 +34,9 @@ interface OpenDetail {
 
 /** ¿El panel `mine` debe cerrarse porque se abrió `other`? */
 export function shouldCloseFor(mine: ExclusivePanelKind, other: ExclusivePanelKind): boolean {
-  return other === 'agent' || mine === 'agent';
+  // Rumbo al lado de una ficha: ni uno cierra al otro.
+  if ((mine === 'detail' && other === 'agent-side') || (mine === 'agent-side' && other === 'detail')) return false;
+  return other !== 'detail' || mine !== 'detail';
 }
 
 export function useExclusivePanel(kind: ExclusivePanelKind, open: boolean, close: () => void): void {

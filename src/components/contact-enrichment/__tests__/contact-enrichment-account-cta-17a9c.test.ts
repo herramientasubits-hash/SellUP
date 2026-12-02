@@ -37,9 +37,11 @@ function accountPreloadedCompany(
 // ── A — preloadedCompany preserva countryCode y hubspotCompanyId ──────────────
 
 describe('A — preloadedCompany desde account', () => {
-  it('A1 wizard arranca en confirming con la empresa preseleccionada', () => {
+  // Bryan 01-12: con empresa precargada Rumbo busca de una vez (sin «Confirmar empresa»).
+  it('A1 wizard arranca creando el pedido (búsqueda directa) con la empresa preseleccionada', () => {
     const state = createInitialContactEnrichmentChatState(accountPreloadedCompany());
-    assert.equal(state.step, 'confirming');
+    assert.equal(state.step, 'creating_run');
+    assert.equal(state.autoSearch, true);
     assert.ok(state.selectedCandidate);
     assert.equal(state.selectedCandidate?.name, 'Siesa');
   });
@@ -82,10 +84,11 @@ describe('A — preloadedCompany desde account', () => {
 // ── B — wizard con preloadedCompany no solicita búsqueda manual ───────────────
 
 describe('B — wizard con preloadedCompany evita await_company', () => {
-  it('B1 step inicial es confirming, no await_company', () => {
+  it('B1 step inicial es creating_run (búsqueda directa), no await_company ni confirming', () => {
     const state = createInitialContactEnrichmentChatState(accountPreloadedCompany());
     assert.notEqual(state.step, 'await_company');
-    assert.equal(state.step, 'confirming');
+    assert.notEqual(state.step, 'confirming');
+    assert.equal(state.step, 'creating_run');
   });
 
   it('B2 hay exactamente un mensaje de asistente en el state inicial (intro preloaded)', () => {
@@ -134,7 +137,7 @@ describe('D — account archivada: botón no visible', () => {
     // Verificamos que el state de wizard aún funciona correctamente aunque
     // el botón esté disabled en la UI — el wizard mismo no sabe de archived.
     const state = createInitialContactEnrichmentChatState(accountPreloadedCompany());
-    assert.equal(state.step, 'confirming');
+    assert.equal(state.step, 'creating_run');
     assert.equal(state.selectedCandidate?.name, 'Siesa');
   });
 });

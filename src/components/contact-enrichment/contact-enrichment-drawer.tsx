@@ -38,6 +38,11 @@ interface ContactEnrichmentDrawerProps {
   onCreateManualContact?: (ctx: ManualContactContext) => void;
   /** «Volver» a «¿Qué quieres hacer?» de Rumbo (sólo cuando se abrió desde ahí). */
   onBack?: () => void;
+  /**
+   * Bryan 01-12 — se abre al lado de la ficha de la empresa sin cerrarla (lista de empresas).
+   * Abrir o cerrar fichas tampoco lo cierra.
+   */
+  besideDetail?: boolean;
 }
 
 /**
@@ -57,6 +62,7 @@ export function ContactEnrichmentDrawer({
   preloadedCompany,
   onCreateManualContact,
   onBack,
+  besideDetail = false,
 }: ContactEnrichmentDrawerProps) {
   const wizardRef = React.useRef<ContactEnrichmentChatWizardHandle>(null);
   const [busy, setBusy] = React.useState(false);
@@ -137,6 +143,7 @@ export function ContactEnrichmentDrawer({
   return (
     <ChatPanel
       onBack={onBack}
+      besideDetail={besideDetail}
       open={open}
       onOpenChange={(next) => {
         // Al cerrar el panel se vuelve al asistente normal para la próxima vez.
