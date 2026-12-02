@@ -34,7 +34,9 @@ import { classifyNormalizedContact } from './contact-relevance-classifier';
 import {
   resolveApolloOrganization,
   type ApolloOrgResolutionResult,
+  type ApolloOrgResolverOptions,
 } from './apollo-organization-resolver';
+import { enrichApolloOrganization } from '@/server/integrations/apollo-client';
 import { cleanCompanySearchName } from './company-search-name-variants';
 import { prioritizeApolloPeople, type ApolloPersonEntry } from './apollo-people-priority';
 
@@ -205,6 +207,15 @@ export interface ApolloPeopleAdapterInput {
   runId: string;
   companyName: string;
   companyDomain?: string | null;
+  /**
+   * Propuesta 01-12 — TODOS los dominios de la empresa (principal primero). Si viene, la
+   * resolución de la organización y la búsqueda de personas los usan todos en una llamada.
+   */
+  companyDomains?: string[] | null;
+  /** Página de empresa en LinkedIn (Organization Enrichment antes de buscar por nombre). */
+  linkedinCompanyUrl?: string | null;
+  /** Industria de la cuenta (sólo para buscar por nombre sin dominio ni LinkedIn). */
+  industry?: string | null;
   companyCountryCode?: string | null;
   maxCandidates?: number;
   /**
@@ -262,9 +273,14 @@ export interface ApolloOrgResolutionMeta {
   organization_id: string | null;
   organization_name: string | null;
   organization_domain: string | null;
-  resolution_method: 'domain' | 'name' | null;
+  resolution_method: 'domain' | 'linkedin' | 'name' | null;
   domain_query_results: number;
   name_query_results: number;
+  /** Propuesta 01-12 — todas las organizaciones que coinciden por algún dominio. */
+  organization_ids?: string[];
+  domains_sent?: number;
+  /** Llamadas a Organization Enrichment (un crédito cada una). */
+  enrichment_calls?: number;
   error?: string;
 }
 
@@ -276,7 +292,12 @@ export interface ApolloOrgResolutionMeta {
  */
 export function apolloOrgResolutionCredits(meta: ApolloOrgResolutionMeta | undefined): number {
   if (!meta) return 0;
-  return (meta.domain_query_results > 0 ? 1 : 0) + (meta.name_query_results > 0 ? 1 : 0);
+  return (
+    (meta.domain_query_results > 0 ? 1 : 0) +
+    (meta.name_query_results > 0 ? 1 : 0) +
+    // Organization Enrichment por LinkedIn (propuesta 01-12): un crédito por llamada.
+    (meta.enrichment_calls ?? 0)
+  );
 }
 
 /** Diagnóstico del filtro de país aplicado a people_search (Hito 17A.9B.2). */
@@ -331,13 +352,27 @@ export interface ApolloPeopleAdapterDeps {
    * Pasar `async () => null` en tests que NO quieren probar la resolución de org.
    */
   resolveOrganization?: (
-    domain: string | null | undefined,
+    domain: string | readonly string[] | null | undefined,
     name: string,
+    options?: ApolloOrgResolverOptions,
   ) => Promise<ApolloOrgResolutionResult | null>;
 }
 
+/** Los dominios de la empresa: todos si vienen, si no el de la corrida. */
+function companyDomainsOf(input: ApolloPeopleAdapterInput): string[] {
+  const out: string[] = [];
+  for (const raw of [input.companyDomain, ...(input.companyDomains ?? [])]) {
+    const d = raw?.trim().toLowerCase().replace(/^www\./, '');
+    if (d && !out.includes(d)) out.push(d);
+  }
+  // Principal primero: el primero de `companyDomains` si vino, si no el de la corrida.
+  const first = input.companyDomains?.[0]?.trim().toLowerCase().replace(/^www\./, '');
+  if (first && out[0] !== first) return [first, ...out.filter((d) => d !== first)];
+  return out;
+}
+
 function hasMinimumData(input: ApolloPeopleAdapterInput): boolean {
-  const hasDomain = !!input.companyDomain && input.companyDomain.trim().length > 0;
+  const hasDomain = companyDomainsOf(input).length > 0;
   const hasName = !!input.companyName && input.companyName.trim().length > 0;
   return hasDomain || hasName;
 }
@@ -377,9 +412,9 @@ type OrgFilter = Pick<SearchPeopleParams, 'q_organization_domains' | 'q_organiza
  * Sin dominio: nombre de empresa como fallback.
  */
 function buildOrgFilter(input: ApolloPeopleAdapterInput): { filter: OrgFilter; desc: string } {
-  const domain = input.companyDomain?.trim();
-  if (domain) {
-    return { filter: { q_organization_domains: [domain] }, desc: `dominio=${domain}` };
+  const domains = companyDomainsOf(input);
+  if (domains.length > 0) {
+    return { filter: { q_organization_domains: domains }, desc: `dominio=${domains.join(',')}` };
   }
   // Sin dominio: nombre comercial limpio (sin «SAS», sin espacios dobles), no la razón social cruda.
   const name = cleanCompanySearchName(input.companyName);
@@ -464,15 +499,16 @@ export const MAX_EXTRA_COUNTRY_PAGES = 5;
 function buildAttemptPlansWithOrgId(
   input: ApolloPeopleAdapterInput,
   perPage: number,
-  organizationId: string,
+  organizationIdOrIds: string | readonly string[],
   personLocations?: string[],
 ): AttemptPlan[] {
+  const organizationIds = (Array.isArray(organizationIdOrIds) ? [...organizationIdOrIds] : [organizationIdOrIds as string]).filter(Boolean);
   const name = cleanCompanySearchName(input.companyName);
-  const orgDesc = `org_id=${organizationId}`;
+  const orgDesc = `org_id=${organizationIds.join(',')}`;
   const locationSuffix = personLocations ? `; location=${personLocations[0]}` : '';
   const locationParams = personLocations ? { person_locations: personLocations } : {};
   const byOrgId: SearchPeopleParams = {
-    organization_ids: [organizationId],
+    organization_ids: organizationIds,
     page: 1,
     per_page: perPage,
     ...locationParams,
@@ -568,7 +604,7 @@ function buildAttemptPlansLegacy(input: ApolloPeopleAdapterInput, perPage: numbe
 
   // Capas por nombre (solo cuando las previas usaron dominio).
   const name = cleanCompanySearchName(input.companyName);
-  const usedDomain = !!input.companyDomain?.trim();
+  const usedDomain = companyDomainsOf(input).length > 0;
   if (name && usedDomain) {
     const byName: SearchPeopleParams = { q_organization_name: name, page: 1, per_page: perPage, ...locationParams };
     plans.push(
@@ -614,9 +650,11 @@ function buildAttemptPlans(
   perPage: number,
   organizationId?: string | null,
   personLocations?: string[],
+  organizationIds?: readonly string[],
 ): AttemptPlan[] {
   if (organizationId) {
-    return buildAttemptPlansWithOrgId(input, perPage, organizationId, personLocations);
+    const ids = organizationIds && organizationIds.length > 0 ? organizationIds : [organizationId];
+    return buildAttemptPlansWithOrgId(input, perPage, ids, personLocations);
   }
   return buildAttemptPlansLegacy(input, perPage, personLocations);
 }
@@ -637,8 +675,18 @@ export async function searchApolloPeopleForCompany(
       searchApolloPeople(params, { timeoutMs: APOLLO_AGENT2_TIMEOUT_MS }),
     searchPeopleByQuery = searchApolloPeopleByQuery,
     isDocumentedPeopleSearchEnabled = isApolloPeopleSearchV2Enabled,
-    resolveOrganization = resolveApolloOrganization,
+    resolveOrganization = (domain, name, options) =>
+      resolveApolloOrganization(
+        domain,
+        name,
+        {
+          enrichOrganization: (params) =>
+            enrichApolloOrganization({ domain: params.domain, linkedinUrl: params.linkedinUrl, name: params.name }),
+        },
+        options,
+      ),
   } = deps;
+  const companyDomains = companyDomainsOf(input);
 
   const baseSearchGuardrail: SearchGuardrailMeta = {
     max_search_attempts: MAX_SEARCH_ATTEMPTS,
@@ -678,7 +726,12 @@ export async function searchApolloPeopleForCompany(
   //    mixed_people/api_search para empresas grandes (Siesa, Bancolombia, etc.).
   let orgResolution: ApolloOrgResolutionResult | null = null;
   try {
-    orgResolution = await resolveOrganization(input.companyDomain, input.companyName);
+    // Propuesta 01-12 — todos los dominios en una sola llamada; LinkedIn antes del nombre.
+    orgResolution = await resolveOrganization(
+      companyDomains.length > 1 ? companyDomains : companyDomains[0] ?? input.companyDomain,
+      input.companyName,
+      { linkedinUrl: input.linkedinCompanyUrl ?? null, industry: input.industry ?? null },
+    );
   } catch {
     // La resolución de org es best-effort. No bloquea el flujo.
   }
@@ -692,11 +745,21 @@ export async function searchApolloPeopleForCompany(
         resolution_method: orgResolution.resolutionMethod,
         domain_query_results: orgResolution.diagnostics.domain_query_results,
         name_query_results: orgResolution.diagnostics.name_query_results,
+        organization_ids: orgResolution.organizationIds ?? (orgResolution.organizationId ? [orgResolution.organizationId] : []),
+        domains_sent: orgResolution.diagnostics.domains_sent ?? companyDomains.length,
+        enrichment_calls: orgResolution.diagnostics.enrichment_calls ?? 0,
         error: orgResolution.error,
       }
     : undefined;
 
   const resolvedOrgId = orgResolution?.organizationId ?? null;
+  const resolvedOrgIds = orgResolution?.organizationIds?.length
+    ? orgResolution.organizationIds
+    : resolvedOrgId
+      ? [resolvedOrgId]
+      : [];
+  // Confirmada por dominio o por LinkedIn (no sólo por nombre).
+  const orgConfirmed = orgResolution?.resolutionMethod === 'domain' || orgResolution?.resolutionMethod === 'linkedin';
 
   // 4. Filtro de país (Hito 17A.9B.2).
   //    Non-blocking: si el código no está mapeado, la búsqueda continúa sin filtro.
@@ -730,9 +793,10 @@ export async function searchApolloPeopleForCompany(
     ? buildPeopleSearchV2Plans({
         // Una ficha encontrada SÓLO por nombre puede ser otra empresa o una ficha vacía (caso
         // Davivienda 20-10): con dominio, se busca por el dominio; el org_id sólo si lo confirmó.
-        organizationId:
-          orgResolution?.resolutionMethod === 'domain' || !input.companyDomain?.trim() ? resolvedOrgId : null,
-        companyDomain: input.companyDomain,
+        organizationId: orgConfirmed || companyDomains.length === 0 ? resolvedOrgId : null,
+        organizationIds: orgConfirmed || companyDomains.length === 0 ? resolvedOrgIds : [],
+        companyDomain: companyDomains[0] ?? input.companyDomain,
+        companyDomains,
         personLocation: apolloLocation,
         titles: TARGET_PERSON_TITLES,
         perPage,
@@ -746,7 +810,7 @@ export async function searchApolloPeopleForCompany(
           filters: plan.filters,
           execute: (page = 1) => searchPeopleByQuery({ ...plan.query, page }),
         }))
-      : buildAttemptPlans(input, perPage, resolvedOrgId, personLocations).map((plan) => ({
+      : buildAttemptPlans(input, perPage, resolvedOrgId, personLocations, resolvedOrgIds).map((plan) => ({
           name: plan.name,
           filters: plan.filters,
           execute: (page = 1) => searchPeople({ ...plan.params, page }),

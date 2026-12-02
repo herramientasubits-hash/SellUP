@@ -365,6 +365,8 @@ describe('4O-E2 § 1 · la migración nueva y solo ella', () => {
       '170_sales_quotes.sql',
       // Dominios secundarios de la empresa (171): una columna nueva en accounts (additional_domains) con su índice; no toca teléfonos, contactos, candidatos, presupuesto ni HubSpot. NO APLICADA.
       '171_accounts_additional_domains.sql',
+      // «Posibles contactos con otros dominios» (172): amplía los estados de contact_enrichment_candidates con `other_domain_pending` y un índice parcial; no toca teléfonos, contactos, presupuesto ni HubSpot. NO APLICADA.
+      '172_contact_candidates_other_domain_pending.sql',
     ]);
   });
 

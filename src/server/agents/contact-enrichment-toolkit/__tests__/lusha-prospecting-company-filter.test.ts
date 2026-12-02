@@ -15,7 +15,11 @@ import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { buildLushaProspectingCompanyInclude } from '../lusha-prospecting-company-filter';
+import {
+  buildLushaProspectingCompanyInclude,
+  buildLushaProspectingLinkedinInclude,
+  shouldRunLushaLinkedinFallback,
+} from '../lusha-prospecting-company-filter';
 
 describe('buildLushaProspectingCompanyInclude', () => {
   it('con dominio ⇒ SOLO el dominio, nunca el nombre', () => {
@@ -46,11 +50,57 @@ describe('el runner usa el filtro (no vuelve a mezclar nombre y dominio)', () =>
   const runner = readFileSync(join(here, '..', 'lusha-enrichment-runner.ts'), 'utf8');
 
   it('importa y usa buildLushaProspectingCompanyInclude', () => {
-    assert.match(runner, /buildLushaProspectingCompanyInclude\(companyName, companyDomain\)/);
+    // Propuesta 01-12: con TODOS los dominios de la empresa.
+    assert.match(runner, /buildLushaProspectingCompanyInclude\(companyName, companyDomains, \{/);
   });
 
   it('ya no arma companyInclude a mano con names + domains', () => {
     assert.equal(/companyInclude\['names'\]\s*=/.test(runner), false);
     assert.equal(/companyInclude\['domains'\]\s*=/.test(runner), false);
+  });
+});
+
+describe('propuesta 01-12 — todos los dominios y LinkedIn', () => {
+  it('pedido A: todos los dominios, normalizados y sin repetir (sin tope)', () => {
+    const many = Array.from({ length: 30 }, (_, i) => `filial${i}.com`);
+    const include = buildLushaProspectingCompanyInclude('Castro', ['comercialcastro.cl', 'www.castro.red', 'CASTRO.RED', ...many]);
+    assert.deepEqual(include.domains?.slice(0, 2), ['comercialcastro.cl', 'castro.red']);
+    assert.equal(include.domains?.length, 32);
+    assert.equal(include.names, undefined);
+  });
+
+  it('sin dominio ni LinkedIn: nombre + industria', () => {
+    assert.deepEqual(buildLushaProspectingCompanyInclude('ABANK', [], { industry: 'Banking' }), {
+      names: ['ABANK'],
+      industriesLabels: ['Banking'],
+    });
+  });
+
+  it('sin dominio pero con LinkedIn: sólo el nombre (la industria no se usa)', () => {
+    assert.deepEqual(buildLushaProspectingCompanyInclude('ABANK', [], { industry: 'Banking', hasLinkedin: true }), {
+      names: ['ABANK'],
+    });
+  });
+
+  it('pedido B: sólo linkedinUrls, nunca mezclado con domains', () => {
+    assert.deepEqual(buildLushaProspectingLinkedinInclude('https://www.linkedin.com/company/castro'), {
+      linkedinUrls: ['https://www.linkedin.com/company/castro'],
+    });
+    assert.equal(buildLushaProspectingLinkedinInclude(null), null);
+  });
+
+  it('el pedido B sólo corre con 0 resultados en A y si hay LinkedIn', () => {
+    const url = 'https://www.linkedin.com/company/castro';
+    assert.equal(shouldRunLushaLinkedinFallback({ firstRequestOk: true, firstRequestResults: 0, linkedinCompanyUrl: url }), true);
+    assert.equal(shouldRunLushaLinkedinFallback({ firstRequestOk: true, firstRequestResults: 3, linkedinCompanyUrl: url }), false);
+    assert.equal(shouldRunLushaLinkedinFallback({ firstRequestOk: true, firstRequestResults: 0, linkedinCompanyUrl: null }), false);
+    assert.equal(shouldRunLushaLinkedinFallback({ firstRequestOk: false, firstRequestResults: 0, linkedinCompanyUrl: url }), false);
+  });
+
+  it('el runner manda el pedido B con linkedinUrls solo, sin domains', () => {
+    const here = dirname(fileURLToPath(import.meta.url));
+    const runner = readFileSync(join(here, '..', 'lusha-enrichment-runner.ts'), 'utf8');
+    assert.match(runner, /companies: \{ include: linkedinInclude \}/);
+    assert.match(runner, /shouldRunLushaLinkedinFallback\(/);
   });
 });

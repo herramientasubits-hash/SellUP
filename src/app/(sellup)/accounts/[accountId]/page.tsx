@@ -32,7 +32,7 @@ import {
 import { TabsContent } from '@/components/ui/tabs';
 import { getAccountById, getAccountAudit, getActiveUsers } from '@/modules/accounts/actions';
 import { getContactsByAccount, getContactsSummary } from '@/modules/contacts/actions';
-import { AccountContactsTabClient } from '@/components/contacts/account-contacts-tab-client';
+import { AccountContactsTabClient, AccountOtherDomainContactsClient } from '@/components/contacts/account-contacts-tab-client';
 import { getContactEnrichmentRunsByAccountId } from '@/modules/contact-enrichment/account-run-history-actions';
 import { AccountAgentsRunHistory } from '@/components/contact-enrichment/account-agents-run-history';
 import {
@@ -380,7 +380,7 @@ export default async function AccountDetailPage({ params, searchParams }: Accoun
         {/* ── Contactos ────────────────────────────────────────── */}
         <TabsContent value="contactos">
           {/* AGENT2A-CONTACT-PAGE-ACTIONS — el nombre del contacto abre su panel lateral. */}
-          {/* Orden fijo (Bryan 25-11): Contactos → resumen → otras fuentes → HubSpot al final. */}
+          {/* Orden fijo (Bryan 25-11): Contactos → resumen → otras fuentes → HubSpot → otros dominios al final. */}
           <AccountContactsTabClient
             accountId={account.id}
             contacts={contacts}
@@ -393,6 +393,10 @@ export default async function AccountDetailPage({ params, searchParams }: Accoun
               <AccountHubSpotContacts accountId={account.id} hubspotCompanyId={hubspotCompanyId} archived={isArchived} />
             </div>
           )}
+          {/* Propuesta 01-12 — «Posibles contactos con otros dominios», última sección. */}
+          <div className="mt-4">
+            <AccountOtherDomainContactsClient accountId={account.id} />
+          </div>
         </TabsContent>
 
         {/* ── Primer contacto (Agente 3): investigación y preparaciones ── */}

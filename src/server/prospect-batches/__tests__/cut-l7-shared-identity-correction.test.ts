@@ -1194,9 +1194,20 @@ describe('CUT-L7 §§ 5, 23, 29, 40, 43 — alcance, fidelidad y cableado', () =
     for (const foreign of ['CUT-L7', 'shared_fiscal_identity', 'provider_seen_entities']) {
       assert.equal(pilotLimits.includes(foreign), false, `la 160 nombra ${foreign}: dejaría de ser ajena a CUT-L7`);
     }
-    // Ninguna 171 o superior, se llame como se llame. SALES-QUOTE-3 declara la 170 (cotizaciones y aprobadores del cotizador de Ventas: dos tablas nuevas, sólo service_role; sin teléfonos, contactos, presupuesto ni HubSpot). NO APLICADA.
+    // Agente 2A (búsqueda con todos los dominios) declara la 172: estado `other_domain_pending`
+    // en contact_enrichment_candidates + índice parcial (sin teléfonos, presupuesto ni HubSpot).
+    assert.deepEqual(
+      migrations.filter((f) => /^172_/.test(f)),
+      ['172_contact_candidates_other_domain_pending.sql'],
+      'la 172 tiene que ser la de «Posibles contactos con otros dominios», y sólo ella',
+    );
+    const otherDomainPending = read('supabase/migrations/172_contact_candidates_other_domain_pending.sql');
+    for (const foreign of ['CUT-L7', 'shared_fiscal_identity', 'provider_seen_entities']) {
+      assert.equal(otherDomainPending.includes(foreign), false, `la 172 nombra ${foreign}: dejaría de ser ajena a CUT-L7`);
+    }
+    // Ninguna 173 o superior, se llame como se llame. SALES-QUOTE-3 declara la 170 (cotizaciones y aprobadores del cotizador de Ventas: dos tablas nuevas, sólo service_role; sin teléfonos, contactos, presupuesto ni HubSpot). NO APLICADA.
     assert.equal(
-      migrations.filter((f) => /^(17[2-9]|1[89]\d)_/.test(f)).length,
+      migrations.filter((f) => /^(17[3-9]|1[89]\d)_/.test(f)).length,
       0,
     );
   });

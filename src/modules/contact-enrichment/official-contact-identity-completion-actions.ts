@@ -214,7 +214,7 @@ export async function verifyOfficialContactEmailAction(input: { contactId: strin
       {
         currentEmail: contact.email,
         linkedinUrl: contact.linkedinUrl,
-        companyDomains: [full?.accountDomain ?? null],
+        companyDomains: [full?.accountDomain ?? null, ...(full?.accountAdditionalDomains ?? [])],
       },
       { allowApproved: true, surface: 'official_contact' },
     );

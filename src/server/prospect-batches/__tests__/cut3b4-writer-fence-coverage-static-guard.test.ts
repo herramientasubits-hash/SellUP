@@ -530,7 +530,7 @@ describe('CUT-3B4 §§ 6/29/30 — el alcance de la migración', () => {
     // Dueña 28-10 mueve el techo a la 161 (descripción del rol Growth). No es de CUT3B4.
     // SALES-QUOTE-3 declara la 170 (cotizaciones y aprobadores del cotizador de Ventas: dos tablas nuevas, sólo service_role; sin teléfonos, contactos, presupuesto ni HubSpot). NO APLICADA. No es de CUT3B4.
     const LEGACY_PHONE_BOOTSTRAP_169 = '169_bootstrap_legacy_contact_phone_incumbent.sql';
-    const CEILING = '171_accounts_additional_domains.sql';
+    const CEILING = '172_contact_candidates_other_domain_pending.sql';
     assert.equal(migrations[migrations.length - 1], CEILING);
     for (const foreign of [
       '127_br_receita_monthly_snapshot_identity.sql',
@@ -593,7 +593,7 @@ describe('CUT-3B4 §§ 6/29/30 — el alcance de la migración', () => {
     // ROLE-GROWTH-1 añade la 158 y GROWTH-BULK-SEARCH-1 la 159; el conteo sube con las dos.
     // Dueña 28-10 añade la 160 (reserva del asistente sin topes del piloto).
     // SALES-QUOTE-3 declara la 170 (cotizaciones y aprobadores del cotizador de Ventas: dos tablas nuevas, sólo service_role; sin teléfonos, contactos, presupuesto ni HubSpot). NO APLICADA. El conteo sube con ella.
-    assert.equal(migrations.length, 171);
+    assert.equal(migrations.length, 172);
   });
 
   it('🔴 la 124 (Agente 2A) queda intacta, y la 126 no depende de ella', () => {

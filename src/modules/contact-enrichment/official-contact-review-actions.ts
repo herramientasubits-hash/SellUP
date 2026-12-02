@@ -87,6 +87,7 @@ interface ReviewPair {
     accountId: string;
     accountName: string | null;
     accountDomain: string | null;
+    accountAdditionalDomains: string[];
     accountHubSpotCompanyId: string | null;
     email: string | null;
     linkedinUrl: string | null;
@@ -116,7 +117,7 @@ async function loadReviewPair(contactId: string, candidateId: string): Promise<R
     admin
       .from('contacts')
       .select(
-        'id, account_id, email, linkedin_url, job_title, hubspot_contact_id, mobile_phone, phone, archived_at, metadata, account:account_id ( name, domain, hubspot_company_id )',
+        'id, account_id, email, linkedin_url, job_title, hubspot_contact_id, mobile_phone, phone, archived_at, metadata, account:account_id ( name, domain, additional_domains, hubspot_company_id )',
       )
       .eq('id', contactId)
       .maybeSingle(),
@@ -139,6 +140,9 @@ async function loadReviewPair(contactId: string, candidateId: string): Promise<R
       accountId: c.account_id as string,
       accountName: str(account?.name),
       accountDomain: str(account?.domain),
+      accountAdditionalDomains: Array.isArray(account?.additional_domains)
+        ? (account.additional_domains as unknown[]).filter((d): d is string => typeof d === 'string')
+        : [],
       accountHubSpotCompanyId: str(account?.hubspot_company_id),
       email: str(c.email),
       linkedinUrl: str(c.linkedin_url),
@@ -206,6 +210,7 @@ function planFor(pair: ReviewPair): ReviewChangePlan {
       linkedinUrl: pair.contact.linkedinUrl,
       jobTitle: pair.contact.jobTitle,
       accountDomain: pair.contact.accountDomain,
+      accountAdditionalDomains: pair.contact.accountAdditionalDomains,
     },
     candidate: { email: pair.candidate.email, linkedinUrl: pair.candidate.linkedinUrl, title: pair.candidate.title },
   });

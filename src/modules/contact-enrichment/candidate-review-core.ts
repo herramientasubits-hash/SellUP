@@ -11,6 +11,7 @@
 //  - Antes de crear, se valida duplicidad contra los contactos de la cuenta.
 //  - NUNCA se llama a Apollo ni a HubSpot desde aquí.
 
+import { isOtherDomainCandidateMetadata } from './account-other-domain-candidates-core';
 import type {
   ContactSource as OfficialContactSource,
   ContactSeniority,
@@ -1110,7 +1111,9 @@ export async function runDiscardCandidate(
   if (!candidate) return { ok: false, error: MSG.notFound };
   // Un posible duplicado también se puede rechazar (Bryan 25-11, «Contactos de otras fuentes»):
   // si no se fusiona, rechazarlo es la forma de sacarlo de la cola. Queda en «Rechazados» igual.
-  if (candidate.status !== 'pending_review' && candidate.status !== 'duplicate') {
+  // Propuesta 01-12 — «Posibles contactos con otros dominios»: «Descartar» desde su ficha. El
+  // descarte vale sólo para esta empresa (las búsquedas lo cuentan por empresa).
+  if (candidate.status !== 'pending_review' && candidate.status !== 'duplicate' && candidate.status !== 'other_domain_pending') {
     return { ok: false, error: MSG.notPending };
   }
 
@@ -1140,7 +1143,8 @@ export async function runDiscardCandidate(
 
 /** Patch que devuelve un rechazado a «Por revisar»: borra el veredicto, conserva el rastro. */
 export interface RestoreToReviewPatch {
-  status: 'pending_review';
+  /** `other_domain_pending` si venía de «Posibles contactos con otros dominios» sin correo. */
+  status: 'pending_review' | 'other_domain_pending';
   review_notes: null;
   reviewed_by: null;
   reviewed_at: null;
@@ -1199,7 +1203,9 @@ export async function runRestoreCandidateToReview(
   if (candidate.status !== 'discarded') return { ok: false, error: M.notRejected };
 
   const updateResult = await deps.updateCandidate(candidate.id, {
-    status: 'pending_review',
+    // Propuesta 01-12 — un descartado de «Posibles contactos con otros dominios» (sin correo)
+    // vuelve a ese apartado, no a «Por revisar».
+    status: isOtherDomainCandidateMetadata(candidate.enrichment_metadata) && !candidate.email ? 'other_domain_pending' : 'pending_review',
     review_notes: null,
     reviewed_by: null,
     reviewed_at: null,
