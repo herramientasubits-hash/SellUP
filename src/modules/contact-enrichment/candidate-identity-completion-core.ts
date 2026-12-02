@@ -270,6 +270,8 @@ export interface IdentityCompletionCandidate {
   fullName: string | null;
   companyName: string | null;
   companyDomain: string | null;
+  /** Propuesta 01-12 — todos los dominios de la empresa (principal + secundarios). */
+  companyDomains?: readonly string[] | null;
   /** Cargo que mostramos hoy (de HubSpot). Opcional para no romper lectores viejos. */
   title?: string | null;
   enrichmentMetadata: Record<string, unknown>;
@@ -591,7 +593,7 @@ export async function runCandidateIdentityCompletion(
   const emailCheck = classifyEmailChange({
     currentEmail: candidate.email,
     foundEmail: providerEmail,
-    companyDomains: [candidate.companyDomain],
+    companyDomains: [candidate.companyDomain, ...(candidate.companyDomains ?? [])],
     employment: employmentCheck,
   });
   const emailWithheld = foundEmail !== null && EMAIL_WITHHELD_CASES.has(emailCheck.case);

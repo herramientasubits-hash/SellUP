@@ -63,6 +63,12 @@ import {
 import { CandidateWaterfallAuditSection } from './contact-candidate-waterfall-audit-section';
 import { useCandidateReviewDecision } from './use-candidate-review-decision';
 import { RejectedCandidateActions } from './contact-candidate-rejected-actions';
+import { allowsAnySourceIdentityCompletion } from '@/modules/contact-enrichment/account-other-domain-candidates-core';
+import {
+  OtherDomainCandidateActions,
+  OtherDomainCandidateBody,
+  RecoveredCandidateNotice,
+} from './contact-candidate-other-domain';
 import {
   ContactReviewModeBanner,
   ContactReviewSaveActions,
@@ -1825,14 +1831,19 @@ export function ContactCandidateDetailSheet({
   // por correo en Apollo antes del reveal. En ese caso el botón se HABILITA (y su copy dice el
   // crédito adicional) en vez de quedarse bloqueado para siempre. Conveniencia de UI: el
   // servidor vuelve a decidir todo.
-  const identityCompletion = evaluateCandidateIdentityCompletion({
-    email: candidate?.email ?? null,
-    linkedinUrl: candidate?.linkedin_url ?? null,
-    apolloPersonId: candidate?.apollo_person_id ?? null,
-    source: candidate?.source ?? null,
-    sourceContactId: candidate?.source_contact_id ?? null,
-    enrichmentMetadata: candidate?.enrichment_metadata ?? null,
-  });
+  const identityCompletion = evaluateCandidateIdentityCompletion(
+    {
+      email: candidate?.email ?? null,
+      linkedinUrl: candidate?.linkedin_url ?? null,
+      apolloPersonId: candidate?.apollo_person_id ?? null,
+      source: candidate?.source ?? null,
+      sourceContactId: candidate?.source_contact_id ?? null,
+      enrichmentMetadata: candidate?.enrichment_metadata ?? null,
+    },
+    // Propuesta 01-12 (6.6) — un candidato recuperado de otra empresa sin correo de ésta ofrece
+    // «Revelar correo» aunque no venga de HubSpot.
+    { anySource: allowsAnySourceIdentityCompletion(candidate?.enrichment_metadata ?? null) },
+  );
   const phoneRevealUnlockableByIdentity =
     !phoneRevealIdentityEligible &&
     identityCompletion.phoneRevealNeedsIdentity &&
@@ -2035,6 +2046,10 @@ export function ContactCandidateDetailSheet({
                 <Badge variant="destructive" className="shrink-0">
                   Rechazado
                 </Badge>
+              ) : candidate.status === 'other_domain_pending' ? (
+                <Badge variant="neutral" className="shrink-0">
+                  Otro dominio
+                </Badge>
               ) : (
                 <Badge variant="warning" className="shrink-0">
                   Por revisar
@@ -2076,6 +2091,16 @@ export function ContactCandidateDetailSheet({
           />
         ) : candidate && isRejectedVariant ? (
           <RejectedCandidateActions candidateId={candidate.id} onClose={onClose} />
+        ) : candidate && candidate.status === 'other_domain_pending' ? (
+          // Propuesta 01-12 — modo «otro dominio»: Abrir LinkedIn · Descartar · Buscar correo · Aprobar.
+          <OtherDomainCandidateActions
+            candidate={candidate}
+            onChanged={() => void reloadCandidate()}
+            onClose={() => {
+              router.refresh();
+              onClose();
+            }}
+          />
         ) : candidate && candidate.status !== 'duplicate' ? (
           <CandidateReviewActions
             candidate={candidate}
@@ -2104,7 +2129,10 @@ export function ContactCandidateDetailSheet({
               : CANDIDATE_DETAIL_NOT_FOUND_BODY_COPY
           }
         />
-      ) : !candidate ? null : (
+      ) : !candidate ? null : candidate.status === 'other_domain_pending' ? (
+        // Propuesta 01-12 — sin las secciones de correo y teléfono mientras no haya correo.
+        <OtherDomainCandidateBody candidate={candidate} />
+      ) : (
         <div className="space-y-4">
           {/* AGENT2A-CONTACT-APPROVED-REVIEW — modo revisión de un contacto aprobado. */}
           {isContactReview && reviewContactId ? (
@@ -2151,6 +2179,9 @@ export function ContactCandidateDetailSheet({
               </Alert>
             );
           })()}
+
+          {/* Propuesta 01-12, 6.6 — descartada antes en otra empresa: datos recuperados. */}
+          <RecoveredCandidateNotice candidate={candidate} />
 
           {candidate.status === 'duplicate' ? (
             <CandidateDuplicateNotice

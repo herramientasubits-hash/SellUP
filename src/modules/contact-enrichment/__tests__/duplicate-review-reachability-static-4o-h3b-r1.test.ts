@@ -65,10 +65,12 @@ function consoleErrorPayloads(body: string): string[] {
 // ═══════════════════════════════════════════════════════════════
 
 describe('1 — § 5 estados revisables explícitos', () => {
-  it('1a la lista es exactamente `pending_review` + `duplicate`', () => {
+  it('1a la lista es exactamente `pending_review` + `duplicate` + `other_domain_pending`', () => {
+    // Propuesta 01-12 — «Posibles contactos con otros dominios» abre la MISMA ficha en modo «otro
+    // dominio» (decisión de producto de Bryan, 01-12 y 02-12).
     assert.deepEqual(
       [...REVIEWABLE_CONTACT_CANDIDATE_STATUSES],
-      ['pending_review', 'duplicate'],
+      ['pending_review', 'duplicate', 'other_domain_pending'],
       'ampliar esta lista es una decisión de producto: debe romper este ratchet',
     );
   });

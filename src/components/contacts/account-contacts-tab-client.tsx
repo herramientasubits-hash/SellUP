@@ -19,6 +19,7 @@ import type { Contact, ContactsSummary } from '@/modules/contacts/types';
 import { ContactsTab } from './contacts-tab';
 import { ContactDetailSheet } from './contact-detail-sheet';
 import { AccountOtherSourcesContacts } from '@/components/accounts/account-other-sources-contacts-section';
+import { AccountOtherDomainContacts } from '@/components/accounts/account-other-domain-contacts-section';
 
 export function AccountContactsTabClient({
   accountId,
@@ -71,4 +72,13 @@ export function AccountContactsTabClient({
       />
     </>
   );
+}
+
+/**
+ * Propuesta 01-12 — «Posibles contactos con otros dominios» en la PÁGINA de la empresa: va como
+ * última sección, debajo de «Contactos en HubSpot». Al aprobar o descartar se relee la página.
+ */
+export function AccountOtherDomainContactsClient({ accountId }: { accountId: string }) {
+  const router = useRouter();
+  return <AccountOtherDomainContacts accountId={accountId} onContactsChanged={() => router.refresh()} />;
 }

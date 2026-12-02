@@ -63,3 +63,24 @@ test('los vacíos de la pestaña son de una sola línea (variante compact)', () 
   assert.match(others, /variant="compact"[\s\S]{0,80}title=\{ACCOUNT_OTHER_SOURCES_COPY\.emptyTitle\}/);
   assert.match(hubspot, /variant="compact"[\s\S]{0,80}title=\{onlyMissing \? 'Todos están en SellUp'/);
 });
+
+// Propuesta 01-12: «Posibles contactos con otros dominios» es la QUINTA y última sección, debajo
+// de «Contactos en HubSpot», en el panel y en la página; su vacío es de una línea.
+const otherDomain = readFileSync('src/components/accounts/account-other-domain-contacts-section.tsx', 'utf8');
+
+test('página: «Posibles contactos con otros dominios» al final, debajo de HubSpot', () => {
+  const hubspot = page.indexOf('<AccountHubSpotContacts');
+  const otherDomainIdx = page.indexOf('<AccountOtherDomainContactsClient');
+  assert.ok(hubspot > -1 && otherDomainIdx > hubspot);
+});
+
+test('panel lateral: «Posibles contactos con otros dominios» después de {hubspotBlock}', () => {
+  const hubspot = sheet.indexOf('{hubspotBlock}');
+  const otherDomainIdx = sheet.indexOf('<AccountOtherDomainContacts');
+  assert.ok(hubspot > -1 && otherDomainIdx > hubspot);
+});
+
+test('«Posibles contactos con otros dominios»: vacío compacto y agrupado por dominio', () => {
+  assert.match(otherDomain, /variant="compact" className="px-0" icon=\{Globe\} title=\{OTHER_DOMAIN_COPY\.emptyTitle\}/);
+  assert.ok(otherDomain.includes('groupOtherDomainCandidatesByDomain(candidates)'));
+});

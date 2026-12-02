@@ -38,6 +38,8 @@ import {
   type ContactRelevanceStatus,
 } from './contact-relevance-classifier';
 import { checkCompanyConsistency } from './company-consistency-checker';
+import { buildCompanySearchIdentity, companySearchIdentityTrace, type CompanySearchIdentity } from './company-search-identity';
+import { loadCompanySearchIdentity } from './company-search-identity.server';
 import {
   CURRENT_EMPLOYMENT_METADATA_KEY,
   CURRENT_EMPLOYMENT_SNAPSHOT_KEY,
@@ -293,9 +295,22 @@ export interface ApolloEnrichmentRunnerDeps {
    * devuelve un lookupError y el gate falla ABIERTO (no suprime nada).
    */
   loadKnownProviderIdentities?: KnownProviderIdentityLoaderV1;
+  /**
+   * Propuesta 01-12 — identidad completa de la empresa (todos los dominios, LinkedIn, país e
+   * industria). Por defecto se lee de la cuenta; si falla, queda el dominio de la corrida.
+   */
+  loadSearchIdentity?: (run: ContactEnrichmentRunRow) => Promise<CompanySearchIdentity>;
 }
 
 // ── Implementaciones por defecto (DB real) ─────────────────────
+
+async function defaultLoadSearchIdentity(run: ContactEnrichmentRunRow): Promise<CompanySearchIdentity> {
+  try {
+    return await loadCompanySearchIdentity(getAdminClient(), run);
+  } catch {
+    return buildCompanySearchIdentity(null, run);
+  }
+}
 
 async function defaultLoadRun(runId: string): Promise<ContactEnrichmentRunRow | null> {
   const admin = getAdminClient();
@@ -454,6 +469,8 @@ interface ApolloEnrichmentSummaryBlock {
   search_guardrail?: SearchGuardrailMeta;
   /** Resolución de organización Apollo (Hito 17A.8A). */
   apollo_organization_resolution?: ApolloOrgResolutionMeta;
+  /** Propuesta 01-12 — dominios, LinkedIn, país e industria con que se buscó. */
+  search_identity?: ReturnType<typeof companySearchIdentityTrace>;
   /**
    * Qué país se mandó a Apollo y por qué (AGENT2-AUDIT-FIXES-1). Se calculaba y se perdía: sin
    * esto no se podía saber en Prod si una búsqueda filtró por ubicación.
@@ -680,6 +697,7 @@ export async function executeContactEnrichmentApolloRun(
     evaluateBudget = evaluateApolloBudgetAlertOnly,
     updateAgentRun = updateAgentRunRecord,
     loadKnownProviderIdentities = readKnownProviderNativeIdentities,
+    loadSearchIdentity = defaultLoadSearchIdentity,
   } = deps;
 
   const startMs = Date.now();
@@ -756,11 +774,16 @@ export async function executeContactEnrichmentApolloRun(
   // 4. Snapshot de deduplicación
   const dedupSnapshot = readDeduplicationSnapshot(prevSummary);
 
-  // 5. Consultar Apollo
+  // 5. Consultar Apollo — propuesta 01-12: con TODOS los dominios de la empresa y su LinkedIn.
+  const searchIdentity = await loadSearchIdentity(run).catch(() => buildCompanySearchIdentity(null, run));
+  const companyDomains = searchIdentity.domains;
   const apollo = await runApollo({
     runId,
     companyName: run.company_name,
     companyDomain: run.company_domain,
+    companyDomains,
+    linkedinCompanyUrl: searchIdentity.linkedinCompanyUrl,
+    industry: searchIdentity.industry,
     companyCountryCode: run.company_country_code,
     maxCandidates: DEFAULT_MAX_CANDIDATES,
     // AGENT2A-APOLLO-COUNTRY-PAGES-1 — para pedir más páginas del país si la 1 ya está vista.
@@ -1246,6 +1269,7 @@ export async function executeContactEnrichmentApolloRun(
           apolloOrganizationName: org?.name ?? null,
           apolloOrganizationWebsiteUrl: org?.website_url ?? null,
           companyDomain: run.company_domain,
+          companyDomains,
           companyName: run.company_name,
         }),
         ...(res?.apolloPersonIdentityObservation
@@ -1281,6 +1305,7 @@ export async function executeContactEnrichmentApolloRun(
           apolloOrganizationName: org2?.name ?? null,
           apolloOrganizationWebsiteUrl: org2?.website_url ?? null,
           companyDomain: run.company_domain,
+          companyDomains,
           companyName: run.company_name,
         }),
         ...(res.apolloPersonIdentityObservation
@@ -1336,6 +1361,7 @@ export async function executeContactEnrichmentApolloRun(
       search_attempts: toAttemptSummaries(apollo.attempts),
       search_guardrail: apollo.searchGuardrail,
       apollo_organization_resolution: apollo.organizationResolution,
+      search_identity: companySearchIdentityTrace(searchIdentity),
       country_filter: apollo.countryFilter,
       relevance_filter: relevanceFilter,
       contact_completion: completionSummary,
@@ -1523,6 +1549,7 @@ export async function executeContactEnrichmentApolloRun(
     search_attempts: toAttemptSummaries(apollo.attempts),
     search_guardrail: apollo.searchGuardrail,
     apollo_organization_resolution: apollo.organizationResolution,
+    search_identity: companySearchIdentityTrace(searchIdentity),
     country_filter: apollo.countryFilter,
     relevance_filter: relevanceFilter,
     contact_completion: completionSummary,

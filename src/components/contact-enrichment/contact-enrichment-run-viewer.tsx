@@ -40,6 +40,7 @@ const CANDIDATE_STATUS_BADGE: Record<ContactEnrichmentRunCandidate['status'], { 
   approved: { label: 'Aprobado', variant: 'positive' },
   discarded: { label: 'Descartado', variant: 'neutral' },
   duplicate: { label: 'Duplicado', variant: 'neutral' },
+  other_domain_pending: { label: 'Otro dominio', variant: 'neutral' },
 };
 
 function formatDateTime(iso: string): string {

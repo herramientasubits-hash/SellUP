@@ -37,6 +37,8 @@ export interface ReviewContactSnapshot {
   jobTitle: string | null;
   /** Dominio de la cuenta del contacto (para saber si un correo es de la misma empresa). */
   accountDomain: string | null;
+  /** Propuesta 01-12 — dominios secundarios de la cuenta: un correo con ellos es de la misma empresa. */
+  accountAdditionalDomains?: readonly string[];
 }
 
 export interface ReviewCandidateSnapshot {
@@ -81,7 +83,11 @@ export function planOfficialContactReviewChanges(input: {
     const classified = classifyEmailChange({
       currentEmail: current,
       foundEmail: found,
-      companyDomains: [contact.accountDomain, current.slice(current.lastIndexOf('@') + 1)],
+      companyDomains: [
+        contact.accountDomain,
+        ...(contact.accountAdditionalDomains ?? []),
+        current.slice(current.lastIndexOf('@') + 1),
+      ],
       employment: null,
     });
     if (classified.case === 'personal_email') email = { kind: 'personal', email: found };

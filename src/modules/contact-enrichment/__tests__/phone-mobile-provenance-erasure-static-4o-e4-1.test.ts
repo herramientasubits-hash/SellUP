@@ -641,8 +641,9 @@ describe('4O-E4.1 estático — alcance', () => {
       // y luego la 169 (contacto legacy → colección oficial). SALES-QUOTE-3 mueve el techo a la 170
       // (cotizaciones y aprobadores del cotizador: dos tablas nuevas, sólo service_role); no ASIGNA `mobile_phone`.
       // La 171 agrega `accounts.additional_domains` (dominios secundarios de HubSpot); no ASIGNA `mobile_phone`.
-      171,
-      'la 171 (dominios secundarios de la empresa: una columna en accounts, sin teléfonos) es la última',
+      // La 172 amplía los estados de `contact_enrichment_candidates` (`other_domain_pending`); no ASIGNA `mobile_phone`.
+      172,
+      'la 172 (estado de candidato «otro dominio», sin teléfonos) es la última',
     );
   });
 

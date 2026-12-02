@@ -29,18 +29,23 @@ export const LEADERSHIP_SENIORITIES: readonly string[] = ['owner', 'founder', 'c
 
 export function buildPeopleSearchV2Plans(input: {
   organizationId: string | null;
+  /** Propuesta 01-12 — todas las organizaciones resueltas (filiales). */
+  organizationIds?: readonly string[] | null;
   companyDomain: string | null | undefined;
+  /** Propuesta 01-12 — todos los dominios de la empresa (hasta 1.000 en Apollo). */
+  companyDomains?: readonly string[] | null;
   personLocation: string | null;
   titles: readonly string[];
   perPage: number;
   maxAttempts: number;
 }): PeopleSearchV2Plan[] {
-  const orgId = input.organizationId?.trim() || null;
-  const domain = input.companyDomain?.trim().toLowerCase() || null;
-  if (!orgId && !domain) return [];
+  const orgIds = uniqueClean([input.organizationId, ...(input.organizationIds ?? [])], false);
+  const domains = uniqueClean([input.companyDomain, ...(input.companyDomains ?? [])], true).slice(0, 1000);
+  if (orgIds.length === 0 && domains.length === 0) return [];
 
-  const org: PeopleApiSearchQuery = orgId ? { organization_ids: [orgId] } : { q_organization_domains_list: [domain as string] };
-  const orgDesc = orgId ? `org_id=${orgId}` : `dominio=${domain}`;
+  // Misma cantidad de llamadas que con un solo dominio: todos van en la misma consulta.
+  const org: PeopleApiSearchQuery = orgIds.length > 0 ? { organization_ids: orgIds } : { q_organization_domains_list: domains };
+  const orgDesc = orgIds.length > 0 ? `org_id=${orgIds.join(',')}` : `dominio=${domains.join(',')}`;
   const base: PeopleApiSearchQuery = { ...org, page: 1, per_page: input.perPage };
   const titles = { person_titles: [...input.titles], include_similar_titles: true };
 
@@ -65,4 +70,14 @@ export function buildPeopleSearchV2Plans(input: {
     },
   );
   return plans.slice(0, input.maxAttempts);
+}
+
+function uniqueClean(values: ReadonlyArray<string | null | undefined>, lower: boolean): string[] {
+  const out: string[] = [];
+  for (const raw of values) {
+    let v = raw?.trim() ?? '';
+    if (lower) v = v.toLowerCase().replace(/^www\./, '');
+    if (v && !out.includes(v)) out.push(v);
+  }
+  return out;
 }

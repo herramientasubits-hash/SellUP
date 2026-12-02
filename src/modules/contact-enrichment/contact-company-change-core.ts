@@ -46,6 +46,8 @@ export interface CompanyChangeContact {
   accountId: string;
   accountName: string | null;
   accountDomain: string | null;
+  /** Propuesta 01-12 — dominios secundarios de la empresa (`accounts.additional_domains`). */
+  accountAdditionalDomains?: string[];
   accountHubSpotCompanyId: string | null;
   firstName: string | null;
   lastName: string | null;

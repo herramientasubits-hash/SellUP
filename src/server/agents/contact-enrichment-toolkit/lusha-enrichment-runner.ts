@@ -35,7 +35,25 @@ import {
 } from '@/lib/feature-flags.server';
 import { rankContactsBySeniority } from './contact-seniority-ranking';
 import { normalizeDomain } from './company-consistency-checker';
-import { buildLushaProspectingCompanyInclude } from './lusha-prospecting-company-filter';
+import {
+  buildLushaProspectingCompanyInclude,
+  buildLushaProspectingLinkedinInclude,
+  shouldRunLushaLinkedinFallback,
+} from './lusha-prospecting-company-filter';
+import { companySearchIdentityTrace, rankByAccountCountry, type CompanySearchIdentity } from './company-search-identity';
+import { loadCompanySearchIdentity } from './company-search-identity.server';
+import {
+  emailDomainConsistency,
+  partitionLushaProspectingContacts,
+  POSSIBLE_RELATED_DOMAIN_SIGNAL,
+} from './lusha-prospecting-partition';
+import {
+  emailBelongsToCompany,
+  mergeRecoveredCandidate,
+  recoveredFromMetadata,
+  type PreviousDiscardedCandidate,
+} from './discarded-candidate-recovery';
+import { findDiscardedCandidateElsewhere } from './discarded-candidate-recovery.server';
 import { normalizeLushaPersonName } from './lusha-people-adapter';
 import { buildLushaPersonIdentityEvidence } from './lusha-person-identity-evidence';
 import { resolveLushaDiscoveryMode, type LushaContactProspectingRequest } from './lusha-types';
@@ -294,54 +312,18 @@ const SELLUP_ICP_LUSHA_DEPARTMENTS = [
   'Human Resources',
 ] as const;
 
-/**
- * Checks FQDN from Prospecting response against expected company domain.
- * Company consistency for the pre-enrich stage (fqdn vs domain).
- */
-function checkProspectingFqdnConsistency(
-  fqdn: string | null,
-  expectedDomain: string | null,
-): { ok: boolean; status: 'match' | 'mismatch' | 'unknown'; fqdn: string | null; expectedDomain: string | null } {
-  const normalizedExpected = normalizeDomain(expectedDomain);
-  const normalizedFqdn = normalizeDomain(fqdn);
-
-  if (!normalizedFqdn) {
-    return { ok: false, status: 'unknown', fqdn, expectedDomain };
-  }
-  if (!normalizedExpected) {
-    // Cannot verify — allow through (email domain check post-enrich will catch mismatches)
-    return { ok: true, status: 'unknown', fqdn, expectedDomain };
-  }
-  const matches = normalizedFqdn === normalizedExpected;
-  return { ok: matches, status: matches ? 'match' : 'mismatch', fqdn, expectedDomain };
-}
-
 // ── Company consistency (Lusha-specific, simplified) ───────────
 
 function checkLushaCompanyConsistency(
   emailDomain: string | null,
-  expectedDomain: string | null,
+  expected: string | readonly string[] | null,
 ): { status: 'match' | 'mismatch' | 'unknown'; signals: string[] } {
-  const normalized = normalizeDomain(expectedDomain);
-  const signals: string[] = [];
-
-  if (!emailDomain) {
-    signals.push('no_email_domain');
-    return { status: 'unknown', signals };
-  }
-
-  if (!normalized) {
-    signals.push('expected_domain_unknown');
-    return { status: 'unknown', signals };
-  }
-
-  if (emailDomain === normalized) {
-    signals.push('email_domain_matches_company_domain');
-    return { status: 'match', signals };
-  }
-
-  signals.push('email_domain_differs_from_company_domain');
-  return { status: 'mismatch', signals };
+  // Propuesta 01-12 — el correo es de la empresa si su dominio es EXACTAMENTE uno de sus
+  // dominios (principal o secundario).
+  const list = (Array.isArray(expected) ? expected : [expected])
+    .map((d) => normalizeDomain(d as string | null))
+    .filter((d): d is string => !!d);
+  return emailDomainConsistency(emailDomain, list);
 }
 
 // ── Dedup helpers (email/linkedin exact) ──────────────────────
@@ -1131,6 +1113,25 @@ export interface ExecuteContactEnrichmentLushaRunDeps {
    *     almacenado y el Prospecting dimensionado al déficit son hitos futuros.
    */
   loadKnownProviderIdentities?: KnownProviderIdentityLoaderV1;
+  /**
+   * Propuesta 01-12 — identidad completa de la empresa (todos los dominios, LinkedIn, país e
+   * industria). Por defecto se lee de la cuenta; inyectable para pruebas.
+   */
+  loadSearchIdentity?: (run: {
+    account_id?: string | null;
+    company_domain?: string | null;
+    company_country_code?: string | null;
+  }) => Promise<CompanySearchIdentity>;
+  /**
+   * 6.6 — la misma persona descartada en OTRA empresa (para recuperar y complementar sus datos
+   * sin volver a pagar). Por defecto se lee de la base; inyectable para pruebas.
+   */
+  findDiscardedElsewhere?: (input: {
+    accountId: string | null;
+    lushaContactId?: string | null;
+    linkedinUrl?: string | null;
+    email?: string | null;
+  }) => Promise<PreviousDiscardedCandidate | null>;
 }
 
 export async function executeContactEnrichmentLushaRun(
@@ -1346,6 +1347,22 @@ export async function executeContactEnrichmentLushaRun(
   const companyName = typeof run.company_name === 'string' ? run.company_name : null;
   const companyDomain = typeof run.company_domain === 'string' ? run.company_domain : null;
 
+  // Propuesta 01-12 — la corrida busca con la identidad COMPLETA de la empresa: el principal
+  // más TODOS los secundarios (sin tope), la página de LinkedIn, el país (para ordenar) y la
+  // industria (sólo para buscar por nombre). Si la lectura falla, queda el dominio de la corrida.
+  const searchIdentity: CompanySearchIdentity = await (deps.loadSearchIdentity
+    ? deps.loadSearchIdentity(run)
+    : loadCompanySearchIdentity(admin, run)
+  ).catch(() => ({
+    domains: normalizeDomain(companyDomain) ? [normalizeDomain(companyDomain) as string] : [],
+    linkedinCompanyUrl: null,
+    countryCode: typeof run.company_country_code === 'string' ? run.company_country_code : null,
+    industry: null,
+  }));
+  const companyDomains = searchIdentity.domains;
+  const findDiscardedElsewhere =
+    deps.findDiscardedElsewhere ?? ((input: Parameters<typeof findDiscardedCandidateElsewhere>[1]) => findDiscardedCandidateElsewhere(admin, input));
+
   // Claves DETERMINISTAS de empresa para el novelty gate pre-pago
   // (AGENT2A-PROVIDER-NOVELTY-AND-REUSE-GATE-1). Prioridad: account_id >
   // hubspot_company_id > dominio normalizado. El NOMBRE de la empresa nunca
@@ -1388,9 +1405,13 @@ export async function executeContactEnrichmentLushaRun(
         })
       : null;
 
-    // LUSHA-PROSPECTING-DOMAIN-ONLY-1: con dominio, sólo el dominio (ver el módulo del filtro).
+    // LUSHA-PROSPECTING-DOMAIN-ONLY-1: con dominio, sólo los dominios (ver el módulo del filtro).
+    // Propuesta 01-12 — pedido A: TODOS los dominios de la empresa, en la misma llamada y página.
     const companyInclude: Record<string, string[]> = {
-      ...buildLushaProspectingCompanyInclude(companyName, companyDomain),
+      ...buildLushaProspectingCompanyInclude(companyName, companyDomains, {
+        industry: searchIdentity.industry,
+        hasLinkedin: !!searchIdentity.linkedinCompanyUrl,
+      }),
     };
 
     const prospectRequest: LushaContactProspectingRequest = {
@@ -1408,9 +1429,56 @@ export async function executeContactEnrichmentLushaRun(
     };
 
     const prospectStart = Date.now();
-    const prospectResult = await prospectLushaContactsV3({ apiKey, timeoutMs, request: prospectRequest });
+    let prospectResult = await prospectLushaContactsV3({ apiKey, timeoutMs, request: prospectRequest });
+
+    // Propuesta 01-12 — pedido B: SOLO si A devolvió 0 resultados (no cobró nada) y la empresa
+    // tiene página de LinkedIn. Va con `linkedinUrls` solo, nunca mezclado con `domains`.
+    let viaLinkedin = false;
+    let linkedinFallbackRan = false;
+    if (
+      shouldRunLushaLinkedinFallback({
+        firstRequestOk: prospectResult.ok,
+        firstRequestResults: prospectResult.contacts.length,
+        linkedinCompanyUrl: searchIdentity.linkedinCompanyUrl,
+      })
+    ) {
+      const firstResult = prospectResult;
+      // La fila de uso del pedido A (0 resultados) se conserva igual que hoy.
+      const firstCostComponent = await computeLushaCreditCostComponent(
+        'lusha_contact_prospecting',
+        firstResult.prospectingCreditsCharged ?? null,
+        'prospecting_and_enrich_treated_as_fungible',
+      );
+      await logProviderUsage(
+        buildLushaZeroResultProspectingUsageLogInput({
+          agentRunId,
+          agentRunStepId: prospectStep?.id,
+          triggeredBy,
+          prospectingCreditsCharged: firstResult.prospectingCreditsCharged,
+          searchStatus: firstResult.status,
+          requestId: firstResult.requestId ?? null,
+          durationMs: Date.now() - prospectStart,
+          costComponent: firstCostComponent,
+        }),
+      );
+      const linkedinInclude = buildLushaProspectingLinkedinInclude(searchIdentity.linkedinCompanyUrl) ?? {};
+      prospectResult = await prospectLushaContactsV3({
+        apiKey,
+        timeoutMs,
+        request: {
+          ...prospectRequest,
+          filters: { ...prospectRequest.filters, companies: { include: linkedinInclude } },
+        },
+      });
+      linkedinFallbackRan = true;
+      viaLinkedin = prospectResult.ok && prospectResult.contacts.length > 0;
+    }
     const prospectDurationMs = Date.now() - prospectStart;
     const rawProspectCount = prospectResult.resultsReturned;
+    const searchIdentitySummary = companySearchIdentityTrace(searchIdentity, {
+      linkedin_fallback_ran: linkedinFallbackRan,
+      linkedin_fallback_results: linkedinFallbackRan ? rawProspectCount : null,
+    });
 
     // Path A — provider error
     if (!prospectResult.ok) {
@@ -1477,6 +1545,7 @@ export async function executeContactEnrichmentLushaRun(
             raw_results: 0,
             candidates_created: 0,
             totalCandidates: 0,
+            search_identity: searchIdentitySummary,
             ...prospectErrorCostFields,
             ...(prospectErrorRoutingObservation
               ? { routing_observation: prospectErrorRoutingObservation.summaryBlock }
@@ -1610,6 +1679,7 @@ export async function executeContactEnrichmentLushaRun(
             raw_results: rawProspectCount,
             search_status: prospectResult.status,
             discovery_mode: 'company_first_discovery',
+            search_identity: searchIdentitySummary,
             ...noResultsCostFields,
             ...(prospectZeroRoutingObservation
               ? { routing_observation: prospectZeroRoutingObservation.summaryBlock }
@@ -1655,22 +1725,28 @@ export async function executeContactEnrichmentLushaRun(
       });
     }
 
-    // 1. Company consistency (fqdn vs expected domain)
-    const fqdnConsistent = prospectResult.contacts.filter((c) => {
-      const chk = checkProspectingFqdnConsistency(c.fqdn, companyDomain);
-      return chk.ok;
+    // 1–2. Propuesta 01-12 — el perfil (cargo, área y rango; sin red ni costo) corre sobre
+    //      TODAS las personas, y el dominio decide adónde van (ver lusha-prospecting-partition):
+    //      dominio de la empresa → revisión; otro dominio → «Posibles contactos con otros
+    //      dominios» (sin revelar); pedido B por LinkedIn con dominio desconocido → revisión con
+    //      `possible_related_domain`. Pass dummy quality signals so classifyContactRelevance
+    //      evaluates role only.
+    const partition = partitionLushaProspectingContacts({
+      contacts: prospectResult.contacts,
+      domains: companyDomains,
+      viaLinkedin,
+      isRoleRelevant: (c) =>
+        classifyContactRelevance({
+          fullName: c.name ?? 'A B',
+          title: c.jobTitle,
+          email: 'pending@enrich.lusha',
+        }).matchedCategory !== null,
     });
-
-    // 2. Role relevance — title must match HR/People/Learning ICP
-    //    Pass dummy quality signals so classifyContactRelevance evaluates role only.
-    const roleRelevant = fqdnConsistent.filter((c) => {
-      const cls = classifyContactRelevance({
-        fullName: c.name ?? 'A B',
-        title: c.jobTitle,
-        email: 'pending@enrich.lusha',
-      });
-      return cls.matchedCategory !== null;
-    });
+    const possibleRelatedDomainIds = new Set(
+      partition.forReview.filter((item) => item.possibleRelatedDomain).map((item) => item.contact.contactId),
+    );
+    const roleRelevant = partition.forReview.map((item) => item.contact);
+    const fqdnConsistentCount = partition.counts.domain_consistent;
 
     // 3. Pre-enrich dedup by LinkedIn (when available from prospecting response)
     const seenLinkedins = new Set<string>(
@@ -1723,10 +1799,16 @@ export async function executeContactEnrichmentLushaRun(
     //    seniority (jobTitle.seniority, con el título de respaldo) para que el
     //    tope de enrich pagado vaya primero a C-level, VP y directores. Solo
     //    reordena: el conjunto sigue derivando del resultado del novelty gate.
-    const selectedForEnrich = rankContactsBySeniority(
-      novelForEnrich,
-      (c) => c.seniority,
-      (c) => c.jobTitle,
+    //    Propuesta 01-12 — y los del país de la cuenta primero (orden estable: dentro de cada
+    //    grupo se conserva el orden por seniority). El país ORDENA, no filtra.
+    const selectedForEnrich = rankByAccountCountry(
+      rankContactsBySeniority(
+        novelForEnrich,
+        (c) => c.seniority,
+        (c) => c.jobTitle,
+      ),
+      searchIdentity.countryCode,
+      (c) => c.country ?? null,
     ).slice(0, maxCandidates);
 
     let prospectCandidatesCreated = 0;
@@ -1755,34 +1837,66 @@ export async function executeContactEnrichmentLushaRun(
         })
       : null;
 
+    let recoveredCandidatesCount = 0;
+    let enrichSkippedByRecovery = 0;
+
     for (const candidate of selectedForEnrich) {
+      // 6.6 — ¿la misma persona fue descartada en OTRA empresa? Se recupera lo que ya tenía y,
+      // si su correo es de ESTA empresa (dominio exacto), no se vuelve a pagar el revelado.
+      const previous = await findDiscardedElsewhere({
+        accountId: run.account_id ?? null,
+        lushaContactId: candidate.contactId,
+        linkedinUrl: candidate.linkedinUrl ?? null,
+      }).catch(() => null);
+      const reuseEmail = !!previous && emailBelongsToCompany(previous.email, companyDomains);
+
       // Skip enrich if provider signals email is not revealable for this person.
       // canRevealEmail=true when canReveal includes field="emails" (credits=0 is still eligible).
-      if (!candidate.canRevealEmail && !candidate.hasWorkEmail) {
+      if (!reuseEmail && !candidate.canRevealEmail && !candidate.hasWorkEmail) {
         prospectDuplicatesSkipped += 1;
         continue;
       }
 
-      const enrichResult = await enrichLushaContactsV3({
-        apiKey,
-        timeoutMs,
-        contacts: [{ id: candidate.contactId }],
-        reveal: ['emails'],
-      });
+      let contact: {
+        id?: string | null;
+        firstName?: string | null;
+        lastName?: string | null;
+        fullName?: string | null;
+        linkedinUrl?: string | null;
+        emailType?: string | null;
+        emailDomain?: string | null;
+      };
+      let actualEmail: string | null;
+      let emailDomain: string | null;
+      let stepCredits: number | null = null;
+      if (reuseEmail && previous) {
+        enrichSkippedByRecovery += 1;
+        actualEmail = previous.email ?? null;
+        emailDomain = normalizeDomain((previous.email ?? '').split('@').pop() ?? null);
+        contact = { id: candidate.contactId, linkedinUrl: previous.linkedin_url ?? null, emailDomain };
+      } else {
+        const enrichResult = await enrichLushaContactsV3({
+          apiKey,
+          timeoutMs,
+          contacts: [{ id: candidate.contactId }],
+          reveal: ['emails'],
+        });
 
-      if (!enrichResult.ok || !enrichResult.sanitizedResults?.length) continue;
+        if (!enrichResult.ok || !enrichResult.sanitizedResults?.length) continue;
 
-      const contact = enrichResult.sanitizedResults[0];
-      const contactWithEmail = contact as typeof contact & { internalEmail?: string | null };
-      const actualEmail = contactWithEmail.internalEmail ?? null;
-      const emailDomain = contact.emailDomain ?? null;
+        const enriched = enrichResult.sanitizedResults[0];
+        contact = enriched;
+        const contactWithEmail = enriched as typeof enriched & { internalEmail?: string | null };
+        actualEmail = contactWithEmail.internalEmail ?? null;
+        emailDomain = enriched.emailDomain ?? null;
 
-      const { creditsCharged: billingCredits } = extractLushaBilling(
-        (enrichResult as unknown as Record<string, unknown>)['billing'],
-      );
-      const stepCredits = enrichResult.creditsCharged ?? billingCredits ?? null;
-      if (stepCredits !== null) {
-        prospectTotalCredits = (prospectTotalCredits ?? 0) + stepCredits;
+        const { creditsCharged: billingCredits } = extractLushaBilling(
+          (enrichResult as unknown as Record<string, unknown>)['billing'],
+        );
+        stepCredits = enrichResult.creditsCharged ?? billingCredits ?? null;
+        if (stepCredits !== null) {
+          prospectTotalCredits = (prospectTotalCredits ?? 0) + stepCredits;
+        }
       }
 
       const lushaRawName = candidate.name ?? null;
@@ -1826,12 +1940,34 @@ export async function executeContactEnrichmentLushaRun(
         continue;
       }
 
-      // Post-enrich company consistency via email domain
-      const emailConsistency = checkLushaCompanyConsistency(emailDomain, companyDomain);
-      if (emailConsistency.status === 'mismatch') {
+      // Post-enrich company consistency via email domain — contra TODOS los dominios.
+      // Pedido B (LinkedIn): un correo de otro dominio no descarta; queda con la señal.
+      const isPossibleRelatedDomain = possibleRelatedDomainIds.has(candidate.contactId);
+      const emailConsistency = emailDomainConsistency(emailDomain, companyDomains);
+      if (emailConsistency.status === 'mismatch' && !isPossibleRelatedDomain) {
         prospectDuplicatesSkipped += 1;
         continue;
       }
+      const consistencySignals = isPossibleRelatedDomain
+        ? [...emailConsistency.signals, POSSIBLE_RELATED_DOMAIN_SIGNAL]
+        : emailConsistency.signals;
+
+      // 6.6 — combinar con el descartado en otra empresa (manda lo más reciente).
+      const merged = previous
+        ? mergeRecoveredCandidate({
+            fresh: {
+              title: candidate.jobTitle ?? null,
+              department: candidate.department ?? null,
+              seniority: candidate.seniority ?? null,
+              linkedin_url: candidateLinkedinUrl,
+              email: actualEmail,
+              source_contact_id: candidate.contactId,
+            },
+            previous,
+            domains: companyDomains,
+          })
+        : null;
+      if (merged) recoveredCandidatesCount += 1;
 
       const enrichmentMetadata: Record<string, unknown> = {
         provider: 'lusha',
@@ -1859,18 +1995,37 @@ export async function executeContactEnrichmentLushaRun(
         linkedin_source: linkedinSource,
         company_consistency: {
           status: emailConsistency.status,
-          signals: emailConsistency.signals,
+          signals: consistencySignals,
           expected_domain: companyDomain,
+          expected_domains: companyDomains,
           email_domain: emailDomain,
           fqdn: candidate.fqdn,
           context_source: companyResolutionSource,
         },
+        ...(isPossibleRelatedDomain
+          ? {
+              possible_related_domain: {
+                signal: POSSIBLE_RELATED_DOMAIN_SIGNAL,
+                domain: normalizeDomain(candidate.fqdn) ?? emailDomain,
+                lusha_company_name: candidate.companyName ?? null,
+                reason: `Encontrado por la página de LinkedIn de la empresa; dominio ${normalizeDomain(candidate.fqdn) ?? emailDomain ?? 'desconocido'} no está en la ficha`,
+                found_via: 'lusha_linkedin_company_url',
+              },
+            }
+          : {}),
+        ...(previous && merged
+          ? {
+              recovered_from: recoveredFromMetadata(previous, merged, new Date().toISOString()),
+              secondary_emails: merged.secondary_emails,
+              ...(reuseEmail ? { email_reused_from_previous: true } : {}),
+            }
+          : {}),
         company_resolution_source: companyResolutionSource,
         is_hubspot_only: isHubSpotOnly,
         // Person identity consistency evidence (17B.4W.6). Observabilidad
         // determinista — sin heurística de email, sin fuzzy, sin IA.
         person_identity: personIdentityEvidence,
-        billing: { credits_charged: stepCredits, credits_source: 'billing' },
+        billing: { credits_charged: stepCredits, credits_source: reuseEmail ? 'recovered_no_charge' : 'billing' },
         hito: '17B.4W',
       };
 
@@ -1881,13 +2036,14 @@ export async function executeContactEnrichmentLushaRun(
           first_name: null,
           last_name: null,
           full_name: normalizedName,
-          title: candidate.jobTitle ?? null,
-          seniority: candidate.seniority ?? null,
-          department: candidate.department ?? null,
+          title: merged?.title ?? candidate.jobTitle ?? null,
+          seniority: merged?.seniority ?? candidate.seniority ?? null,
+          department: merged?.department ?? candidate.department ?? null,
           country: run.company_country_code ?? null,
-          linkedin_url: candidateLinkedinUrl,
-          email: actualEmail,
-          phone: null,
+          linkedin_url: merged?.linkedin_url ?? candidateLinkedinUrl,
+          email: merged ? merged.email : actualEmail,
+          phone: merged?.phone ?? null,
+          ...(merged?.apollo_person_id ? { apollo_person_id: merged.apollo_person_id } : {}),
           source: 'lusha' as const,
           source_contact_id: candidate.contactId,
           confidence: 0.9,
@@ -1898,6 +2054,28 @@ export async function executeContactEnrichmentLushaRun(
 
       if (!insertError) prospectCandidatesCreated += 1;
     }
+
+    // 6. Propuesta 01-12 — «Posibles contactos con otros dominios». Lusha ya los trajo y la
+    //    búsqueda ya se pagó: los que cumplen el perfil se guardan SIN revelar (costo 0) con el
+    //    estado `other_domain_pending`, que NO sale en «Por revisar». Antes se revisa si en ESTA
+    //    empresa ya se vieron (incluidos los descartados: 6.5) para no volver a mostrarlos.
+    const otherDomain = await saveLushaOtherDomainCandidates({
+      admin,
+      runId,
+      accountId: run.account_id ?? null,
+      countryCode: run.company_country_code ?? null,
+      contacts: partition.otherDomain,
+      companyDomains,
+      seenLinkedins,
+      snapshotEmails,
+      snapshotLinkedinUrls,
+      noveltyCompanyKeys,
+      loadKnownProviderIdentities,
+      findDiscardedElsewhere,
+      companyResolutionSource,
+      prospectingStepId: prospectStep?.id ?? null,
+    });
+    recoveredCandidatesCount += otherDomain.recovered;
 
     // Cost truth (17B.4X.5). prospectTotalCredits already aggregates the
     // prospecting call's credits plus every per-contact enrich call's
@@ -1932,11 +2110,23 @@ export async function executeContactEnrichmentLushaRun(
         reveal: ['emails'],
         phone_reveal_enabled: false,
         raw_results: rawProspectCount,
-        fqdn_consistent: fqdnConsistent.length,
+        fqdn_consistent: fqdnConsistentCount,
         role_relevant: roleRelevant.length,
         selected_for_enrich: selectedForEnrich.length,
         candidates_created: prospectCandidatesCreated,
         duplicates_skipped: prospectDuplicatesSkipped,
+        // Propuesta 01-12 — para medir después del cambio (sólo dominios, sin datos personales).
+        domains_sent_count: companyDomains.length,
+        via_linkedin_company_url: viaLinkedin,
+        linkedin_fallback_ran: linkedinFallbackRan,
+        possible_related_domain_count: possibleRelatedDomainIds.size,
+        discarded_by_domain_domains: partition.discardedDomains,
+        discarded_by_role: partition.counts.discarded_by_role,
+        other_domain_role_relevant: partition.counts.other_domain_role_relevant,
+        other_domain_saved: otherDomain.saved,
+        other_domain_already_seen_in_account: otherDomain.alreadySeen,
+        recovered_from_other_account: recoveredCandidatesCount,
+        enrich_skipped_by_recovery: enrichSkippedByRecovery,
         // Novelty gate pre-pago: contadores adjuntos a la fila de uso de la
         // llamada REAL de prospecting. No se crea ninguna fila extra por los
         // skips — no hubo llamada de red al proveedor que registrar.
@@ -1997,6 +2187,9 @@ export async function executeContactEnrichmentLushaRun(
           credits_used: prospectTotalCredits,
           discovery_mode: 'company_first_discovery',
           provider_identity_novelty: lushaNovelty,
+          search_identity: searchIdentitySummary,
+          other_domain_candidates: otherDomain.saved,
+          recovered_from_other_account: recoveredCandidatesCount,
           ...prospectSuccessCostFields,
           ...(prospectSuccessRoutingObservation
             ? { routing_observation: prospectSuccessRoutingObservation.summaryBlock }
@@ -2437,7 +2630,7 @@ export async function executeContactEnrichmentLushaRun(
       continue;
     }
 
-    const consistency = checkLushaCompanyConsistency(emailDomain, companyDomain);
+    const consistency = checkLushaCompanyConsistency(emailDomain, companyDomains);
 
     const enrichmentMetadata: Record<string, unknown> = {
       provider: 'lusha',
@@ -2616,4 +2809,152 @@ export async function executeContactEnrichmentLushaRun(
     creditsUsed: totalCreditsUsed,
     message: `Lusha company run: ${candidatesCreated} candidate(s) created, ${duplicatesSkipped} duplicate(s) skipped.`,
   };
+}
+
+// ── «Posibles contactos con otros dominios» (propuesta 01-12, sección 6) ──────
+
+/**
+ * Guarda, SIN revelar (costo 0), a las personas de otro dominio que cumplen el perfil. No crea
+ * duplicados en la MISMA empresa (contactos, candidatos ya vistos por ID de Lusha —incluidos
+ * los descartados— o por LinkedIn). Si la persona fue descartada en OTRA empresa, se crea un
+ * candidato nuevo con sus datos recuperados (6.6) y el descartado no se toca.
+ */
+async function saveLushaOtherDomainCandidates(input: {
+  admin: SupabaseClient;
+  runId: string;
+  accountId: string | null;
+  countryCode: string | null;
+  contacts: readonly import('./lusha-types').LushaProspectingNormalizedContact[];
+  companyDomains: readonly string[];
+  seenLinkedins: Set<string>;
+  snapshotEmails: string[];
+  snapshotLinkedinUrls: string[];
+  noveltyCompanyKeys: { accountId: string | null; hubspotCompanyId: string | null; companyDomain: string | null };
+  loadKnownProviderIdentities: KnownProviderIdentityLoaderV1;
+  findDiscardedElsewhere: (input: {
+    accountId: string | null;
+    lushaContactId?: string | null;
+    linkedinUrl?: string | null;
+  }) => Promise<PreviousDiscardedCandidate | null>;
+  companyResolutionSource: string;
+  prospectingStepId: string | null;
+}): Promise<{ saved: number; alreadySeen: number; recovered: number }> {
+  if (input.contacts.length === 0) return { saved: 0, alreadySeen: 0, recovered: 0 };
+  // Ya vistos en ESTA empresa por el mismo proveedor (cualquier estado, incluido descartado).
+  const gate = await applyProviderNativeNoveltyGate({
+    provider: 'lusha',
+    items: [...input.contacts],
+    getNativeId: (c) => c.contactId,
+    company: input.noveltyCompanyKeys,
+    excludeRunId: input.runId,
+    loadKnownIdentities: input.loadKnownProviderIdentities,
+  });
+  let alreadySeen = input.contacts.length - gate.novel.length;
+  let saved = 0;
+  let recovered = 0;
+  for (const contact of gate.novel) {
+    const normalizedName = normalizeLushaPersonName(contact.name ?? null);
+    if (!normalizedName) continue;
+    const lKey = linkedinKey(contact.linkedinUrl);
+    if (lKey) {
+      if (input.seenLinkedins.has(lKey)) {
+        alreadySeen += 1;
+        continue;
+      }
+      input.seenLinkedins.add(lKey);
+    }
+    const duplicate = await checkExactDuplicate(
+      input.admin,
+      input.accountId,
+      null,
+      contact.linkedinUrl ?? null,
+      input.snapshotEmails,
+      input.snapshotLinkedinUrls,
+    );
+    if (duplicate) {
+      alreadySeen += 1;
+      continue;
+    }
+    const lushaDomain = normalizeDomain(contact.fqdn);
+    const previous = await input
+      .findDiscardedElsewhere({ accountId: input.accountId, lushaContactId: contact.contactId, linkedinUrl: contact.linkedinUrl ?? null })
+      .catch(() => null);
+    const merged = previous
+      ? mergeRecoveredCandidate({
+          fresh: {
+            title: contact.jobTitle ?? null,
+            department: contact.department ?? null,
+            seniority: contact.seniority ?? null,
+            linkedin_url: contact.linkedinUrl ?? null,
+            source_contact_id: contact.contactId,
+          },
+          previous,
+          domains: input.companyDomains,
+        })
+      : null;
+    const nowIso = new Date().toISOString();
+    const { error } = await input.admin.from('contact_enrichment_candidates').insert({
+      enrichment_run_id: input.runId,
+      first_name: null,
+      last_name: null,
+      full_name: normalizedName,
+      title: merged?.title ?? contact.jobTitle ?? null,
+      seniority: merged?.seniority ?? contact.seniority ?? null,
+      department: merged?.department ?? contact.department ?? null,
+      country: input.countryCode,
+      linkedin_url: merged?.linkedin_url ?? contact.linkedinUrl ?? null,
+      // Sin correo hasta «Buscar correo»; sólo el anterior si es EXACTAMENTE de esta empresa.
+      email: merged?.email ?? null,
+      phone: merged?.phone ?? null,
+      ...(merged?.apollo_person_id ? { apollo_person_id: merged.apollo_person_id } : {}),
+      source: 'lusha' as const,
+      source_contact_id: contact.contactId,
+      confidence: 0.5,
+      status: 'other_domain_pending' as const,
+      duplicate_status: 'no_match',
+      enrichment_metadata: {
+        provider: 'lusha',
+        lusha_contact_id: contact.contactId,
+        source_endpoint: 'v3_contacts_prospecting',
+        discovery_mode: 'company_first_discovery',
+        capability: 'contact_prospecting',
+        endpoint_family: 'v3_contacts_prospecting',
+        reveal: [],
+        lusha_full_name: contact.name ?? null,
+        normalized_full_name: normalizedName,
+        prospecting_job_title: contact.jobTitle,
+        prospecting_fqdn: contact.fqdn,
+        prospecting_department: contact.department ?? null,
+        prospecting_seniority: contact.seniority ?? null,
+        can_reveal_email: contact.canRevealEmail,
+        has_work_email: contact.hasWorkEmail,
+        input_linkedin_url: contact.linkedinUrl ?? null,
+        linkedin_source: contact.linkedinUrl ? 'lusha_prospecting' : null,
+        other_domain: {
+          domain: lushaDomain,
+          lusha_company_name: contact.companyName ?? null,
+          signal: POSSIBLE_RELATED_DOMAIN_SIGNAL,
+          found_at: nowIso,
+          email_search: null,
+        },
+        company_consistency: {
+          status: 'mismatch',
+          signals: [POSSIBLE_RELATED_DOMAIN_SIGNAL],
+          expected_domains: input.companyDomains,
+          fqdn: contact.fqdn,
+          context_source: input.companyResolutionSource,
+        },
+        ...(previous && merged
+          ? { recovered_from: recoveredFromMetadata(previous, merged, nowIso), secondary_emails: merged.secondary_emails }
+          : {}),
+        billing: { credits_charged: 0, credits_source: 'prospecting_only_no_reveal' },
+        hito: 'OTHER-DOMAIN-1',
+      },
+    });
+    if (!error) {
+      saved += 1;
+      if (merged) recovered += 1;
+    }
+  }
+  return { saved, alreadySeen, recovered };
 }

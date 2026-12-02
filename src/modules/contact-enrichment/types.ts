@@ -26,7 +26,12 @@ export type ContactCandidateStatus =
   | 'pending_review'
   | 'approved'
   | 'discarded'
-  | 'duplicate';
+  | 'duplicate'
+  /**
+   * Propuesta 01-12 (migración 172) — «Posibles contactos con otros dominios»: Lusha la trajo con
+   * un dominio que no es de la empresa y cumple el perfil. Sin revelar; NO sale en «Por revisar».
+   */
+  | 'other_domain_pending';
 
 export type ContactDuplicateStatus =
   | 'unchecked'

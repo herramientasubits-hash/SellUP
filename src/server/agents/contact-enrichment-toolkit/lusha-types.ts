@@ -157,6 +157,13 @@ export type LushaContactProspectingFilters = {
        * NOT confirmed from live contact prospecting evidence as of 17B.4W.
        */
       domains?: string[];
+      /**
+       * Página de empresa en LinkedIn (docs de Prospecting, consultadas 01-12). Se manda SOLA,
+       * nunca junto a `domains` (propuesta 01-12, pedido B).
+       */
+      linkedinUrls?: string[];
+      /** Industria (docs 01-12). Sólo cuando se busca por nombre, sin dominio ni LinkedIn. */
+      industriesLabels?: string[];
     };
   };
 };
@@ -252,6 +259,8 @@ export type LushaProspectingNormalizedContact = {
   department: string | null;
   /** Seniority string from jobTitle.seniority, if present. */
   seniority: string | null;
+  /** País de la persona (`location.country`), si Lusha lo da. Sirve para ordenar. */
+  country?: string | null;
   raw: LushaContactProspectingPerson;
 };
 

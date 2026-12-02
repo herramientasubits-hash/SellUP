@@ -77,6 +77,7 @@ import { CONTACT_SEARCH_SETTLED_EVENT } from '@/modules/contact-enrichment/conta
 import { ACCOUNT_CONTACTS_TAB_ID, onAccountReviewContacts } from '@/modules/accounts/account-contacts-review-link';
 import { AccountOtherSourcesContacts } from './account-other-sources-contacts-section';
 import { AccountHubSpotContactsReview } from './account-hubspot-contacts-review';
+import { AccountOtherDomainContacts } from './account-other-domain-contacts-section';
 import { HubSpotPropertiesDisclosure } from '@/components/hubspot/hubspot-properties-section';
 import type { HubSpotActivityEntry } from '@/modules/hubspot-lookup/types';
 // Comentarios y alertas (168): los de la empresa y los de sus contactos, en un solo hilo.
@@ -601,7 +602,8 @@ export function AccountDetailSheet({
                   {/* Contactos */}
                   <TabsContent value="contactos">
                     {(() => {
-                      // Orden fijo (Bryan 25-11): Contactos → resumen → otras fuentes → HubSpot.
+                      // Orden fijo (Bryan 25-11): Contactos → resumen → otras fuentes → HubSpot
+                      // → posibles contactos con otros dominios (propuesta 01-12).
                       // «Contactos en HubSpot» con revisar / aprobar / rechazar (Bryan 01-12).
                       const hubspotBlock = data.account.hubspot_company_id && (
                         <div className="mt-4">
@@ -636,6 +638,14 @@ export function AccountDetailSheet({
                             />
                           </div>
                           {hubspotBlock}
+                          {/* Propuesta 01-12 — «Posibles contactos con otros dominios», al final. */}
+                          <div className="mt-4">
+                            <AccountOtherDomainContacts
+                              accountId={data.account.id}
+                              enabled={tab === 'contactos'}
+                              onContactsChanged={() => loadData(data.account.id)}
+                            />
+                          </div>
                         </>
                       );
                     })()}

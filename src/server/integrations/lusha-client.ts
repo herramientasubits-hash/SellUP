@@ -985,6 +985,18 @@ import type {
  * Documented/assumed fields kept as fallbacks for safety.
  * Returns null only when no usable person identifier is found.
  */
+/** `location.country` (o `location.countryCode`) de una persona de Prospecting, si viene. */
+function readProspectingCountry(raw: Record<string, unknown>): string | null {
+  const location = raw['location'];
+  if (!location || typeof location !== 'object' || Array.isArray(location)) return null;
+  const loc = location as Record<string, unknown>;
+  for (const key of ['countryCode', 'country_code', 'country']) {
+    const value = loc[key];
+    if (typeof value === 'string' && value.trim()) return value.trim();
+  }
+  return null;
+}
+
 function normalizeLushaProspectingContact(
   raw: Record<string, unknown>,
 ): LushaProspectingNormalizedContact | null {
@@ -1100,6 +1112,7 @@ function normalizeLushaProspectingContact(
     canRevealEmail,
     department,
     seniority,
+    country: readProspectingCountry(raw),
     raw: person,
   };
 }

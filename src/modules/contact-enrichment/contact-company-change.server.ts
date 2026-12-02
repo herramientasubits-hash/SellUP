@@ -81,18 +81,21 @@ export async function loadCompanyChangeContact(contactId: string): Promise<Compa
   const { data, error } = await createSupabaseAdminClient()
     .from('contacts')
     .select(
-      'id, account_id, first_name, last_name, full_name, email, linkedin_url, job_title, seniority, hubspot_contact_id, contact_status, archived_at, metadata, account:account_id ( name, domain, hubspot_company_id )',
+      'id, account_id, first_name, last_name, full_name, email, linkedin_url, job_title, seniority, hubspot_contact_id, contact_status, archived_at, metadata, account:account_id ( name, domain, additional_domains, hubspot_company_id )',
     )
     .eq('id', contactId)
     .maybeSingle();
   if (error || !data) return null;
   const r = data as Record<string, unknown>;
-  const account = one(r.account as Embedded<{ name?: unknown; domain?: unknown; hubspot_company_id?: unknown }>);
+  const account = one(r.account as Embedded<{ name?: unknown; domain?: unknown; additional_domains?: unknown; hubspot_company_id?: unknown }>);
   return {
     id: r.id as string,
     accountId: r.account_id as string,
     accountName: str(account?.name),
     accountDomain: str(account?.domain),
+    accountAdditionalDomains: Array.isArray(account?.additional_domains)
+      ? (account.additional_domains as unknown[]).filter((d): d is string => typeof d === 'string')
+      : [],
     accountHubSpotCompanyId: str(account?.hubspot_company_id),
     firstName: str(r.first_name),
     lastName: str(r.last_name),

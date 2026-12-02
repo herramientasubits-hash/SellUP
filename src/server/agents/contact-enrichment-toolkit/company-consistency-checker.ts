@@ -24,6 +24,12 @@ export interface CompanyConsistencyInput {
   apolloOrganizationName: string | null | undefined;
   apolloOrganizationWebsiteUrl: string | null | undefined;
   companyDomain: string | null | undefined;
+  /**
+   * Propuesta 01-12 — TODOS los dominios de la empresa (principal + secundarios). Un correo o
+   * una organización de Apollo con cualquiera de ellos cuenta como coincidencia. Si no viene,
+   * sólo `companyDomain`, como siempre.
+   */
+  companyDomains?: readonly (string | null | undefined)[] | null;
   companyName: string | null | undefined;
 }
 
@@ -128,7 +134,12 @@ export function checkCompanyConsistency(
   const { email, apolloOrganizationName, apolloOrganizationWebsiteUrl, companyDomain, companyName } =
     input;
 
-  const expectedDomain = normalizeDomain(companyDomain);
+  const expectedDomain = normalizeDomain(companyDomain) ?? normalizeDomain(input.companyDomains?.[0] ?? null);
+  const expectedDomains = new Set<string>(
+    [companyDomain, ...(input.companyDomains ?? [])]
+      .map((d) => normalizeDomain(d ?? null))
+      .filter((d): d is string => !!d),
+  );
   const emailDomain = extractEmailDomain(email);
   const apolloOrgDomain = normalizeDomain(apolloOrganizationWebsiteUrl);
   const normApolloOrgName = normalizeCompanyName(apolloOrganizationName);
@@ -144,7 +155,7 @@ export function checkCompanyConsistency(
     if (isGeneric) {
       signals.push('email_domain_is_generic');
     } else if (expectedDomain) {
-      if (emailDomain === expectedDomain) {
+      if (expectedDomains.has(emailDomain)) {
         signals.push('email_domain_matches_company_domain');
         matchCount += 1;
       } else {
@@ -156,7 +167,7 @@ export function checkCompanyConsistency(
 
   // B. Señal de dominio de organización Apollo.
   if (apolloOrgDomain && expectedDomain) {
-    if (apolloOrgDomain === expectedDomain) {
+    if (expectedDomains.has(apolloOrgDomain)) {
       signals.push('apollo_organization_domain_matches');
       matchCount += 1;
     } else {
