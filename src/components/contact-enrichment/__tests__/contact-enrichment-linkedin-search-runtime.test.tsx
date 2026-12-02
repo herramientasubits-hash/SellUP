@@ -297,6 +297,26 @@ describe('Panel del agente · Un contacto por LinkedIn, correo o ID de HubSpot',
     assert.equal(rtl.within(panel).queryByText(/revela el teléfono desde su ficha/), null);
   });
 
+  it('LinkedIn con contacto de HubSpot de otro vendedor: sin botón y con la salida por la ficha', async () => {
+    searchResponses = [
+      {
+        status: 'already_known',
+        where: 'hubspot_contact',
+        matchedBy: 'email',
+        match: { fullName: 'Ana Ficticia', companyName: null },
+        creditsSpent: true,
+        message: 'El correo que encontramos ya existe en HubSpot. No se creó un candidato nuevo para no duplicarlo.',
+        candidateId: null,
+        hubspotContactId: null,
+        hubspotOwnedByOtherSeller: true,
+      },
+    ];
+    const panel = await openModeAndSend();
+    await rtl.within(panel).findByText(/apruébalo desde «Contactos en HubSpot»/, undefined, { timeout: 5000 });
+    assert.equal(rtl.screen.queryByTestId('linkedin-bring-from-hubspot'), null);
+    assert.equal(rtl.within(panel).queryByText(/revela el teléfono desde su ficha/), null);
+  });
+
   it('error del proveedor: mensaje propio y «Reintentar» vuelve a buscar lo mismo', async () => {
     searchResponses = [{ status: 'provider_error', message: 'No pudimos consultar los proveedores en este momento.' }];
     const panel = await openModeAndSend();
