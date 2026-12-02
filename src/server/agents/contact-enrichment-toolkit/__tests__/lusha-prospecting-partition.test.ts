@@ -2,7 +2,7 @@
 // con perfil → «Posibles contactos con otros dominios»; pedido B por LinkedIn → revisión con señal.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { emailDomainConsistency, partitionLushaProspectingContacts } from '../lusha-prospecting-partition';
+import { emailDomainConsistency, isLinkedinFallbackEmailFromOtherCompany, partitionLushaProspectingContacts } from '../lusha-prospecting-partition';
 
 const people = [
   { id: 'a', fqdn: 'comercialcastro.cl', hr: true },
@@ -55,5 +55,28 @@ describe('emailDomainConsistency', () => {
     assert.equal(emailDomainConsistency('castro.red', ['comercialcastro.cl', 'castro.red']).status, 'match');
     assert.equal(emailDomainConsistency('otra.com', ['comercialcastro.cl']).status, 'mismatch');
     assert.equal(emailDomainConsistency(null, ['a.com']).status, 'unknown');
+  });
+});
+
+describe('isLinkedinFallbackEmailFromOtherCompany', () => {
+  const companyDomains = ['hunterdouglas.com.co', 'hunterdouglas.com'];
+  it('correo de otra empresa (ni de la ficha ni del dominio de Lusha) → true', () => {
+    assert.equal(
+      isLinkedinFallbackEmailFromOtherCompany({ emailDomain: 'amarilo.com', companyDomains, lushaPersonDomain: 'hunterdoglas.com.co' }),
+      true,
+    );
+  });
+  it('correo de la ficha (principal o secundario, con www o mayúsculas) → false', () => {
+    assert.equal(isLinkedinFallbackEmailFromOtherCompany({ emailDomain: 'HunterDouglas.com', companyDomains, lushaPersonDomain: null }), false);
+    assert.equal(isLinkedinFallbackEmailFromOtherCompany({ emailDomain: 'www.hunterdouglas.com.co', companyDomains, lushaPersonDomain: null }), false);
+  });
+  it('correo del dominio que Lusha asocia a la persona → false (posible dominio relacionado)', () => {
+    assert.equal(
+      isLinkedinFallbackEmailFromOtherCompany({ emailDomain: 'hdlao.com', companyDomains, lushaPersonDomain: 'hdlao.com' }),
+      false,
+    );
+  });
+  it('sin correo → false', () => {
+    assert.equal(isLinkedinFallbackEmailFromOtherCompany({ emailDomain: null, companyDomains, lushaPersonDomain: 'x.com' }), false);
   });
 });

@@ -988,6 +988,10 @@ export async function searchOtherDomainCandidateEmail(candidateId: string): Prom
     const id = typeof candidateId === 'string' ? candidateId.trim() : '';
     const candidate = id ? await loadVisibleOtherDomainCandidate(id) : null;
     if (!candidate || candidate.status !== OTHER_DOMAIN_PENDING_STATUS) return fail('Candidato no encontrado.');
+    // Con el correo ya revelado (pedido B con correo de otra empresa) no se vuelve a pagar.
+    if (typeof candidate.email === 'string' && candidate.email.trim()) {
+      return fail('Este contacto ya tiene correo: apruébalo o descártalo.');
+    }
     // «Revelar correo» sólo trabaja sobre candidatos por revisar: se pasa un momento a ese estado.
     if (!(await moveOtherDomainCandidate(id, 'other_domain_pending', 'pending_review'))) {
       return fail('El candidato cambió mientras lo revisabas. Vuelve a abrirlo.');

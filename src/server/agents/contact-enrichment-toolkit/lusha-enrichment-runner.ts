@@ -44,6 +44,7 @@ import { companySearchIdentityTrace, rankByAccountCountry, type CompanySearchIde
 import { loadCompanySearchIdentity } from './company-search-identity.server';
 import {
   emailDomainConsistency,
+  isLinkedinFallbackEmailFromOtherCompany,
   partitionLushaProspectingContacts,
   POSSIBLE_RELATED_DOMAIN_SIGNAL,
 } from './lusha-prospecting-partition';
@@ -1839,6 +1840,8 @@ export async function executeContactEnrichmentLushaRun(
 
     let recoveredCandidatesCount = 0;
     let enrichSkippedByRecovery = 0;
+    // Pedido B: personas cuyo correo revelado es de OTRA empresa ⇒ «otros dominios», no revisión.
+    let linkedinEmailOtherCompanySaved = 0;
 
     for (const candidate of selectedForEnrich) {
       // 6.6 — ¿la misma persona fue descartada en OTRA empresa? Se recupera lo que ya tenía y,
@@ -1951,6 +1954,16 @@ export async function executeContactEnrichmentLushaRun(
       const consistencySignals = isPossibleRelatedDomain
         ? [...emailConsistency.signals, POSSIBLE_RELATED_DOMAIN_SIGNAL]
         : emailConsistency.signals;
+      // Pedido B (QA 02-12): correo de otra empresa (ni de la ficha ni del dominio que Lusha le
+      // asocia) ⇒ «Posibles contactos con otros dominios» con el correo ya revelado.
+      const emailFromOtherCompany =
+        isPossibleRelatedDomain &&
+        isLinkedinFallbackEmailFromOtherCompany({
+          emailDomain,
+          companyDomains,
+          lushaPersonDomain: candidate.fqdn,
+        });
+      const otherCompanyEmailDomain = emailFromOtherCompany ? normalizeDomain(emailDomain) : null;
 
       // 6.6 — combinar con el descartado en otra empresa (manda lo más reciente).
       const merged = previous
@@ -2013,6 +2026,20 @@ export async function executeContactEnrichmentLushaRun(
               },
             }
           : {}),
+        ...(emailFromOtherCompany
+          ? {
+              other_domain: {
+                domain: otherCompanyEmailDomain,
+                lusha_company_name: null,
+                linkedin_company_name: candidate.companyName ?? null,
+                signal: POSSIBLE_RELATED_DOMAIN_SIGNAL,
+                reason: 'linkedin_fallback_email_other_company',
+                found_via: 'lusha_linkedin_company_url',
+                found_at: new Date().toISOString(),
+                email_search: { status: 'found', at: new Date().toISOString() },
+              },
+            }
+          : {}),
         ...(previous && merged
           ? {
               recovered_from: recoveredFromMetadata(previous, merged, new Date().toISOString()),
@@ -2047,12 +2074,15 @@ export async function executeContactEnrichmentLushaRun(
           source: 'lusha' as const,
           source_contact_id: candidate.contactId,
           confidence: 0.9,
-          status: 'pending_review' as const,
+          status: emailFromOtherCompany ? ('other_domain_pending' as const) : ('pending_review' as const),
           duplicate_status: 'no_match',
           enrichment_metadata: enrichmentMetadata,
         });
 
-      if (!insertError) prospectCandidatesCreated += 1;
+      if (!insertError) {
+        if (emailFromOtherCompany) linkedinEmailOtherCompanySaved += 1;
+        else prospectCandidatesCreated += 1;
+      }
     }
 
     // 6. Propuesta 01-12 — «Posibles contactos con otros dominios». Lusha ya los trajo y la
@@ -2123,7 +2153,8 @@ export async function executeContactEnrichmentLushaRun(
         discarded_by_domain_domains: partition.discardedDomains,
         discarded_by_role: partition.counts.discarded_by_role,
         other_domain_role_relevant: partition.counts.other_domain_role_relevant,
-        other_domain_saved: otherDomain.saved,
+        other_domain_saved: otherDomain.saved + linkedinEmailOtherCompanySaved,
+        linkedin_email_other_company_saved: linkedinEmailOtherCompanySaved,
         other_domain_already_seen_in_account: otherDomain.alreadySeen,
         recovered_from_other_account: recoveredCandidatesCount,
         enrich_skipped_by_recovery: enrichSkippedByRecovery,
@@ -2188,7 +2219,7 @@ export async function executeContactEnrichmentLushaRun(
           discovery_mode: 'company_first_discovery',
           provider_identity_novelty: lushaNovelty,
           search_identity: searchIdentitySummary,
-          other_domain_candidates: otherDomain.saved,
+          other_domain_candidates: otherDomain.saved + linkedinEmailOtherCompanySaved,
           recovered_from_other_account: recoveredCandidatesCount,
           ...prospectSuccessCostFields,
           ...(prospectSuccessRoutingObservation

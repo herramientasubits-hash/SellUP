@@ -122,3 +122,27 @@ export function emailDomainConsistency(
   }
   return { status: 'mismatch', signals: ['email_domain_differs_from_company_domain'] };
 }
+
+/**
+ * Pedido B (LinkedIn) — ¿el correo revelado es de OTRA empresa?
+ *
+ * La página de LinkedIn de la empresa también trae a gente que ya se fue (QA 02-12, Hunter
+ * Douglas: «Judith Pacheco» con correo `@amarilo.com`). El dominio que Lusha asocia a la persona
+ * (`fqdn`, p. ej. `hunterdoglas.com.co`) sí puede ser un dominio relacionado de la empresa; un
+ * correo que no es ni de la empresa ni de ese dominio es de otra empresa: no va a «Por revisar»,
+ * va a «Posibles contactos con otros dominios» con el correo ya revelado.
+ *
+ * Sin correo, o con correo de la empresa o del dominio de Lusha: `false` (sigue a revisión).
+ */
+export function isLinkedinFallbackEmailFromOtherCompany(input: {
+  emailDomain: string | null | undefined;
+  companyDomains: readonly string[];
+  lushaPersonDomain: string | null | undefined;
+}): boolean {
+  const email = normalizeDomain(input.emailDomain ?? null);
+  if (!email) return false;
+  if (input.companyDomains.includes(email)) return false;
+  const lusha = normalizeDomain(input.lushaPersonDomain ?? null);
+  if (lusha && lusha === email) return false;
+  return true;
+}
