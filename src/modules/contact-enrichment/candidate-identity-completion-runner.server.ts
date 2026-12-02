@@ -24,6 +24,7 @@ import { createClient } from '@/lib/supabase/server';
 import { requireActiveActor } from './current-actor.server';
 import { isApolloPhoneRevealEnabled } from '@/lib/feature-flags.server';
 import { logProviderUsage } from '@/modules/usage-tracking/logging';
+import { estimateLinkedinSearchUsageCostUsd } from './linkedin-contact-search-cost';
 import { canSeeContactCandidate } from './candidate-scope.server';
 import {
   CANDIDATE_IDENTITY_COMPLETION_HITO,
@@ -185,7 +186,8 @@ async function buildIdentityCompletionDeps(
         operation_key: entry.operation_key,
         // null ⇒ desconocido (queda NULL), nunca 0 inventado.
         ...(entry.credits_used === null ? {} : { credits_used: entry.credits_used }),
-        estimated_cost_usd: null,
+        // Créditos × tarifa activa; la búsqueda de Lusha (sin precio autorizado) sigue en null.
+        estimated_cost_usd: await estimateLinkedinSearchUsageCostUsd(entry),
         results_returned: entry.results_returned,
         status: entry.status,
         ...(entry.error_code ? { error_code: entry.error_code } : {}),
