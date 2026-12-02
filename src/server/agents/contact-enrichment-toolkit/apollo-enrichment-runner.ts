@@ -45,6 +45,8 @@ import {
   type PreviousDiscardedCandidate,
 } from './discarded-candidate-recovery';
 import { findDiscardedCandidateElsewhere } from './discarded-candidate-recovery.server';
+import type { LushaEmailFallbackContext, LushaEmailFallbackResult, LushaEmailFallbackSummary } from './lusha-email-fallback';
+import { fillMissingEmailsWithLushaDefault } from './lusha-email-fallback.server';
 import {
   CURRENT_EMPLOYMENT_METADATA_KEY,
   CURRENT_EMPLOYMENT_SNAPSHOT_KEY,
@@ -315,6 +317,14 @@ export interface ApolloEnrichmentRunnerDeps {
     linkedinUrl?: string | null;
     email?: string | null;
   }) => Promise<PreviousDiscardedCandidate | null>;
+  /**
+   * AGENT2A-LUSHA-EMAIL-FALLBACK-1 — a quien Apollo dejó sin correo se le pide sólo el
+   * correo a Lusha (bandera apagada por defecto). Inyectable para pruebas.
+   */
+  fillMissingEmails?: (
+    contacts: readonly NormalizedApolloContact[],
+    ctx: LushaEmailFallbackContext,
+  ) => Promise<LushaEmailFallbackResult>;
 }
 
 // ── Implementaciones por defecto (DB real) ─────────────────────
@@ -512,6 +522,8 @@ interface ApolloEnrichmentSummaryBlock {
   relevance_filter?: RelevanceFilterSummary;
   /** Resultado del completado selectivo de datos (Hito 17A.3C). */
   contact_completion?: ContactCompletionSummary;
+  /** Correo en cascada Apollo → Lusha por persona (AGENT2A-LUSHA-EMAIL-FALLBACK-1). */
+  lusha_email_fallback?: LushaEmailFallbackSummary;
   /**
    * Novelty gate pre-pago (AGENT2A-PROVIDER-NOVELTY-AND-REUSE-GATE-1). Solo
    * contadores: cuántas identidades Apollo se evaluaron, cuántas ya eran
@@ -721,6 +733,35 @@ function buildPostCompletionMetadata(
   };
 }
 
+/**
+ * AGENT2A-LUSHA-EMAIL-FALLBACK-1 — si Lusha aportó el correo, la pertenencia a la empresa
+ * se vuelve a evaluar con ese correo (antes se había calculado sin correo).
+ */
+function withRecheckedCompanyConsistency(
+  contact: NormalizedApolloContact,
+  run: ContactEnrichmentRunRow,
+  companyDomains: readonly string[],
+): NormalizedApolloContact {
+  const org = contact.enrichmentMetadata?.organization as
+    | { name?: string | null; website_url?: string | null }
+    | null
+    | undefined;
+  return {
+    ...contact,
+    enrichmentMetadata: {
+      ...contact.enrichmentMetadata,
+      company_consistency: checkCompanyConsistency({
+        email: contact.email,
+        apolloOrganizationName: org?.name ?? null,
+        apolloOrganizationWebsiteUrl: org?.website_url ?? null,
+        companyDomain: run.company_domain,
+        companyDomains: [...companyDomains],
+        companyName: run.company_name,
+      }),
+    },
+  };
+}
+
 // ── Runner principal ───────────────────────────────────────────
 
 export async function executeContactEnrichmentApolloRun(
@@ -744,6 +785,7 @@ export async function executeContactEnrichmentApolloRun(
     loadKnownProviderIdentities = readKnownProviderNativeIdentities,
     loadSearchIdentity = defaultLoadSearchIdentity,
     findDiscardedElsewhere = defaultFindDiscardedElsewhere,
+    fillMissingEmails = fillMissingEmailsWithLushaDefault,
   } = deps;
 
   const startMs = Date.now();
@@ -1409,8 +1451,23 @@ export async function executeContactEnrichmentApolloRun(
   completionSummary.rejected_missing_actionable_channel_count =
     reviewableClassified.length - reviewableActionableCount;
 
+  // 7d. AGENT2A-LUSHA-EMAIL-FALLBACK-1 — correo en cascada Apollo → Lusha por persona.
+  //     Antes de deduplicar: el correo que traiga Lusha también cuenta para duplicados.
+  const lushaEmail = await fillMissingEmails(actionableContacts, {
+    companyName: run.company_name,
+    companyDomain: run.company_domain,
+    triggeredBy: triggeredBy ?? null,
+    agentRunId: run.agent_run_id ?? null,
+    agentRunStepId: step?.id ?? null,
+  });
+  const contactsForDedup = lushaEmail.contacts.map((contact, index) =>
+    contact.email === actionableContacts[index]?.email
+      ? contact
+      : withRecheckedCompanyConsistency(contact, run, companyDomains),
+  );
+
   // 8. Deduplicar (solo accionables) contra snapshot + intra-run.
-  const dedup = deduplicateContacts(actionableContacts, dedupSnapshot);
+  const dedup = deduplicateContacts(contactsForDedup, dedupSnapshot);
 
   // 9. Costo estimado del run = SOLO lo facturable. People Search no cobra
   //    (AGENT2A-APOLLO-PEOPLE-SEARCH-BILLING-TRUTH-1), así que el único componente
@@ -1426,7 +1483,10 @@ export async function executeContactEnrichmentApolloRun(
   //    `totalCredits` sigue siendo la suma de TODAS las patas del run; con el aporte
   //    de la búsqueda en cero, el costo del run queda determinado por la completion.
   const totalCredits = searchCredits + completionCredits;
-  const estimatedCostUsd = Number((totalCredits * unitCost).toFixed(6));
+  //    + lo conocido del correo por Lusha (sólo el reveal tiene precio configurado).
+  const estimatedCostUsd = Number(
+    (totalCredits * unitCost + lushaEmail.summary.known_cost_usd).toFixed(6),
+  );
 
   // 10. Escribir candidatos accionables (no_match + possible_duplicate).
   //     accountId habilita el check cross-run contra pending_review de otros
@@ -1455,6 +1515,7 @@ export async function executeContactEnrichmentApolloRun(
       country_filter: apollo.countryFilter,
       relevance_filter: relevanceFilter,
       contact_completion: completionSummary,
+    lusha_email_fallback: lushaEmail.summary,
       provider_identity_novelty: providerIdentityNovelty,
       reason: `Error al escribir candidatos: ${writeResult.error}`,
     };
@@ -1643,6 +1704,7 @@ export async function executeContactEnrichmentApolloRun(
     country_filter: apollo.countryFilter,
     relevance_filter: relevanceFilter,
     contact_completion: completionSummary,
+    lusha_email_fallback: lushaEmail.summary,
     provider_identity_novelty: providerIdentityNovelty,
   };
 

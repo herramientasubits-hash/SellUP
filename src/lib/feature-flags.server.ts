@@ -295,6 +295,21 @@ export function isLushaContactEnrichmentEnabled(): boolean {
 }
 
 /**
+ * AGENT2A-LUSHA-EMAIL-FALLBACK-1 — correo en cascada Apollo → Lusha por persona.
+ * Cuando Apollo completa a una persona y no trae correo, se le pide sólo el correo a
+ * Lusha. Apagada por defecto; además exige ENABLE_LUSHA_CONTACT_ENRICHMENT (el
+ * interruptor general de Lusha en Agente 2A).
+ */
+export const AGENT2A_LUSHA_EMAIL_FALLBACK_FLAG = 'ENABLE_AGENT2A_LUSHA_EMAIL_FALLBACK';
+
+export function isAgent2aLushaEmailFallbackEnabled(): boolean {
+  return (
+    isEnvFlagEnabled(process.env[AGENT2A_LUSHA_EMAIL_FALLBACK_FLAG]) &&
+    isLushaContactEnrichmentEnabled()
+  );
+}
+
+/**
  * Returns the max candidates per Lusha run.
  * Reads LUSHA_MAX_CANDIDATES_PER_RUN; clamps to [1, 10]. Default: 5.
  */
