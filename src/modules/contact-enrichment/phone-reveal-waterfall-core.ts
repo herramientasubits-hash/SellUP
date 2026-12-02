@@ -1807,13 +1807,25 @@ export interface LegacyPhoneRevealAuthorizationPreview {
 
 export function buildLegacyPhoneRevealAuthorizationPreview(
   evidence: PhoneRevealWaterfallLegacyEvidence,
-  options?: { identitySearchAuthorized?: boolean },
+  options?: {
+    identitySearchAuthorized?: boolean;
+    /**
+     * Veredicto de historial (LEGACY-LUSHA-PREVIEW-HISTORY-1), el MISMO que el arranque
+     * calcula con `classifyPhoneRevealWaterfallLegacyHistory`. La UI lo pasa para no
+     * ofrecer un botón que el arranque rechazará (`incompatible_historical_run` tras un
+     * `full_waterfall`). AUSENTE ⇒ no se evalúa: el arranque lo comprueba por su cuenta.
+     */
+    history?: PhoneRevealWaterfallLegacyHistoryVerdict;
+  },
 ): LegacyPhoneRevealAuthorizationPreview {
   const eligibility = evaluatePhoneRevealWaterfallLegacyEligibility(evidence, options);
   const requiresIdentitySearch = eligibility.requiresIdentitySearch === true;
+  // Mismo orden que el arranque: primero la evidencia, después el historial.
+  const history = options?.history;
+  const blockedByHistory = eligibility.eligible && history !== undefined && !history.reauthorizable;
   return {
-    eligible: eligibility.eligible,
-    reason: eligibility.reason,
+    eligible: eligibility.eligible && !blockedByHistory,
+    reason: blockedByHistory && !history.reauthorizable ? history.reason : eligibility.reason,
     requiresIdentitySearch,
     maxCredits: resolveLegacyPhoneRevealMaxCredits(requiresIdentitySearch),
   };

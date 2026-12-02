@@ -28,6 +28,7 @@ import {
   buildLegacyPhoneRevealAuthorizationPreview,
   buildPhoneRevealWaterfallAuditView,
   buildPhoneRevealWaterfallAuthorizationPreview,
+  classifyPhoneRevealWaterfallLegacyHistory,
   isPhoneRevealWaterfallRoleAuthorized,
   type LegacyPhoneRevealAuthorizationPreview,
   type PhoneRevealWaterfallAuditView,
@@ -194,6 +195,12 @@ export async function getLegacyPhoneRevealAuthorizationPreviewAction(input: {
       // El flag ya está encendido (se comprobó arriba), que es exactamente la
       // condición con la que el arranque enchufa la vía de pago.
       identitySearchAuthorized: true,
+      // El MISMO veredicto de historial que el arranque (LEGACY-LUSHA-PREVIEW-HISTORY-1):
+      // sin él la ficha ofrecía «Buscar en Lusha» tras un `full_waterfall` y el clic
+      // fallaba con `incompatible_historical_run`.
+      history: classifyPhoneRevealWaterfallLegacyHistory(
+        await findLatestWaterfallRunForCandidate(candidateId),
+      ),
     });
   } catch (err) {
     // Fail-closed hacia el copy conservador: si las identidades no se pueden leer, NO
