@@ -50,15 +50,20 @@ function getServiceRoleClient() {
 
 const CANDIDATE_SELECT = `id, status, source, source_contact_id, apollo_person_id, email, linkedin_url,
    first_name, last_name, full_name, title, enrichment_metadata,
-   run:contact_enrichment_runs ( company_name, company_domain )`;
+   run:contact_enrichment_runs ( company_name, company_domain, account:account_id ( domain, additional_domains ) )`;
 
 function mapCandidate(row: unknown): IdentityCompletionCandidate {
   const r = row as Record<string, unknown>;
   const runRaw = r.run;
   const run = (Array.isArray(runRaw) ? runRaw[0] : runRaw) as
-    | { company_name: string | null; company_domain: string | null }
+    | {
+        company_name: string | null;
+        company_domain: string | null;
+        account?: { domain?: string | null; additional_domains?: string[] | null } | Array<{ domain?: string | null; additional_domains?: string[] | null }> | null;
+      }
     | null
     | undefined;
+  const account = Array.isArray(run?.account) ? run?.account[0] : run?.account;
   const str = (value: unknown) => (typeof value === 'string' ? value : null);
   const metadata = r.enrichment_metadata;
   return {
@@ -74,6 +79,10 @@ function mapCandidate(row: unknown): IdentityCompletionCandidate {
     fullName: str(r.full_name),
     companyName: run?.company_name ?? null,
     companyDomain: run?.company_domain ?? null,
+    // Propuesta 01-12 — el principal y los secundarios de la empresa cuentan como «su» correo.
+    companyDomains: [account?.domain ?? null, ...(account?.additional_domains ?? [])].filter(
+      (d): d is string => typeof d === 'string' && d.trim().length > 0,
+    ),
     title: str(r.title),
     enrichmentMetadata:
       metadata && typeof metadata === 'object' && !Array.isArray(metadata)

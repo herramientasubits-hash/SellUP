@@ -79,7 +79,8 @@ describe('punto de inserción — antes de la pata PAGADA', () => {
     assert.ok(
       // AGENT2A-COVERAGE-DECISION-MAKERS-1: se reordena por seniority antes del corte,
       // pero el conjunto sigue saliendo del gate (novelForEnrich).
-      /const selectedForEnrich = rankContactsBySeniority\(\s*novelForEnrich,[\s\S]*?\)\.slice\(0, maxCandidates\);/.test(LUSHA_SOURCE),
+      // Propuesta 01-12: además, los del país de la cuenta primero (rankByAccountCountry).
+      /const selectedForEnrich = rankByAccountCountry\(\s*rankContactsBySeniority\(\s*novelForEnrich,[\s\S]*?\)\.slice\(0, maxCandidates\);/.test(LUSHA_SOURCE),
       'prospecting debe enriquecer solo identidades novedosas',
     );
     assert.ok(
@@ -225,7 +226,10 @@ describe('modelo de datos — sin migración nueva', () => {
     // AGENT1-CORPORATE-TREE-PHASE-C mueve el techo a la 157 (columnas de nivel en agent1_company_relationships; sin teléfonos, contactos, presupuesto ni HubSpot):
     // tres columnas nuevas (`parent_name`, `parent_relationship_id`, `depth`) y un índice. AUTORADA y NO APLICADA.
     // Dueña 13-11 mueve el techo a la 166 (RLS por alcance comercial; sin teléfonos). AUTORIZADA y NO APLICADA.
-    assert.equal(Math.max(...numbers), 171, 'el techo conocido es la 160');
+    // Propuesta 01-12 (todos los dominios y LinkedIn) mueve el techo a la 172: sólo amplía los
+    // estados de `contact_enrichment_candidates` con `other_domain_pending` («Posibles contactos
+    // con otros dominios», sin revelar). No es de teléfono ni del gate. AUTORIZADA y NO APLICADA.
+    assert.equal(Math.max(...numbers), 172, 'el techo conocido es la 172');
     assert.equal(
       GATE_SOURCE.includes('supabase/migrations'),
       false,

@@ -50,6 +50,18 @@ import {
 } from './candidate-review-core';
 import { isNextControlFlowSignal } from './next-control-flow-signal';
 import { REVIEWABLE_CONTACT_CANDIDATE_STATUSES } from './reviewable-candidate-statuses';
+import {
+  ACCOUNT_OTHER_DOMAIN_LIMIT,
+  OTHER_DOMAIN_COPY,
+  OTHER_DOMAIN_PENDING_STATUS,
+  classifyOtherDomainEmailSearch,
+  markOtherDomainEmailNotFound,
+  selectAccountOtherDomainCandidates,
+  type AccountOtherDomainCandidatesResult,
+  type OtherDomainEmailSearchOutcome,
+  type OtherDomainEmailSearchResult,
+} from './account-other-domain-candidates-core';
+import { revealCandidateEmailAction } from './candidate-identity-completion-actions';
 import { buildCandidateScalarFallback } from './official-contact-approval-core';
 import { approveContactCandidateWithPhones } from './official-contact-approval-persistence';
 import { linkApprovedHubSpotCandidate } from './hubspot-first-approval-link';
@@ -91,6 +103,7 @@ import {
   candidateRunEmbed,
   candidateRunEmbedForBranch,
   isCandidateRunInScope,
+  isContactRunInScope,
   mergeScopedCandidateRows,
   type ContactRunScopeFacts,
 } from './candidate-scope';
@@ -865,6 +878,144 @@ export async function getAccountCandidatesFromOtherSources(
       errorName: caught instanceof Error ? caught.name : typeof caught,
     });
     return { status: 'error' };
+  }
+}
+
+/**
+ * Propuesta 01-12 — «Posibles contactos con otros dominios» de una empresa: candidatos de Lusha con
+ * otro dominio y perfil válido, guardados SIN revelar (`other_domain_pending`). Con la MISMA regla
+ * de alcance que las colas. Sólo lectura: 0 proveedores, 0 créditos, 0 escrituras.
+ */
+export async function getAccountOtherDomainCandidates(
+  accountId: string,
+): Promise<AccountOtherDomainCandidatesResult<PendingContactCandidate>> {
+  await requireActiveUserForEnrichment();
+  const trimmedId = typeof accountId === 'string' ? accountId.trim() : '';
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(trimmedId)) return { status: 'error' };
+  try {
+    const scopeIds = await resolveCandidateScopeIds();
+    if (scopeIds?.length === 0) return { status: 'ok', candidates: [] };
+    const supabase = await createClient();
+    const { data, error } = await withVisibleSince(
+      supabase.from('contact_enrichment_candidates').select(candidateSelect(otherSourcesRunEmbed(true))),
+    )
+      .eq('status', OTHER_DOMAIN_PENDING_STATUS)
+      .eq('run.account_id', trimmedId)
+      .order('created_at', { ascending: false })
+      .limit(ACCOUNT_OTHER_DOMAIN_LIMIT);
+    if (error) {
+      console.error('[getAccountOtherDomainCandidates] read_failed', { code: error.code });
+      return { status: 'error' };
+    }
+    const visible = ((data ?? []) as unknown[]).filter((raw) =>
+      isContactRunInScope(otherSourcesScopeFacts((raw as Record<string, unknown>).run), scopeIds),
+    );
+    const selected = selectAccountOtherDomainCandidates(visible.map(mapPendingContactCandidate), trimmedId);
+    return { status: 'ok', candidates: await withCandidateAccountContext(supabase, selected) };
+  } catch (caught) {
+    if (isNextControlFlowSignal(caught)) throw caught;
+    console.error('[getAccountOtherDomainCandidates] load_failed', {
+      errorName: caught instanceof Error ? caught.name : typeof caught,
+    });
+    return { status: 'error' };
+  }
+}
+
+/**
+ * Pasa un candidato de «otro dominio» a `pending_review` (o lo devuelve), sólo si sigue en el estado
+ * esperado. Devuelve `true` si cambió una fila.
+ */
+async function moveOtherDomainCandidate(
+  candidateId: string,
+  from: 'other_domain_pending' | 'pending_review',
+  to: 'other_domain_pending' | 'pending_review',
+  enrichmentMetadata?: Record<string, unknown>,
+): Promise<boolean> {
+  const { data, error } = await getServiceRoleClient()
+    .from('contact_enrichment_candidates')
+    .update({ status: to, ...(enrichmentMetadata ? { enrichment_metadata: enrichmentMetadata } : {}) })
+    .eq('id', candidateId)
+    .eq('status', from)
+    .select('id');
+  return !error && Array.isArray(data) && data.length === 1;
+}
+
+async function loadVisibleOtherDomainCandidate(candidateId: string) {
+  const supabase = await createClient();
+  if (!(await canSeeContactCandidate(supabase, candidateId))) return null;
+  const { data } = await supabase
+    .from('contact_enrichment_candidates')
+    .select('id, status, email, enrichment_metadata')
+    .eq('id', candidateId)
+    .maybeSingle();
+  return (data as { id: string; status: string; email: string | null; enrichment_metadata: Record<string, unknown> | null } | null) ?? null;
+}
+
+/**
+ * «Aprobar» desde la ficha en modo «otro dominio»: aprueba DIRECTO, sin pasar por «Por revisar».
+ * Se apoya en la aprobación de siempre (116 + revelado posterior); si no se pudo aprobar, el
+ * candidato vuelve al apartado (no se queda en «Por revisar» a medias).
+ */
+export async function approveOtherDomainCandidate(candidateId: string): Promise<ApproveCandidateActionResult> {
+  try {
+    await requireActiveUserForEnrichment();
+    const id = typeof candidateId === 'string' ? candidateId.trim() : '';
+    const candidate = id ? await loadVisibleOtherDomainCandidate(id) : null;
+    if (!candidate) return { ok: false, error: 'Candidato no encontrado.' };
+    if (candidate.status !== OTHER_DOMAIN_PENDING_STATUS) return approveContactCandidate(id);
+    if (!(await moveOtherDomainCandidate(id, 'other_domain_pending', 'pending_review'))) {
+      return { ok: false, error: 'El candidato cambió mientras lo revisabas. Vuelve a abrirlo.' };
+    }
+    const result = await approveContactCandidate(id);
+    // Duplicado: el servidor ya lo dejó en «Posibles duplicados» (no se devuelve). Otro fallo: al apartado.
+    if (!result.ok && !result.duplicate) await moveOtherDomainCandidate(id, 'pending_review', 'other_domain_pending');
+    return result;
+  } catch (err) {
+    if (isNextControlFlowSignal(err)) throw err;
+    return { ok: false, error: err instanceof Error ? err.message : 'No fue posible aprobar el candidato.' };
+  }
+}
+
+/**
+ * «Buscar correo» desde la ficha en modo «otro dominio»: reutiliza «Revelar correo». Si encuentra
+ * el correo, el contacto queda con él y pasa a «Por revisar». Si no, vuelve al apartado con la
+ * marca «Correo no encontrado (fecha)».
+ */
+export async function searchOtherDomainCandidateEmail(candidateId: string): Promise<OtherDomainEmailSearchResult> {
+  const fail = (message: string): OtherDomainEmailSearchResult => ({ ok: false, outcome: 'failed', message });
+  try {
+    await requireActiveUserForEnrichment();
+    const id = typeof candidateId === 'string' ? candidateId.trim() : '';
+    const candidate = id ? await loadVisibleOtherDomainCandidate(id) : null;
+    if (!candidate || candidate.status !== OTHER_DOMAIN_PENDING_STATUS) return fail('Candidato no encontrado.');
+    // Con el correo ya revelado (pedido B con correo de otra empresa) no se vuelve a pagar.
+    if (typeof candidate.email === 'string' && candidate.email.trim()) {
+      return fail('Este contacto ya tiene correo: apruébalo o descártalo.');
+    }
+    // «Revelar correo» sólo trabaja sobre candidatos por revisar: se pasa un momento a ese estado.
+    if (!(await moveOtherDomainCandidate(id, 'other_domain_pending', 'pending_review'))) {
+      return fail('El candidato cambió mientras lo revisabas. Vuelve a abrirlo.');
+    }
+    let outcome: OtherDomainEmailSearchOutcome = 'failed';
+    try {
+      const reveal = await revealCandidateEmailAction({ candidateId: id });
+      outcome = classifyOtherDomainEmailSearch(reveal);
+    } catch (revealError) {
+      if (isNextControlFlowSignal(revealError)) throw revealError;
+      outcome = 'failed';
+    }
+    if (outcome === 'found') {
+      return { ok: true, outcome, message: OTHER_DOMAIN_COPY.searchedFound };
+    }
+    const metadata =
+      outcome === 'not_found' ? markOtherDomainEmailNotFound(candidate.enrichment_metadata, new Date().toISOString()) : undefined;
+    await moveOtherDomainCandidate(id, 'pending_review', 'other_domain_pending', metadata);
+    return outcome === 'not_found'
+      ? { ok: true, outcome, message: OTHER_DOMAIN_COPY.searchedNotFound }
+      : fail('No pudimos buscar el correo. Vuelve a intentarlo.');
+  } catch (err) {
+    if (isNextControlFlowSignal(err)) throw err;
+    return fail('No pudimos buscar el correo. Vuelve a intentarlo.');
   }
 }
 

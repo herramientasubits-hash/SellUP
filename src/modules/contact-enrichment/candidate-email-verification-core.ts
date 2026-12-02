@@ -183,7 +183,7 @@ export async function runCandidateEmailVerification(
   const classification = classifyEmailChange({
     currentEmail,
     foundEmail,
-    companyDomains: [candidate.companyDomain, ...(input.companyDomains ?? [])],
+    companyDomains: [candidate.companyDomain, ...(candidate.companyDomains ?? []), ...(input.companyDomains ?? [])],
     employment: employmentCheck,
   });
   const check = buildEmailCheckBlock({

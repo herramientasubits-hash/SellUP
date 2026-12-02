@@ -26,6 +26,27 @@ import {
 import type { RevealCandidatePhoneInput } from './phone-reveal-core';
 import { resolveApprovedReviewAllowance } from './official-contact-review.server';
 import { syncApprovedCandidateChannelsOntoContact } from './official-contact-identity-completion.server';
+import { createSupabaseAdminClient } from '@/lib/supabase/admin';
+import { allowsAnySourceIdentityCompletion } from './account-other-domain-candidates-core';
+
+/**
+ * Propuesta 01-12 — «Buscar correo» de «Posibles contactos con otros dominios» y «Revelar correo»
+ * de un candidato recuperado de otra empresa (6.6) también valen para candidatos de Lusha/Apollo.
+ */
+async function anySourceAllowance(candidateId: string): Promise<{ allowAnySource: true } | null> {
+  try {
+    const { data } = await createSupabaseAdminClient()
+      .from('contact_enrichment_candidates')
+      .select('enrichment_metadata')
+      .eq('id', candidateId)
+      .maybeSingle();
+    return allowsAnySourceIdentityCompletion((data as { enrichment_metadata?: unknown } | null)?.enrichment_metadata)
+      ? { allowAnySource: true }
+      : null;
+  } catch {
+    return null;
+  }
+}
 
 // ── «Revelar LinkedIn» / «Revelar correo» ──────────────────────────
 
@@ -57,7 +78,8 @@ async function revealChannel(
     return failed('candidate_not_found');
   }
   try {
-    const result = await runIdentityCompletionForCandidate(candidateId, purpose, actor, review?.options ?? {});
+    const anySource = review ? null : await anySourceAllowance(candidateId);
+    const result = await runIdentityCompletionForCandidate(candidateId, purpose, actor, review?.options ?? anySource ?? {});
     // Bryan 19-11: lo revelado en la revisión se guarda en el contacto (y de ahí en HubSpot) sin
     // esperar a «Guardar». Sólo campos vacíos, la misma regla de la ficha del contacto.
     if (review && (result.status === 'completed' || result.status === 'nothing_to_complete')) {

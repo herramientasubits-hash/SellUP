@@ -7,7 +7,7 @@ import { before, describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
 
 mock.module('sonner', {
-  namedExports: { toast: { success: () => {}, info: () => {}, error: () => {} } },
+  namedExports: { toast: { success: () => {}, info: () => {}, error: () => {}, custom: () => {}, dismiss: () => {} } },
 });
 
 let client: typeof import('../contact-search-runs-client');

@@ -19,4 +19,7 @@ import type { ContactCandidateStatus } from './types';
 export const REVIEWABLE_CONTACT_CANDIDATE_STATUSES = [
   'pending_review',
   'duplicate',
+  // Propuesta 01-12 — «Posibles contactos con otros dominios»: se abre la MISMA ficha, en modo
+  // «otro dominio», sin pasar por «Por revisar».
+  'other_domain_pending',
 ] as const satisfies readonly ContactCandidateStatus[];

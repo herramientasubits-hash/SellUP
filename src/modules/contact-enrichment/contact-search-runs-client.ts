@@ -13,6 +13,7 @@
 
 import * as React from 'react';
 import { toast } from 'sonner';
+import { ContactSearchToast } from '@/components/contact-enrichment/contact-search-toast';
 import { CONTACTS_CANDIDATES_ROUTE } from '@/config/navigation';
 import { requestAccountContactsReview } from '@/modules/accounts/account-contacts-review-link';
 import {
@@ -53,14 +54,6 @@ export const CONTACT_SEARCH_SETTLED_EVENT = 'sellup:contact-search:settled';
 /** «Ver en Por revisar»: la cola de candidatos, con lo más nuevo arriba. */
 export const CONTACT_SEARCH_REVIEW_HREF = CONTACTS_CANDIDATES_ROUTE;
 
-/**
- * Clases para un aviso que no se corta: los avisos van a dos líneas (`ui/sonner.tsx`), pero
- * el de la búsqueda lleva dos líneas de cifras bajo el nombre de la empresa (Bryan 04-11).
- */
-export const CONTACT_SEARCH_TOAST_CLASSNAMES = {
-  description: 'whitespace-pre-line !line-clamp-none',
-} as const;
-
 /** «Ver en Por revisar»: la cola de candidatos del Agente 2A. */
 export const CONTACT_SEARCH_REVIEW_QUEUE_LABEL = 'Ver en Por revisar';
 /** «Revisar en empresa»: la pestaña Contactos de la empresa (Bryan 01-12). */
@@ -90,17 +83,28 @@ export function contactSearchNoticeActions(notice: Pick<ContactSearchNotice, 're
   return { action: reviewAction() };
 }
 
-/** Muestra el aviso de una búsqueda (o de un lote) terminada. */
+/**
+ * Muestra el aviso de una búsqueda (o de un lote) terminada. Bryan 01-12: en dos bloques
+ * (texto a lo ancho y botones debajo) con `toast.custom`, porque en la fila única de Sonner
+ * dos botones dejaban el texto en una columna de ~40 px. Los demás avisos no cambian.
+ */
 export function showContactSearchNotice(notice: ContactSearchNotice, duration = 10000) {
-  const options = {
-    description: notice.description,
-    classNames: CONTACT_SEARCH_TOAST_CLASSNAMES,
-    ...contactSearchNoticeActions(notice),
-    duration,
+  const { action, cancel } = contactSearchNoticeActions(notice) as {
+    action?: { label: string; onClick: () => void };
+    cancel?: { label: string; onClick: () => void };
   };
-  if (notice.kind === 'error') toast.error(notice.title, options);
-  else if (notice.kind === 'info') toast.info(notice.title, options);
-  else toast.success(notice.title, options);
+  toast.custom(
+    (id) =>
+      React.createElement(ContactSearchToast, {
+        kind: notice.kind,
+        title: notice.title,
+        description: notice.description,
+        action,
+        secondaryAction: cancel,
+        onDismiss: () => toast.dismiss(id),
+      }),
+    { duration },
+  );
 }
 
 function announce(run: ContactSearchRun) {

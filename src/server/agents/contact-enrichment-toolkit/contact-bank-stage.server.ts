@@ -44,6 +44,8 @@ export interface ContactBankAccount {
   taxIdentifier: string | null;
   countryCode: string | null;
   domain: string | null;
+  /** Propuesta 01-12 — dominios secundarios (`accounts.additional_domains`). */
+  additionalDomains?: string[];
   hubspotCompanyId: string | null;
 }
 
@@ -103,11 +105,14 @@ function toAccount(row: Record<string, unknown>): ContactBankAccount {
     taxIdentifier: str(row.tax_identifier),
     countryCode: str(row.country_code),
     domain: str(row.domain),
+    additionalDomains: Array.isArray(row.additional_domains)
+      ? (row.additional_domains as unknown[]).filter((d): d is string => typeof d === 'string')
+      : [],
     hubspotCompanyId: str(row.hubspot_company_id),
   };
 }
 
-const ACCOUNT_SELECT = 'id, owner_id, archived_at, tax_identifier, country_code, domain, hubspot_company_id';
+const ACCOUNT_SELECT = 'id, owner_id, archived_at, tax_identifier, country_code, domain, additional_domains, hubspot_company_id';
 
 async function defaultLoadRunRef(attemptId: string): Promise<ContactBankRunRef | null> {
   const admin = createSupabaseAdminClient();
@@ -132,7 +137,14 @@ async function defaultLoadAccount(accountId: string): Promise<ContactBankAccount
 }
 
 export function sameCompanyDomainSpellings(current: ContactBankAccount, run: ContactBankRunRef): string[] {
-  return [...new Set([...buildDomainLookupSpellings(current.domain), ...buildDomainLookupSpellings(run.companyDomain)])];
+  // Propuesta 01-12 — el principal, los secundarios de la empresa y el dominio de la corrida.
+  return [
+    ...new Set([
+      ...buildDomainLookupSpellings(current.domain),
+      ...(current.additionalDomains ?? []).flatMap((d) => buildDomainLookupSpellings(d)),
+      ...buildDomainLookupSpellings(run.companyDomain),
+    ]),
+  ];
 }
 
 async function defaultFindSameCompanyAccounts(
