@@ -1,7 +1,7 @@
 // Propuesta 01-12, 6.6 — descartado en otra empresa: se recupera y se complementa.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { mergeRecoveredCandidate } from '../discarded-candidate-recovery';
+import { isRecoverableDiscard, linkedinProfileKey, mergeRecoveredCandidate } from '../discarded-candidate-recovery';
 
 const B = ['empresab.com', 'b-secundario.com'];
 
@@ -51,6 +51,43 @@ describe('mergeRecoveredCandidate', () => {
       assert.equal(m.email, null);
       assert.equal(m.previous_email_secondary, email);
       assert.equal(m.needs_email_reveal, true);
+    }
+  });
+});
+
+describe('linkedinProfileKey', () => {
+  it('el mismo perfil en http/https/www/sin esquema/barra/parámetros da la misma clave', () => {
+    const forms = [
+      'http://www.linkedin.com/in/Ana-Perez',
+      'https://www.linkedin.com/in/ana-perez/',
+      'https://linkedin.com/in/ana-perez?trk=abc',
+      'linkedin.com/in/ana-perez#x',
+      'https://co.linkedin.com/in/ana%2Dperez',
+    ];
+    for (const f of forms) assert.equal(linkedinProfileKey(f), 'ana-perez', f);
+  });
+
+  it('nunca por prefijo: ana ≠ ana-maria', () => {
+    assert.notEqual(linkedinProfileKey('https://www.linkedin.com/in/ana'), linkedinProfileKey('https://www.linkedin.com/in/ana-maria'));
+  });
+
+  it('sin perfil personal no hay clave', () => {
+    assert.equal(linkedinProfileKey('https://www.linkedin.com/company/acme'), null);
+    assert.equal(linkedinProfileKey(''), null);
+    assert.equal(linkedinProfileKey(null), null);
+  });
+});
+
+describe('isRecoverableDiscard', () => {
+  it('los motivos de la lista se recuperan en otra empresa', () => {
+    for (const n of ['Cargo no relevante', 'No pertenece a la empresa', 'Datos insuficientes', 'No es decisor / sponsor útil', null, '']) {
+      assert.equal(isRecoverableDiscard(n), true, String(n));
+    }
+  });
+
+  it('«Contacto no existe» y parecidos no se recuperan', () => {
+    for (const n of ['Otro: Contacto no existe', 'Otro: la persona NO EXISTE', 'Otro: perfil falso', 'Otro: contacto inexistente']) {
+      assert.equal(isRecoverableDiscard(n), false, n);
     }
   });
 });

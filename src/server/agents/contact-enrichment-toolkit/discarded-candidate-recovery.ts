@@ -83,6 +83,40 @@ function emailKey(value: string | null | undefined): string | null {
   return e ? e.toLowerCase() : null;
 }
 
+/**
+ * Clave de perfil de LinkedIn: el `<nombre>` de `linkedin.com/in/<nombre>`, en minúsculas.
+ * El mismo perfil llega como `http://www.`, `https://www.`, `https://` o sin esquema, con o sin
+ * barra final o parámetros: todos dan la misma clave. Se compara EXACTO (nunca por prefijo:
+ * `…/in/ana` no es `…/in/ana-maria`).
+ */
+export function linkedinProfileKey(value: string | null | undefined): string | null {
+  const v = clean(value);
+  if (!v) return null;
+  const match = /linkedin\.com\/in\/([^/?#\s]+)/i.exec(v);
+  if (!match) return null;
+  let slug = match[1];
+  try {
+    slug = decodeURIComponent(slug);
+  } catch {
+    // Codificación rota: se usa tal cual.
+  }
+  slug = slug.trim().toLowerCase();
+  return slug.length > 0 ? slug : null;
+}
+
+/**
+ * Descartes cuyo motivo dice que el dato mismo es falso: no se recuperan en otra empresa.
+ * Los motivos de la lista («Cargo no relevante», «No pertenece a la empresa», «Datos
+ * insuficientes»…) son de ESA empresa y sí se recuperan; «Otro: Contacto no existe» no.
+ */
+const NON_RECOVERABLE_DISCARD_NOTE = /\bno\s+existe\b|\binexistente\b|\bperfil\s+falso\b|\bcontacto\s+falso\b/i;
+
+export function isRecoverableDiscard(reviewNotes: string | null | undefined): boolean {
+  const notes = clean(reviewNotes);
+  if (!notes) return true;
+  return !NON_RECOVERABLE_DISCARD_NOTE.test(notes.normalize('NFC'));
+}
+
 /** Clave de teléfono: sólo dígitos (con el `+` implícito), para no repetir el mismo número. */
 export function phoneKey(value: string | null | undefined): string | null {
   const v = clean(value);
