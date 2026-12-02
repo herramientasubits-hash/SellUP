@@ -337,7 +337,7 @@ describe('BR-SOURCE CUT A.1 — migration chain shape', () => {
     // ROLE-GROWTH-1 moves the ceiling to 158: the `growth` row in the roles catalog. No source-catalog object.
     // GROWTH-BULK-SEARCH-1 moves the ceiling to 159: Growth bulk searches (two service_role-only tables and their claim RPC). No source-catalog object.
     // Dueña 28-10 moves it to 160: the wizard reservation without pilot limits. No source-catalog object.
-    assert.equal(highest, 172);
+    assert.equal(highest, 173);
     assert.ok(files.includes(MIGRATION_125));
     assert.ok(files.includes(MIGRATION_126_AGENT1));
     assert.ok(files.includes(MIGRATION_127));
@@ -485,7 +485,7 @@ describe('BR-SOURCE CUT A.1 — migration chain shape', () => {
     assert.deepEqual(files.filter((f) => f.startsWith('171')), ['171_accounts_additional_domains.sql']);
     // La 172 amplía los estados de `contact_enrichment_candidates` («Posibles contactos con otros dominios»). NO APLICADA. No es del catálogo de fuentes.
     assert.deepEqual(files.filter((f) => f.startsWith('172')), ['172_contact_candidates_other_domain_pending.sql']);
-    assert.equal(files.some((f) => f.startsWith('173')), false);
+    assert.equal(files.some((f) => f.startsWith('174')), false);
     // And the 128 plus the whole 129–132 chain are provably foreign to this milestone: none of
     // them names a single source-catalog object CUT A.1 reconciles.
     for (const foreign of [

@@ -489,7 +489,7 @@ describe('alcance — lo que este corte NO tocó (y lo que el corte 2 SÍ abrió
       // barrido de AUTORÍA se ENSANCHA para incluir la 158.
       // SALES-QUOTE-3 declara la 170 (cotizaciones y aprobadores del cotizador de Ventas: dos tablas nuevas, sólo service_role; sin teléfonos, contactos, presupuesto ni HubSpot). NO APLICADA. El proxy se mueve a la 171.
       // Propuesta 01-12 declara la 172 (estado de candidato «otro dominio»; sin teléfonos, presupuesto ni HubSpot). NO APLICADA. El proxy se mueve a la 173.
-      migrations.filter((f) => f.startsWith('173')).length,
+      migrations.filter((f) => f.startsWith('174')).length,
       0,
       'este corte no añade migración',
     );
@@ -537,7 +537,7 @@ describe('alcance — lo que este corte NO tocó (y lo que el corte 2 SÍ abrió
         f.startsWith('163') ||
         f.startsWith('164') ||
         f.startsWith('165') ||
-        f.startsWith('166') || f.startsWith('167') || f.startsWith('168') || f.startsWith('169') || f.startsWith('170') || f.startsWith('171') || f.startsWith('172'),
+        f.startsWith('166') || f.startsWith('167') || f.startsWith('168') || f.startsWith('169') || f.startsWith('170') || f.startsWith('171') || f.startsWith('172') || f.startsWith('173'),
     )) {
       assert.equal(
         read(path.join('supabase/migrations', file)).includes('BENCHMARK-PARITY'),
