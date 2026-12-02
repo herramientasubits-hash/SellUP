@@ -27,10 +27,11 @@ import { isContactEnrichmentLinkedInSearchEnabled } from '@/lib/feature-flags.se
 import { logProviderUsage, updateAgentRun } from '@/modules/usage-tracking/logging';
 import { estimateLinkedinSearchUsageCostUsd } from './linkedin-contact-search-cost';
 import {
+  findHubSpotContactByEmail,
   findHubSpotContactProfileByEmail,
   findHubSpotContactProfileById,
 } from '@/server/integrations/hubspot-contact-sync';
-import { isHubSpotContactOfferableForUser, type HubSpotContactOwnerFacts } from './hubspot-contact-offer-core';
+import { isHubSpotContactOfferableForUser } from './hubspot-contact-offer-core';
 import { EMAIL_SEARCH_COPY } from './email-contact-search-core';
 import { HUBSPOT_ID_SEARCH_COPY } from './hubspot-contact-id-search-core';
 import { createContactEnrichmentAttempt } from '@/server/agents/contact-enrichment-toolkit/contact-enrichment-attempt-creator';
@@ -239,23 +240,15 @@ async function findCandidateByHubSpotId(admin: SupabaseClient, hubspotContactId:
   };
 }
 
-/**
- * Búsqueda por LinkedIn: el correo hallado ya está en HubSpot. Sólo se ofrece «Traer de HubSpot»
- * (su ID) si el usuario lo puede traer; si es de otro vendedor, se marca para darle la salida.
- * Lanza si HubSpot no responde: el núcleo lo cuenta como «no disponible».
- */
-async function findHubSpotContactMatchByEmail(
-  email: string,
-  isOfferable: (contact: HubSpotContactOwnerFacts) => Promise<boolean>,
-): Promise<KnownContactMatch | null> {
-  const match = await findHubSpotContactProfileByEmail(email);
+async function findHubSpotContactMatchByEmail(email: string): Promise<KnownContactMatch | null> {
+  const match = await findHubSpotContactByEmail(email);
   if (!match) return null;
-  const offerable = await isOfferable(match);
+  const first = match.properties?.firstname?.trim() ?? '';
+  const last = match.properties?.lastname?.trim() ?? '';
   return {
-    fullName: [match.firstName, match.lastName].filter(Boolean).join(' ').trim() || null,
+    fullName: `${first} ${last}`.trim() || null,
     companyName: null,
-    hubspotContactId: offerable ? match.id?.trim() || null : null,
-    ...(offerable ? {} : { hubspotOtherSeller: true }),
+    hubspotContactId: match.id?.trim() || null,
   };
 }
 
@@ -314,8 +307,11 @@ export type ContactQuickSearchResult =
        * buscar con ese ID pasa por la regla de dueño y no gasta créditos.
        */
       hubspotContactId?: string | null;
-      /** Es de otro vendedor en HubSpot: el chat da la salida («Contactos en HubSpot» de la ficha). */
-      hubspotOtherSeller?: boolean;
+      /**
+       * El contacto de HubSpot es de OTRO vendedor: no se ofrece «Traer de HubSpot» (Andrés 02-12:
+       * el botón aparecía y al pulsarlo decía «es de otro vendedor»).
+       */
+      hubspotOwnedByOtherSeller?: boolean;
     }
   | { status: 'not_found'; message: string; creditsSpent: boolean }
   | { status: 'provider_error'; message: string }
@@ -372,29 +368,56 @@ function usageLogger(internalUserId: string, entryMode: ContactSearchEntryMode) 
  * Sin dueño ⇒ se ofrece sin preguntar a nadie.
  */
 async function isOfferableForUser(
-  admin: SupabaseClient,
   internalUserId: string,
-  contact: HubSpotContactOwnerFacts,
+  ownerId: string | null,
+  associatedCompanyId: string | null = null,
 ): Promise<boolean> {
-  return isHubSpotContactOfferableForUser(contact, {
-    async findAccountIdByHubSpotCompanyId(hubspotCompanyId) {
-      const { data, error } = await admin
-        .from('accounts')
-        .select('id')
-        .eq('hubspot_company_id', hubspotCompanyId)
-        .is('archived_at', null)
-        .order('created_at', { ascending: true })
-        .limit(1)
-        .maybeSingle();
-      if (error) throw new Error('quick_search_account_by_hubspot_company_failed');
-      return (data?.id as string | undefined) ?? null;
+  // AGENT2A-HUBSPOT-CONTACT-OFFER-ACCOUNT-OWNER (QA Prod 02-12, Anto Yannone · BAT): si la empresa
+  // del contacto ya es una ficha de SellUp del usuario o su equipo, se ofrece aunque en HubSpot
+  // lo tenga otro vendedor (como «Contactos en HubSpot» de la ficha).
+  return isHubSpotContactOfferableForUser(
+    { ownerId, associatedCompanyId },
+    {
+      async findAccountIdByHubSpotCompanyId(hubspotCompanyId) {
+        const { data, error } = await getServiceRoleClient()
+          .from('accounts')
+          .select('id')
+          .eq('hubspot_company_id', hubspotCompanyId)
+          .is('archived_at', null)
+          .order('created_at', { ascending: true })
+          .limit(1)
+          .maybeSingle();
+        if (error) throw new Error('quick_search_account_by_hubspot_company_failed');
+        return (data?.id as string | undefined) ?? null;
+      },
+      canActOnAccount,
+      async isOfferableByOwnerRule(owner, accountId) {
+        const ownership = await resolveHubSpotFirstOwnership(internalUserId, accountId);
+        return isOfferableHubSpotContact(owner, ownership);
+      },
     },
-    canActOnAccount,
-    async isOfferableByOwnerRule(ownerId, accountId) {
-      const ownership = await resolveHubSpotFirstOwnership(internalUserId, accountId);
-      return isOfferableHubSpotContact(ownerId, ownership);
-    },
-  });
+  );
+}
+
+/**
+ * AGENT2A-HUBSPOT-BRING-OWNER-CHECK — «Traer de HubSpot» sólo se ofrece si el contacto es de este
+ * vendedor (o libre). Misma regla que la búsqueda por ID. Si HubSpot no responde se sigue
+ * ofreciendo: la búsqueda por ID vuelve a comprobar el dueño antes de crear nada.
+ */
+async function resolveBringFromHubSpotOffer(
+  hubspotContactId: string | null,
+  internalUserId: string,
+): Promise<{ hubspotContactId: string | null; ownedByOtherSeller: boolean }> {
+  if (!hubspotContactId) return { hubspotContactId: null, ownedByOtherSeller: false };
+  try {
+    const profile = await findHubSpotContactProfileById(hubspotContactId);
+    if (profile && !(await isOfferableForUser(internalUserId, profile.ownerId, profile.associatedCompanyId))) {
+      return { hubspotContactId: null, ownedByOtherSeller: true };
+    }
+  } catch {
+    // HubSpot no respondió: se ofrece igual; el camino por ID decide.
+  }
+  return { hubspotContactId, ownedByOtherSeller: false };
 }
 
 /** ¿El candidato que ya está en «Por revisar» lo puede abrir este usuario? Si no, sin id. */
@@ -449,8 +472,7 @@ export async function searchContactQuickAction(rawInput: unknown): Promise<Conta
         // AGENT2A-LINKEDIN-SEARCH-ATTACH-EXISTING: «Por revisar» por correo, antes que HubSpot.
         findPendingCandidateByEmail: (email) => findPendingCandidateByEmail(admin, email),
         // Decisión de Bryan (29-10): el duplicado por correo contra HubSpot sigue como estaba.
-        findHubSpotContactByEmail: (email) =>
-          findHubSpotContactMatchByEmail(email, (contact) => isOfferableForUser(admin, internalUserId, contact)),
+        findHubSpotContactByEmail: findHubSpotContactMatchByEmail,
         logUsage: usageLogger(internalUserId, 'linkedin_single'),
         nowIso,
       });
@@ -461,7 +483,8 @@ export async function searchContactQuickAction(rawInput: unknown): Promise<Conta
         findSellUpContactByHubSpotId: (id) => findSellUpContactByHubSpotId(admin, id),
         findCandidateByHubSpotId: (id) => findCandidateByHubSpotId(admin, id),
         findHubSpotContactById: (id) => findHubSpotContactProfileById(id),
-        isHubSpotContactOfferable: (contact) => isOfferableForUser(admin, internalUserId, contact),
+        isHubSpotContactOfferable: (contact) =>
+          isOfferableForUser(internalUserId, contact.ownerId, contact.associatedCompanyId),
         findSellUpContactByEmail: (email) => findSellUpContactByEmail(admin, email),
         findPendingCandidateByEmail: (email) => findPendingCandidateByEmail(admin, email),
         findSellUpContactByLinkedin: (slug) => findSellUpContactByLinkedin(admin, slug),
@@ -474,7 +497,8 @@ export async function searchContactQuickAction(rawInput: unknown): Promise<Conta
         findSellUpContactByEmail: (email) => findSellUpContactByEmail(admin, email),
         findPendingCandidateByEmail: (email) => findPendingCandidateByEmail(admin, email),
         findHubSpotContactByEmail: (email) => findHubSpotContactProfileByEmail(email),
-        isHubSpotContactOfferable: (contact) => isOfferableForUser(admin, internalUserId, contact),
+        isHubSpotContactOfferable: (contact) =>
+          isOfferableForUser(internalUserId, contact.ownerId, contact.associatedCompanyId),
         lookupApollo: (email) => lookupApolloByEmail(email),
         lookupLusha: (email) => lookupLushaByEmail(email),
         findSellUpContactByLinkedin: (slug) => findSellUpContactByLinkedin(admin, slug),
@@ -500,14 +524,11 @@ export async function searchContactQuickAction(rawInput: unknown): Promise<Conta
       if (candidateId) await attachSearchedLinkedinToPendingCandidate(candidateId, searchedLinkedinUrl);
       else if (contactId) await attachSearchedLinkedinToSellUpContact(contactId, searchedLinkedinUrl);
     }
-    const hubspotContactId =
-      found.where === 'hubspot_contact' && found.matchedBy === 'email' ? (found.match.hubspotContactId ?? null) : null;
-    // Es de otro vendedor (LinkedIn: marcado al buscar; correo / ID: el núcleo lo frenó).
-    const hubspotOtherSeller =
-      found.where === 'hubspot_contact' &&
-      (found.match.hubspotOtherSeller === true ||
-        found.message === EMAIL_SEARCH_COPY.hubspotOtherSeller ||
-        found.message === HUBSPOT_ID_SEARCH_COPY.hubspotOtherSeller);
+    const hubspotOffer = await resolveBringFromHubSpotOffer(
+      found.where === 'hubspot_contact' && found.matchedBy === 'email' ? (found.match.hubspotContactId ?? null) : null,
+      internalUserId,
+    );
+    const hubspotContactId = hubspotOffer.hubspotContactId;
     return {
       status: 'already_known',
       where: found.where,
@@ -518,7 +539,13 @@ export async function searchContactQuickAction(rawInput: unknown): Promise<Conta
       candidateId,
       contactId,
       hubspotContactId,
-      hubspotOtherSeller,
+      // Correo o ID: el núcleo ya lo frenó por dueño; el chat da la misma salida.
+      ...(hubspotOffer.ownedByOtherSeller ||
+      (found.where === 'hubspot_contact' &&
+        (found.message === EMAIL_SEARCH_COPY.hubspotOtherSeller ||
+          found.message === HUBSPOT_ID_SEARCH_COPY.hubspotOtherSeller))
+        ? { hubspotOwnedByOtherSeller: true }
+        : {}),
     };
   }
   if (found.status !== 'found') return found;

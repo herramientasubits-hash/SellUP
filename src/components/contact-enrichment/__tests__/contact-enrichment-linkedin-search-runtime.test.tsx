@@ -308,7 +308,7 @@ describe('Panel del agente · Un contacto por LinkedIn, correo o ID de HubSpot',
         message: 'El correo que encontramos ya existe en HubSpot. No se creó un candidato nuevo para no duplicarlo.',
         candidateId: null,
         hubspotContactId: null,
-        hubspotOtherSeller: true,
+        hubspotOwnedByOtherSeller: true,
       },
     ];
     const panel = await openModeAndSend();

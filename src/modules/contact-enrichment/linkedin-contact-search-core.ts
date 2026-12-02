@@ -108,11 +108,6 @@ export interface KnownContactMatch {
    * teléfono desde la ficha del candidato, en vez de dejar al vendedor sin salida.
    */
   hubspotContactId?: string | null;
-  /**
-   * Sólo contactos de HubSpot: es de otro vendedor y el usuario no lo puede traer (no lleva
-   * `hubspotContactId`). El chat le da la salida en vez de un botón que no lleva a nada.
-   */
-  hubspotOtherSeller?: boolean;
 }
 
 export type HubSpotEmailCheck = 'clear' | 'unavailable' | 'skipped_no_email';

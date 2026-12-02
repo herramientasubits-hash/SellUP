@@ -65,6 +65,10 @@ export const OPEN_CONTACT_LABEL = 'Abrir contacto';
  */
 export const BRING_FROM_HUBSPOT_LABEL = 'Traer de HubSpot y revelar teléfono';
 export const BRING_FROM_HUBSPOT_USER_MESSAGE = 'Traer de HubSpot.';
+/** AGENT2A-HUBSPOT-BRING-OWNER-CHECK — el contacto de HubSpot es de otro vendedor. */
+export const HUBSPOT_OTHER_SELLER_NOTE =
+  'En HubSpot este contacto es de otro vendedor, así que no se puede traer a tu «Por revisar».';
+
 export const BRING_FROM_HUBSPOT_HINT =
   'Si en HubSpot no tiene teléfono, tráelo de HubSpot (sin gastar créditos) y revela el teléfono desde su ficha.';
 
@@ -174,7 +178,11 @@ export function linkedinResultMessage(result: Exclude<ContactQuickSearchResult, 
       if (who) parts.push(`Coincide ${where} con: ${who}.`);
       if (result.creditsSpent) parts.push(CREDITS_SPENT_NOTE);
       if (result.hubspotContactId) parts.push(BRING_FROM_HUBSPOT_HINT);
-      else if (result.hubspotOtherSeller) parts.push(HUBSPOT_OTHER_SELLER_WAY_OUT);
+      else if (result.hubspotOwnedByOtherSeller) {
+        // Correo / ID ya lo dicen en su mensaje; LinkedIn no. Siempre, la salida por la ficha.
+        if (!result.message.includes('otro vendedor')) parts.push(HUBSPOT_OTHER_SELLER_NOTE);
+        parts.push(HUBSPOT_OTHER_SELLER_WAY_OUT);
+      }
       return { content: parts.join(' '), tone: 'default' };
     }
     case 'not_found':
