@@ -385,6 +385,11 @@ export interface IdentityCompletionResult {
   linkedinProvider: 'apollo' | 'lusha' | null;
   /** Quién trajo el correo nuevo, si se trajo uno. */
   emailProvider: 'apollo' | 'lusha' | null;
+  /**
+   * Algún proveedor identificó a ESTA persona (aunque no trajera el dato pedido). Separa en la UI
+   * «no la encontramos» de «la encontramos, pero no tiene correo» (Ana Pérez, 02-12).
+   */
+  personFound?: boolean;
 }
 
 function result(
@@ -398,6 +403,7 @@ function result(
     emailAvailable: extra.emailAvailable ?? false,
     providerIdentityAvailable: extra.providerIdentityAvailable ?? false,
     linkedinProvider: extra.linkedinProvider ?? null,
+    ...(extra.personFound ? { personFound: true } : {}),
     emailProvider: extra.emailProvider ?? null,
   };
 }
@@ -529,6 +535,7 @@ export async function runCandidateIdentityCompletion(
   let providerEmailFrom: 'apollo' | 'lusha' | null = null;
   let mismatch = false;
   let anyAnswered = false;
+  let personFound = false;
   let employmentSnapshot: CurrentEmploymentSnapshot | null = null;
   let failure: 'provider_unavailable' | 'provider_error' | null = null;
 
@@ -548,6 +555,7 @@ export async function runCandidateIdentityCompletion(
         mismatch = true;
         return;
       }
+      personFound = true;
       if (provider === 'apollo' && apolloPersonId === null) apolloPersonId = normalizeApolloPersonId(lookup.person.id);
       if (provider === 'apollo' && !employmentSnapshot && lookup.person.currentEmployment) {
         employmentSnapshot = lookup.person.currentEmployment;
@@ -696,6 +704,7 @@ export async function runCandidateIdentityCompletion(
     providerIdentityAvailable: providerIdentityNow(),
     linkedinProvider: newLinkedin ? linkedinProvider : null,
     emailProvider: newEmail ? emailProvider : null,
+    personFound,
   });
 }
 
@@ -713,6 +722,9 @@ export const IDENTITY_COMPLETION_COPY = {
   emailCompleted: 'Correo encontrado y guardado en el candidato.',
   identityCompleted: 'Persona identificada en Apollo.',
   notFound: 'No encontramos a esta persona en los proveedores. No se volverá a ofrecer para no gastar créditos.',
+  /** La persona SÍ apareció, pero sin el dato pedido (Ana Pérez – Ferrero, 02-12). */
+  foundWithoutEmail: 'Encontramos a esta persona, pero ningún proveedor tiene su correo. No se volverá a ofrecer para no gastar créditos.',
+  foundWithoutLinkedin: 'Encontramos a esta persona, pero ningún proveedor tiene su LinkedIn. No se volverá a ofrecer para no gastar créditos.',
   mismatch: 'El proveedor devolvió a una persona con otro nombre. No se guardó nada.',
   companyChange:
     'El correo que encontramos es de otra empresa: parece que esta persona cambió de trabajo. No se guardó en este registro.',
@@ -736,6 +748,7 @@ export function phoneIdentityHelperCopy(channels: readonly IdentityChannel[]): s
 export function identityCompletionMessage(
   status: IdentityCompletionStatus,
   purpose: IdentityCompletionPurpose,
+  options: { personFound?: boolean } = {},
 ): { tone: 'success' | 'info' | 'error'; text: string } {
   switch (status) {
     case 'completed':
@@ -759,6 +772,15 @@ export function identityCompletionMessage(
               : 'Este candidato ya está identificado.',
       };
     case 'not_found':
+      if (options.personFound === true && purpose !== 'phone') {
+        return {
+          tone: 'info',
+          text:
+            purpose === 'email'
+              ? IDENTITY_COMPLETION_COPY.foundWithoutEmail
+              : IDENTITY_COMPLETION_COPY.foundWithoutLinkedin,
+        };
+      }
       return {
         tone: 'info',
         text: purpose === 'phone' ? IDENTITY_COMPLETION_COPY.phoneIdentityNotFound : IDENTITY_COMPLETION_COPY.notFound,

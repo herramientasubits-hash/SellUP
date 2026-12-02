@@ -78,7 +78,10 @@ export function useOfficialContactChannelReveal(contactId: string | null, refres
           ? { channel, tone: 'success', text }
           : result.status === 'not_offered'
             ? { channel, tone: 'info', text: 'Ya no hay nada que revelar aquí. Vuelve a abrir la ficha.' }
-            : { channel, ...identityCompletionMessage(result.status, channel) };
+            : {
+                channel,
+                ...identityCompletionMessage(result.status, channel, { personFound: result.personFound }),
+              };
         setSaid({ contactId, message: next });
         if (next.tone === 'success') toast.success(next.text);
         onRevealed();
