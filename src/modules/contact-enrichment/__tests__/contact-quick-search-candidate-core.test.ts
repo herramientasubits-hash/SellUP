@@ -137,6 +137,49 @@ describe('createQuickSearchCandidate — con empresa', () => {
   });
 });
 
+describe('createQuickSearchCandidate — empresa de otra persona (AGENT2A-QUICK-SEARCH-COMPANY-IN-SCOPE)', () => {
+  const note = {
+    outOfScope: { accountId: 'acc-mx', name: 'British American Tobacco', country: 'México' },
+    message: 'En HubSpot está en British American Tobacco (México), que es de otra persona.',
+  };
+
+  it('con la gemela del usuario: queda asignada y el candidato guarda el motivo', async () => {
+    const { deps, rows, finalized } = makeDeps();
+    const result = await createQuickSearchCandidate(
+      { data: data(), company: HUBSPOT_COMPANY, companyMatchedBy: 'sellup_in_scope_sibling', companyScopeNote: note },
+      deps,
+    );
+    assert.equal(result.ok, true);
+    assert.equal((rows[0].enrichment_metadata.company_auto_assignment as { matched_by: string }).matched_by, 'sellup_in_scope_sibling');
+    assert.deepEqual(rows[0].enrichment_metadata.company_out_of_scope, {
+      account_id: 'acc-mx',
+      name: 'British American Tobacco',
+      country: 'México',
+      message: note.message,
+    });
+    assert.equal(finalized[0].companyMatchedBy, 'sellup_in_scope_sibling');
+  });
+
+  it('sin gemela: candidato «Sin empresa asociada» con el motivo, nunca en la empresa ajena', async () => {
+    const { deps, rows, requested } = makeDeps();
+    const result = await createQuickSearchCandidate(
+      { data: data(), company: null, companyMatchedBy: null, companyScopeNote: note },
+      deps,
+    );
+    assert.equal(result.ok && result.company, null);
+    assert.equal(requested[0].source, 'manual');
+    assert.equal(requested[0].sellupAccountId, undefined);
+    assert.deepEqual(rows[0].enrichment_metadata.company_auto_assignment, { status: 'unassigned' });
+    assert.equal((rows[0].enrichment_metadata.company_out_of_scope as { account_id: string }).account_id, 'acc-mx');
+  });
+
+  it('sin nota ⇒ el candidato no lleva company_out_of_scope', async () => {
+    const { deps, rows } = makeDeps();
+    await createQuickSearchCandidate({ data: data(), company: HUBSPOT_COMPANY, companyMatchedBy: 'hubspot_domain' }, deps);
+    assert.equal('company_out_of_scope' in rows[0].enrichment_metadata, false);
+  });
+});
+
 describe('createQuickSearchCandidate — sin empresa (decisión A: siempre se crea)', () => {
   it('sin coincidencia única ⇒ request «manual» con lo que dice la fuente y candidato sin empresa', async () => {
     const { deps, requested, rows, calls } = makeDeps();
