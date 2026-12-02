@@ -13,6 +13,7 @@
 
 import { getAccountById } from '@/modules/accounts/actions';
 import { getHubSpotPortalId } from '@/server/agents/prospecting-toolkit/hubspot-duplicate-checker';
+import { readAccountHubSpotReviewStatuses } from '@/modules/contact-enrichment/hubspot-contact-review.server';
 import {
   isHubSpotObjectId,
   normalizeLookupQuery,
@@ -110,6 +111,14 @@ async function portalIdOrNull(): Promise<string | null> {
   }
 }
 
+/**
+ * HUBSPOT-RECORD-LINKS — el portal (Hub ID) de la cuenta de HubSpot conectada, para que el
+ * navegador arme enlaces que sí abren el registro. `null` sin conexión o sin Hub ID conocido.
+ */
+export async function lookupHubSpotPortal(): Promise<{ portalId: string | null }> {
+  return { portalId: await portalIdOrNull() };
+}
+
 /** Ficha de consulta de una empresa de HubSpot: sus datos y sus contactos. */
 export async function lookupHubSpotCompany(hubspotCompanyId: unknown): Promise<HubSpotCompanyLookupResult> {
   if (!isHubSpotObjectId(hubspotCompanyId)) return { status: 'not_found' };
@@ -135,8 +144,16 @@ export async function lookupHubSpotContactsForAccount(accountId: unknown): Promi
   const hubspotCompanyId = account.hubspot_company_id;
   if (!isHubSpotObjectId(hubspotCompanyId)) return { status: 'ok', hubspotCompanyId: null, contacts: [], portalId: null };
   try {
-    const [contacts, portalId] = await Promise.all([readHubSpotCompanyContacts(hubspotCompanyId), portalIdOrNull()]);
-    return { status: 'ok', hubspotCompanyId, contacts: await contactHits(contacts), portalId };
+    const [contacts, portalId, reviewStatusById] = await Promise.all([
+      readHubSpotCompanyContacts(hubspotCompanyId),
+      portalIdOrNull(),
+      // Si esta lectura de SellUp falla, el bloque se ve como antes: nada se oculta por error.
+      readAccountHubSpotReviewStatuses(accountId).catch((error: unknown) => {
+        console.warn('[hubspot-lookup] estados de revisión:', error instanceof Error ? error.message : error);
+        return {};
+      }),
+    ]);
+    return { status: 'ok', hubspotCompanyId, contacts: await contactHits(contacts), portalId, reviewStatusById };
   } catch (error) {
     return lookupUnavailable(error, 'contactos de la empresa');
   }

@@ -117,6 +117,12 @@ export interface HubSpotFirstSelection {
    * se volvían a insertar en cada búsqueda y la misma persona quedaba dos veces por revisar.
    */
   skippedAlreadyPending: number;
+  /**
+   * AGENT1-HUBSPOT-CONTACTS-REVIEW (Bryan 01-12) — ya se rechazaron en esta empresa (desde
+   * «Contactos en HubSpot» o desde las colas del 2A): no se vuelven a ofrecer. «Enviar a revisar»
+   * en «Rechazados» los devuelve.
+   */
+  skippedRejected: number;
   /** AGENT2-HUBSPOT-FIRST-OWNERSHIP-1 — contactos de otro vendedor activo en HubSpot. */
   skippedOtherSeller: number;
   /** Con dueño, pero sin directorio de HubSpot para saber si está activo (falla cerrado). */
@@ -140,6 +146,8 @@ export function selectHubSpotFirstCandidates(input: {
   alreadyInRunHubspotIds: ReadonlySet<string>;
   /** IDs de HubSpot que ya esperan revisión en OTRA corrida (búsquedas anteriores). */
   alreadyPendingHubspotIds?: ReadonlySet<string>;
+  /** IDs de HubSpot rechazados en esta empresa (AGENT1-HUBSPOT-CONTACTS-REVIEW). */
+  rejectedHubspotIds?: ReadonlySet<string>;
   /** Sin esto no se filtra por dueño (pruebas antiguas); la etapa siempre lo pasa. */
   ownership?: HubSpotFirstOwnership;
 }): HubSpotFirstSelection {
@@ -160,6 +168,7 @@ export function selectHubSpotFirstCandidates(input: {
     skippedNotRelevant: 0,
     skippedAlreadyInRun: 0,
     skippedAlreadyPending: 0,
+    skippedRejected: 0,
     skippedOtherSeller: 0,
     skippedOwnerUnverified: 0,
   };
@@ -180,6 +189,10 @@ export function selectHubSpotFirstCandidates(input: {
     }
     if (input.alreadyPendingHubspotIds?.has(hubspotId)) {
       result.skippedAlreadyPending += 1;
+      continue;
+    }
+    if (input.rejectedHubspotIds?.has(hubspotId)) {
+      result.skippedRejected += 1;
       continue;
     }
     const ownerVerdict = input.ownership ? hubspotContactOwnerVerdict(contact.ownerId, input.ownership) : 'offer';

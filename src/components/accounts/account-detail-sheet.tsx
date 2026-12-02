@@ -64,19 +64,17 @@ import { PeruSunatLegalValidationBlock } from '@/components/prospect-batches/per
 import type { PeruSunatEnrichmentBlock } from '@/server/prospect-batches/peru-sunat-post-approval-enrichment';
 import { PeruMigoLegalValidationBlock } from '@/components/prospect-batches/peru-migo-legal-validation-block';
 import type { PeMigoApiEnrichmentBlock } from '@/server/prospect-batches/peru-migo-legal-enrichment';
-import { toast } from 'sonner';
 import { hubspotCompanyUrl } from '@/components/contact-enrichment/hubspot-company-url';
 import {
   HubSpotActivitySection,
   HubSpotActivityTimelineItem,
   useHubSpotActivity,
 } from '@/components/hubspot/hubspot-activity';
-import { HubSpotContactsSection, useHubSpotAccountContacts } from '@/components/hubspot/hubspot-contacts-section';
+import { useHubSpotPortalId } from '@/components/hubspot/use-hubspot-portal-id';
 import { AccountOtherSourcesContacts } from './account-other-sources-contacts-section';
+import { AccountHubSpotContactsReview } from './account-hubspot-contacts-review';
 import { HubSpotPropertiesDisclosure } from '@/components/hubspot/hubspot-properties-section';
-import { importHubSpotContact } from '@/modules/hubspot-lookup/actions';
-import { importedContactToastDescription, OPEN_IMPORTED_CONTACT_LABEL } from '@/modules/hubspot-lookup/import-copy';
-import type { HubSpotActivityEntry, HubSpotContactHit } from '@/modules/hubspot-lookup/types';
+import type { HubSpotActivityEntry } from '@/modules/hubspot-lookup/types';
 // Comentarios y alertas (168): los de la empresa y los de sus contactos, en un solo hilo.
 import { useRecordComments } from '@/components/record-comments/use-record-comments';
 import {
@@ -279,35 +277,8 @@ export function AccountDetailSheet({
   // sus contactos de HubSpot que aún no están en SellUp (pestaña Contactos, al abrirla).
   const hubspotCompanyId = open && data?.account.id === accountId ? data?.account.hubspot_company_id ?? null : null;
   const hubspotActivity = useHubSpotActivity('company', hubspotCompanyId);
-  const hubspotContacts = useHubSpotAccountContacts(
-    hubspotCompanyId && accountId ? accountId : null,
-    tab === 'contactos',
-  );
-  const [importingContactId, setImportingContactId] = React.useState<string | null>(null);
-
-  async function handleImportHubSpotContact(contact: HubSpotContactHit) {
-    if (!accountId) return;
-    setImportingContactId(contact.id);
-    try {
-      const res = await importHubSpotContact(contact.id, hubspotCompanyId, accountId);
-      if (!res.success) {
-        toast.error(res.error);
-        return;
-      }
-      // Queda aprobado y con su ficha lista para revelar lo que le falta (Bryan 17-11).
-      const importedId = res.contactId;
-      toast.success(`${contact.fullName} quedó en SellUp`, {
-        description: importedContactToastDescription(res),
-        action: { label: OPEN_IMPORTED_CONTACT_LABEL, onClick: () => openContactDetail(importedId) },
-      });
-      await loadData(accountId);
-      hubspotContacts.reload();
-    } catch {
-      toast.error('No pudimos traer el contacto. Vuelve a intentarlo.');
-    } finally {
-      setImportingContactId(null);
-    }
-  }
+  // HUBSPOT-RECORD-LINKS — portal para los enlaces a HubSpot de esta ficha.
+  const hubspotPortalId = useHubSpotPortalId();
 
   // Con el Agente 3 disponible, preparar el contacto es la acción principal del pie.
   const firstCallOffered = !!data && data.firstCall.enabled && data.account.pipeline_status !== 'archived';
@@ -580,7 +551,7 @@ export function AccountDetailSheet({
                     <HubSpotPropertiesDisclosure
                       kind="company"
                       hubspotId={hubspotCompanyId}
-                      hubspotUrl={hubspotCompanyId ? hubspotCompanyUrl(hubspotCompanyId, null) : null}
+                      hubspotUrl={hubspotCompanyId ? hubspotCompanyUrl(hubspotCompanyId, hubspotPortalId) : null}
                     />
                   </TabsContent>
 
@@ -588,14 +559,16 @@ export function AccountDetailSheet({
                   <TabsContent value="contactos">
                     {(() => {
                       // Orden fijo (Bryan 25-11): Contactos → resumen → otras fuentes → HubSpot.
-                      const hubspotBlock = data.account.hubspot_company_id && hubspotContacts.state && (
+                      // «Contactos en HubSpot» con revisar / aprobar / rechazar (Bryan 01-12).
+                      const hubspotBlock = data.account.hubspot_company_id && (
                         <div className="mt-4">
-                          <HubSpotContactsSection
-                            state={hubspotContacts.state}
-                            onRetry={hubspotContacts.reload}
-                            onlyMissing
-                            onImport={data.account.pipeline_status === 'archived' ? undefined : handleImportHubSpotContact}
-                            importingId={importingContactId}
+                          <AccountHubSpotContactsReview
+                            accountId={data.account.id}
+                            hubspotCompanyId={data.account.hubspot_company_id}
+                            archived={data.account.pipeline_status === 'archived'}
+                            enabled={tab === 'contactos'}
+                            onContactsChanged={() => loadData(data.account.id)}
+                            onOpenContact={openContactDetail}
                           />
                         </div>
                       );
@@ -676,7 +649,7 @@ export function AccountDetailSheet({
                       <HubSpotActivitySection
                         state={hubspotActivity.state}
                         onRetry={hubspotActivity.retry}
-                        hubspotUrl={data.account.hubspot_company_id ? hubspotCompanyUrl(data.account.hubspot_company_id, null) : null}
+                        hubspotUrl={data.account.hubspot_company_id ? hubspotCompanyUrl(data.account.hubspot_company_id, hubspotPortalId) : null}
                         notLinkedHint="Esta empresa todavía no está vinculada a HubSpot: cuando lo esté, su actividad aparecerá aquí."
                       />
                     </div>

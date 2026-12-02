@@ -20,12 +20,15 @@ export interface DuplicateMatchLink {
 export function duplicateMatchLink(
   match: Pick<DuplicateMatch, 'source' | 'matched_id'>,
   matchedAccountId: string | null | undefined,
+  /** HUBSPOT-RECORD-LINKS — portal de HubSpot; sin él no hay ruta válida y no se enlaza. */
+  hubspotPortalId?: string | null,
 ): DuplicateMatchLink | null {
   const id = match.matched_id?.trim();
   if (!id) return null;
 
   if (match.source === 'hubspot') {
-    return { href: hubspotCompanyUrl(id, null), label: 'Ver en HubSpot', external: true };
+    const href = hubspotCompanyUrl(id, hubspotPortalId);
+    return href ? { href, label: 'Ver en HubSpot', external: true } : null;
   }
   if (match.source === 'sellup' && matchedAccountId && id === matchedAccountId) {
     return { href: `/accounts/${encodeURIComponent(id)}`, label: 'Ver empresa en SellUp', external: false };

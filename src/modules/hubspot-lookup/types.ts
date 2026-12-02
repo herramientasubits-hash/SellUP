@@ -45,7 +45,17 @@ export type HubSpotContactLookupResult =
   | HubSpotLookupUnavailable;
 
 export type HubSpotAccountContactsResult =
-  | { status: 'ok'; hubspotCompanyId: string | null; contacts: HubSpotContactHit[]; portalId: string | null }
+  | {
+      status: 'ok';
+      hubspotCompanyId: string | null;
+      contacts: HubSpotContactHit[];
+      portalId: string | null;
+      /**
+       * AGENT1-HUBSPOT-CONTACTS-REVIEW — estado en el 2A de cada contacto en esta empresa (por ID
+       * de HubSpot): por revisar, posible duplicado o rechazado. Vacío si no se pudo leer.
+       */
+      reviewStatusById?: Record<string, 'pending_review' | 'duplicate' | 'rejected'>;
+    }
   | { status: 'not_found' }
   | HubSpotLookupUnavailable;
 

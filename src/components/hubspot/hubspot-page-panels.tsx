@@ -8,22 +8,19 @@
  * cuando su pestaña está abierta (las pestañas sin abrir no se montan).
  *
  *  - Actividad: notas, llamadas, reuniones, tareas, negocios y «Creado en HubSpot».
- *  - Contactos: los de HubSpot que aún no están en SellUp, con «Traer».
+ *  - Contactos: los de HubSpot que aún no están en SellUp, con revisar / aprobar / rechazar.
  *  - Resumen: todos sus datos, plegados («Todos los datos en HubSpot»).
  *
- * Sólo lectura en HubSpot; «Traer» crea el contacto en SellUp (sin teléfono).
+ * Sólo lectura en HubSpot; «Aprobar» crea el contacto en SellUp (sin teléfono).
  */
 
 import * as React from 'react';
-import { toast } from 'sonner';
 import { useRouter } from 'next/navigation';
 import { hubspotCompanyUrl, hubspotContactUrl } from '@/components/contact-enrichment/hubspot-company-url';
-import { importHubSpotContact } from '@/modules/hubspot-lookup/actions';
-import { importedContactToastDescription, OPEN_IMPORTED_CONTACT_LABEL } from '@/modules/hubspot-lookup/import-copy';
-import type { HubSpotContactHit } from '@/modules/hubspot-lookup/types';
+import { AccountHubSpotContactsReview } from '@/components/accounts/account-hubspot-contacts-review';
 import { HubSpotActivitySection, useHubSpotActivity } from './hubspot-activity';
-import { HubSpotContactsSection, useHubSpotAccountContacts } from './hubspot-contacts-section';
 import { HubSpotPropertiesDisclosure } from './hubspot-properties-section';
+import { useHubSpotPortalId } from './use-hubspot-portal-id';
 
 interface AccountHubSpotProps {
   accountId: string;
@@ -33,61 +30,41 @@ interface AccountHubSpotProps {
 /** «Actividad en HubSpot» de la empresa (pestaña Actividad de la página). */
 export function AccountHubSpotActivity({ hubspotCompanyId }: Pick<AccountHubSpotProps, 'hubspotCompanyId'>) {
   const activity = useHubSpotActivity('company', hubspotCompanyId);
+  const portalId = useHubSpotPortalId();
   return (
     <HubSpotActivitySection
       state={activity.state}
       onRetry={activity.retry}
-      hubspotUrl={hubspotCompanyUrl(hubspotCompanyId, null)}
+      hubspotUrl={hubspotCompanyUrl(hubspotCompanyId, portalId)}
     />
   );
 }
 
-/** Contactos de HubSpot que aún no están en SellUp, con «Traer» (pestaña Contactos). */
+/**
+ * Contactos de HubSpot que aún no están en SellUp (pestaña Contactos), con revisar / aprobar /
+ * rechazar como en «Contactos de otras fuentes» (Bryan 01-12). Es la misma pieza del panel.
+ */
 export function AccountHubSpotContacts({ accountId, hubspotCompanyId, archived }: AccountHubSpotProps & { archived: boolean }) {
   const router = useRouter();
-  const contacts = useHubSpotAccountContacts(accountId, true);
-  const [importingId, setImportingId] = React.useState<string | null>(null);
-
-  async function handleImport(contact: HubSpotContactHit) {
-    setImportingId(contact.id);
-    try {
-      const res = await importHubSpotContact(contact.id, hubspotCompanyId, accountId);
-      if (!res.success) {
-        toast.error(res.error);
-        return;
-      }
-      const importedId = res.contactId;
-      toast.success(`${contact.fullName} quedó en SellUp`, {
-        description: importedContactToastDescription(res),
-        action: { label: OPEN_IMPORTED_CONTACT_LABEL, onClick: () => router.push(`/contacts/${importedId}`) },
-      });
-      router.refresh();
-      contacts.reload();
-    } catch {
-      toast.error('No pudimos traer el contacto. Vuelve a intentarlo.');
-    } finally {
-      setImportingId(null);
-    }
-  }
-
   return (
-    <HubSpotContactsSection
-      state={contacts.state ?? { status: 'loading' }}
-      onRetry={contacts.reload}
-      onlyMissing
-      onImport={archived ? undefined : handleImport}
-      importingId={importingId}
+    <AccountHubSpotContactsReview
+      accountId={accountId}
+      hubspotCompanyId={hubspotCompanyId}
+      archived={archived}
+      onContactsChanged={() => router.refresh()}
+      onOpenContact={(contactId) => router.push(`/contacts/${contactId}`)}
     />
   );
 }
 
 /** Todos los datos de HubSpot de la empresa, plegados al final del Resumen. */
 export function AccountHubSpotData({ hubspotCompanyId }: Pick<AccountHubSpotProps, 'hubspotCompanyId'>) {
+  const portalId = useHubSpotPortalId();
   return (
     <HubSpotPropertiesDisclosure
       kind="company"
       hubspotId={hubspotCompanyId}
-      hubspotUrl={hubspotCompanyUrl(hubspotCompanyId, null)}
+      hubspotUrl={hubspotCompanyUrl(hubspotCompanyId, portalId)}
     />
   );
 }
@@ -95,22 +72,24 @@ export function AccountHubSpotData({ hubspotCompanyId }: Pick<AccountHubSpotProp
 /** «Actividad en HubSpot» de un contacto (pestaña Actividad de su página). */
 export function ContactHubSpotActivity({ hubspotContactId }: { hubspotContactId: string }) {
   const activity = useHubSpotActivity('contact', hubspotContactId);
+  const portalId = useHubSpotPortalId();
   return (
     <HubSpotActivitySection
       state={activity.state}
       onRetry={activity.retry}
-      hubspotUrl={hubspotContactUrl(hubspotContactId, null)}
+      hubspotUrl={hubspotContactUrl(hubspotContactId, portalId)}
     />
   );
 }
 
 /** Todos los datos de HubSpot de un contacto, plegados al final del Resumen de su página. */
 export function ContactHubSpotData({ hubspotContactId }: { hubspotContactId: string }) {
+  const portalId = useHubSpotPortalId();
   return (
     <HubSpotPropertiesDisclosure
       kind="contact"
       hubspotId={hubspotContactId}
-      hubspotUrl={hubspotContactUrl(hubspotContactId, null)}
+      hubspotUrl={hubspotContactUrl(hubspotContactId, portalId)}
     />
   );
 }

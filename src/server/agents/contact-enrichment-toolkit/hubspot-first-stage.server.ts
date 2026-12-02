@@ -32,6 +32,11 @@ export interface HubSpotFirstStageDeps {
    * corrida. Falla abierto: si no se puede leer, se comporta como antes (no se omite nadie).
    */
   loadPendingHubspotIdsElsewhere?: (attemptId: string, hubspotIds: readonly string[]) => Promise<Set<string>>;
+  /**
+   * AGENT1-HUBSPOT-CONTACTS-REVIEW — de estos IDs de HubSpot, cuáles ya se rechazaron en esta
+   * empresa. Falla abierto: si no se puede leer, no se omite a nadie.
+   */
+  loadRejectedHubspotIdsForAccount?: (accountId: string, hubspotIds: readonly string[]) => Promise<Set<string>>;
   insertRows?: (attemptId: string, rows: HubSpotFirstCandidateRow[]) => Promise<{ error?: string }>;
   /** AGENT2-HUBSPOT-FIRST-OWNERSHIP-1 — dueño de HubSpot del vendedor y directorio de dueños. */
   resolveOwnership?: (triggeredBy: string | null, accountId?: string | null) => Promise<HubSpotFirstOwnership>;
@@ -130,6 +135,8 @@ export interface HubSpotFirstBreakdown {
   alreadyInRun: number;
   /** Ya estaban en «Por revisar» de una búsqueda anterior: no se duplican. */
   alreadyPending: number;
+  /** Ya se rechazaron en esta empresa: no se vuelven a ofrecer. */
+  rejected?: number;
 }
 
 async function defaultLoadRunRef(attemptId: string): Promise<HubSpotFirstRunRef | null> {
@@ -186,6 +193,34 @@ async function defaultLoadPendingHubspotIdsElsewhere(
   return found;
 }
 
+/**
+ * IDs de HubSpot rechazados (`discarded`) en esta empresa: candidatos de HubSpot cuya búsqueda es
+ * de la empresa (incluye la corrida interna de «Contactos en HubSpot»).
+ */
+async function defaultLoadRejectedHubspotIdsForAccount(
+  accountId: string,
+  hubspotIds: readonly string[],
+): Promise<Set<string>> {
+  const admin = createSupabaseAdminClient();
+  const found = new Set<string>();
+  const unique = [...new Set(hubspotIds.filter((id) => id.trim().length > 0))];
+  for (let i = 0; i < unique.length; i += PENDING_LOOKUP_CHUNK) {
+    const chunk = unique.slice(i, i + PENDING_LOOKUP_CHUNK);
+    const { data, error } = await admin
+      .from('contact_enrichment_candidates')
+      .select('source_contact_id, run:contact_enrichment_runs!inner ( account_id )')
+      .eq('source', 'hubspot')
+      .eq('status', 'discarded')
+      .eq('run.account_id', accountId)
+      .in('source_contact_id', chunk);
+    if (error) throw new Error(error.message);
+    for (const row of data ?? []) {
+      if (row.source_contact_id) found.add(String(row.source_contact_id));
+    }
+  }
+  return found;
+}
+
 async function defaultInsertRows(
   attemptId: string,
   rows: Array<HubSpotFirstCandidateRow & { created_at?: string }>,
@@ -208,6 +243,7 @@ export async function runHubSpotFirstStage(
     loadRunHubspotCandidates = defaultLoadRunHubspotCandidates,
     insertRows = defaultInsertRows,
     loadPendingHubspotIdsElsewhere = defaultLoadPendingHubspotIdsElsewhere,
+    loadRejectedHubspotIdsForAccount = defaultLoadRejectedHubspotIdsForAccount,
     resolveOwnership = defaultResolveOwnership,
     now = Date.now,
   } = deps;
@@ -230,11 +266,18 @@ export async function runHubSpotFirstStage(
       input.attemptId,
       snapshot.hubspot.contacts.map((c) => c.id?.trim() ?? '').filter((id) => id.length > 0),
     ).catch(() => new Set<string>());
+    const rejectedHubspotIds = ref.accountId
+      ? await loadRejectedHubspotIdsForAccount(
+          ref.accountId,
+          snapshot.hubspot.contacts.map((c) => c.id?.trim() ?? '').filter((id) => id.length > 0),
+        ).catch(() => new Set<string>())
+      : new Set<string>();
     const selection = selectHubSpotFirstCandidates({
       hubspotContacts: snapshot.hubspot.contacts,
       sellupContacts: snapshot.sellup.contacts,
       alreadyInRunHubspotIds: new Set(inRun.map((c) => c.hubspotId)),
       alreadyPendingHubspotIds,
+      rejectedHubspotIds,
       ownership,
     });
 
@@ -260,6 +303,8 @@ export async function runHubSpotFirstStage(
         noName: selection.skippedNoName,
         alreadyInRun: selection.skippedAlreadyInRun,
         alreadyPending: selection.skippedAlreadyPending,
+        // Sólo cuando hubo: el desglose guardado conserva su forma de siempre.
+        ...(selection.skippedRejected > 0 ? { rejected: selection.skippedRejected } : {}),
       },
     };
   } catch (err) {

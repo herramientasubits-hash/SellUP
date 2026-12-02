@@ -31,6 +31,7 @@ import {
   EmptyCell,
   ExternalIconLink,
   ExternalLinkCell,
+  HubSpotRecordCell,
   RowTitleButton,
 } from '@/components/shared/table-cells';
 import { ContactCandidateDetailSheet } from '@/components/contact-enrichment/contact-candidate-detail-sheet';
@@ -531,13 +532,11 @@ function HubspotCompanyIdCell({
   const companyId = candidate.hubspot_company_id?.trim();
   if (!companyId) return <EmptyCell label="No existe en HubSpot" />;
   return (
-    <ExternalLinkCell
+    <HubSpotRecordCell
+      recordId={companyId}
       href={hubspotCompanyUrl(companyId, portalId)}
       label={`Abrir ${candidate.company_name ?? 'la empresa'} en HubSpot`}
-      className="tabular-nums"
-    >
-      {companyId}
-    </ExternalLinkCell>
+    />
   );
 }
 

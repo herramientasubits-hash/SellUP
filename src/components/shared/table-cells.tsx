@@ -126,6 +126,29 @@ export function ExternalLinkCell({ href, children, icon: Icon, label, className 
   );
 }
 
+/**
+ * HUBSPOT-RECORD-LINKS — ID de un registro de HubSpot: enlace si se conoce la ruta del registro
+ * (hace falta el portal); si no, el ID como texto, para no mandar a una página que no abre nada.
+ */
+export function HubSpotRecordCell({
+  recordId,
+  href,
+  label,
+}: {
+  recordId: string;
+  href: string | null;
+  label: string;
+}) {
+  if (!href) {
+    return <span className="truncate text-xs tabular-nums text-muted-foreground">{recordId}</span>;
+  }
+  return (
+    <ExternalLinkCell href={href} label={label} className="tabular-nums">
+      {recordId}
+    </ExternalLinkCell>
+  );
+}
+
 interface RowTitleButtonProps {
   children: ReactNode;
   onClick: () => void;
