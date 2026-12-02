@@ -31,6 +31,9 @@ import {
   findHubSpotContactProfileByEmail,
   findHubSpotContactProfileById,
 } from '@/server/integrations/hubspot-contact-sync';
+import { isHubSpotContactOfferableForUser } from './hubspot-contact-offer-core';
+import { EMAIL_SEARCH_COPY } from './email-contact-search-core';
+import { HUBSPOT_ID_SEARCH_COPY } from './hubspot-contact-id-search-core';
 import { createContactEnrichmentAttempt } from '@/server/agents/contact-enrichment-toolkit/contact-enrichment-attempt-creator';
 import {
   defaultGetHubSpotCompanyById,
@@ -364,10 +367,36 @@ function usageLogger(internalUserId: string, entryMode: ContactSearchEntryMode) 
  * Misma regla de dueño que «Primero HubSpot»: un contacto de otro vendedor activo no se ofrece.
  * Sin dueño ⇒ se ofrece sin preguntar a nadie.
  */
-async function isOfferableForUser(internalUserId: string, ownerId: string | null): Promise<boolean> {
-  if (!ownerId) return true;
-  const ownership = await resolveHubSpotFirstOwnership(internalUserId, null);
-  return isOfferableHubSpotContact(ownerId, ownership);
+async function isOfferableForUser(
+  internalUserId: string,
+  ownerId: string | null,
+  associatedCompanyId: string | null = null,
+): Promise<boolean> {
+  // AGENT2A-HUBSPOT-CONTACT-OFFER-ACCOUNT-OWNER (QA Prod 02-12, Anto Yannone · BAT): si la empresa
+  // del contacto ya es una ficha de SellUp del usuario o su equipo, se ofrece aunque en HubSpot
+  // lo tenga otro vendedor (como «Contactos en HubSpot» de la ficha).
+  return isHubSpotContactOfferableForUser(
+    { ownerId, associatedCompanyId },
+    {
+      async findAccountIdByHubSpotCompanyId(hubspotCompanyId) {
+        const { data, error } = await getServiceRoleClient()
+          .from('accounts')
+          .select('id')
+          .eq('hubspot_company_id', hubspotCompanyId)
+          .is('archived_at', null)
+          .order('created_at', { ascending: true })
+          .limit(1)
+          .maybeSingle();
+        if (error) throw new Error('quick_search_account_by_hubspot_company_failed');
+        return (data?.id as string | undefined) ?? null;
+      },
+      canActOnAccount,
+      async isOfferableByOwnerRule(owner, accountId) {
+        const ownership = await resolveHubSpotFirstOwnership(internalUserId, accountId);
+        return isOfferableHubSpotContact(owner, ownership);
+      },
+    },
+  );
 }
 
 /**
@@ -382,7 +411,7 @@ async function resolveBringFromHubSpotOffer(
   if (!hubspotContactId) return { hubspotContactId: null, ownedByOtherSeller: false };
   try {
     const profile = await findHubSpotContactProfileById(hubspotContactId);
-    if (profile && !(await isOfferableForUser(internalUserId, profile.ownerId))) {
+    if (profile && !(await isOfferableForUser(internalUserId, profile.ownerId, profile.associatedCompanyId))) {
       return { hubspotContactId: null, ownedByOtherSeller: true };
     }
   } catch {
@@ -454,7 +483,8 @@ export async function searchContactQuickAction(rawInput: unknown): Promise<Conta
         findSellUpContactByHubSpotId: (id) => findSellUpContactByHubSpotId(admin, id),
         findCandidateByHubSpotId: (id) => findCandidateByHubSpotId(admin, id),
         findHubSpotContactById: (id) => findHubSpotContactProfileById(id),
-        isHubSpotContactOfferable: (contact) => isOfferableForUser(internalUserId, contact.ownerId),
+        isHubSpotContactOfferable: (contact) =>
+          isOfferableForUser(internalUserId, contact.ownerId, contact.associatedCompanyId),
         findSellUpContactByEmail: (email) => findSellUpContactByEmail(admin, email),
         findPendingCandidateByEmail: (email) => findPendingCandidateByEmail(admin, email),
         findSellUpContactByLinkedin: (slug) => findSellUpContactByLinkedin(admin, slug),
@@ -467,7 +497,8 @@ export async function searchContactQuickAction(rawInput: unknown): Promise<Conta
         findSellUpContactByEmail: (email) => findSellUpContactByEmail(admin, email),
         findPendingCandidateByEmail: (email) => findPendingCandidateByEmail(admin, email),
         findHubSpotContactByEmail: (email) => findHubSpotContactProfileByEmail(email),
-        isHubSpotContactOfferable: (contact) => isOfferableForUser(internalUserId, contact.ownerId),
+        isHubSpotContactOfferable: (contact) =>
+          isOfferableForUser(internalUserId, contact.ownerId, contact.associatedCompanyId),
         lookupApollo: (email) => lookupApolloByEmail(email),
         lookupLusha: (email) => lookupLushaByEmail(email),
         findSellUpContactByLinkedin: (slug) => findSellUpContactByLinkedin(admin, slug),
@@ -508,7 +539,13 @@ export async function searchContactQuickAction(rawInput: unknown): Promise<Conta
       candidateId,
       contactId,
       hubspotContactId,
-      ...(hubspotOffer.ownedByOtherSeller ? { hubspotOwnedByOtherSeller: true } : {}),
+      // Correo o ID: el núcleo ya lo frenó por dueño; el chat da la misma salida.
+      ...(hubspotOffer.ownedByOtherSeller ||
+      (found.where === 'hubspot_contact' &&
+        (found.message === EMAIL_SEARCH_COPY.hubspotOtherSeller ||
+          found.message === HUBSPOT_ID_SEARCH_COPY.hubspotOtherSeller))
+        ? { hubspotOwnedByOtherSeller: true }
+        : {}),
     };
   }
   if (found.status !== 'found') return found;
