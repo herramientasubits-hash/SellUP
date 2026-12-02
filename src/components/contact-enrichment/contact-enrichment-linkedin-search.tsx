@@ -35,6 +35,7 @@ import {
   type ContactQuickSearchResult,
 } from '@/modules/contact-enrichment/linkedin-contact-search-actions';
 import type { LinkedinSearchPreview } from '@/modules/contact-enrichment/linkedin-contact-search-core';
+import { HUBSPOT_OTHER_SELLER_WAY_OUT } from '@/modules/contact-enrichment/hubspot-contact-offer-core';
 import type { ContactEnrichmentChatWizardHandle } from './contact-enrichment-chat-wizard';
 
 // ── Copy ──────────────────────────────────────────────────────────────────────
@@ -173,6 +174,7 @@ export function linkedinResultMessage(result: Exclude<ContactQuickSearchResult, 
       if (who) parts.push(`Coincide ${where} con: ${who}.`);
       if (result.creditsSpent) parts.push(CREDITS_SPENT_NOTE);
       if (result.hubspotContactId) parts.push(BRING_FROM_HUBSPOT_HINT);
+      else if (result.hubspotOtherSeller) parts.push(HUBSPOT_OTHER_SELLER_WAY_OUT);
       return { content: parts.join(' '), tone: 'default' };
     }
     case 'not_found':

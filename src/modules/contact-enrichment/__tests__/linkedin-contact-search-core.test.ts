@@ -336,3 +336,67 @@ describe('searchContactByLinkedin — el email encontrado contra SellUp y HubSpo
     assert.equal(result.data.profile.linkedinUrl, CANONICAL);
   });
 });
+
+// ── AGENT2A-HUBSPOT-CONTACT-OFFER-ACCOUNT-OWNER (QA en Prod 02-12, Anto Yannone · BAT) ───────
+
+import { isHubSpotContactOfferableForUser, type HubSpotContactOfferDeps } from '../hubspot-contact-offer-core';
+
+function offerDeps(input: {
+  accountByCompany?: Record<string, string>;
+  inScope?: string[];
+  ownerRule?: boolean;
+  failLookup?: boolean;
+}): { deps: HubSpotContactOfferDeps; ownerRuleCalls: Array<[string, string | null]> } {
+  const ownerRuleCalls: Array<[string, string | null]> = [];
+  return {
+    ownerRuleCalls,
+    deps: {
+      findAccountIdByHubSpotCompanyId: async (id) => {
+        if (input.failLookup) throw new Error('boom');
+        return input.accountByCompany?.[id] ?? null;
+      },
+      canActOnAccount: async (id) => (input.inScope ?? []).includes(id),
+      isOfferableByOwnerRule: async (ownerId, accountId) => {
+        ownerRuleCalls.push([ownerId, accountId]);
+        return input.ownerRule ?? false;
+      },
+    },
+  };
+}
+
+describe('isHubSpotContactOfferableForUser — quién puede traer un contacto de HubSpot', () => {
+  it('sin dueño en HubSpot ⇒ se ofrece sin consultar nada', async () => {
+    const { deps, ownerRuleCalls } = offerDeps({});
+    assert.equal(await isHubSpotContactOfferableForUser({ ownerId: null, associatedCompanyId: 'hs-co' }, deps), true);
+    assert.deepEqual(ownerRuleCalls, []);
+  });
+
+  it('la empresa asociada es una ficha suya (o de su equipo) ⇒ se ofrece aunque el dueño sea otro', async () => {
+    const { deps, ownerRuleCalls } = offerDeps({ accountByCompany: { 'hs-co': 'acc-co' }, inScope: ['acc-co'] });
+    assert.equal(await isHubSpotContactOfferableForUser({ ownerId: 'owner-x', associatedCompanyId: 'hs-co' }, deps), true);
+    assert.deepEqual(ownerRuleCalls, []);
+  });
+
+  it('ficha de otra persona ⇒ regla de dueño, con la ficha para que cuente su responsable', async () => {
+    const { deps, ownerRuleCalls } = offerDeps({ accountByCompany: { 'hs-mx': 'acc-mx' }, inScope: [], ownerRule: false });
+    assert.equal(await isHubSpotContactOfferableForUser({ ownerId: 'owner-x', associatedCompanyId: 'hs-mx' }, deps), false);
+    assert.deepEqual(ownerRuleCalls, [['owner-x', 'acc-mx']]);
+  });
+
+  it('empresa que no está en SellUp ⇒ regla de dueño sin ficha', async () => {
+    const { deps, ownerRuleCalls } = offerDeps({ ownerRule: true });
+    assert.equal(await isHubSpotContactOfferableForUser({ ownerId: 'owner-me', associatedCompanyId: 'hs-new' }, deps), true);
+    assert.deepEqual(ownerRuleCalls, [['owner-me', null]]);
+  });
+
+  it('sin empresa asociada ⇒ regla de dueño sin ficha', async () => {
+    const { deps, ownerRuleCalls } = offerDeps({ ownerRule: false });
+    assert.equal(await isHubSpotContactOfferableForUser({ ownerId: 'owner-x', associatedCompanyId: null }, deps), false);
+    assert.deepEqual(ownerRuleCalls, [['owner-x', null]]);
+  });
+
+  it('si algo falla al decidir ⇒ no se ofrece (falla cerrado)', async () => {
+    const { deps } = offerDeps({ failLookup: true, ownerRule: true });
+    assert.equal(await isHubSpotContactOfferableForUser({ ownerId: 'owner-x', associatedCompanyId: 'hs-co' }, deps), false);
+  });
+});
