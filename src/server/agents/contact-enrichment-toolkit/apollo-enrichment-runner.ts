@@ -41,6 +41,11 @@ import { checkCompanyConsistency } from './company-consistency-checker';
 import { buildCompanySearchIdentity, companySearchIdentityTrace, type CompanySearchIdentity } from './company-search-identity';
 import { loadCompanySearchIdentity } from './company-search-identity.server';
 import {
+  recoverApolloContactFromDiscarded,
+  type PreviousDiscardedCandidate,
+} from './discarded-candidate-recovery';
+import { findDiscardedCandidateElsewhere } from './discarded-candidate-recovery.server';
+import {
   CURRENT_EMPLOYMENT_METADATA_KEY,
   CURRENT_EMPLOYMENT_SNAPSHOT_KEY,
   assessCurrentEmployment,
@@ -300,9 +305,32 @@ export interface ApolloEnrichmentRunnerDeps {
    * industria). Por defecto se lee de la cuenta; si falla, queda el dominio de la corrida.
    */
   loadSearchIdentity?: (run: ContactEnrichmentRunRow) => Promise<CompanySearchIdentity>;
+  /**
+   * 6.6 en Apollo (02-12) — la misma persona descartada en OTRA empresa (ID de Apollo, LinkedIn
+   * o correo). Lectura sola; si falla, se sigue como si no hubiera registro anterior.
+   */
+  findDiscardedElsewhere?: (input: {
+    accountId: string | null;
+    apolloPersonId?: string | null;
+    linkedinUrl?: string | null;
+    email?: string | null;
+  }) => Promise<PreviousDiscardedCandidate | null>;
 }
 
 // ── Implementaciones por defecto (DB real) ─────────────────────
+
+async function defaultFindDiscardedElsewhere(input: {
+  accountId: string | null;
+  apolloPersonId?: string | null;
+  linkedinUrl?: string | null;
+  email?: string | null;
+}): Promise<PreviousDiscardedCandidate | null> {
+  try {
+    return await findDiscardedCandidateElsewhere(getAdminClient(), input);
+  } catch {
+    return null;
+  }
+}
 
 async function defaultLoadSearchIdentity(run: ContactEnrichmentRunRow): Promise<CompanySearchIdentity> {
   try {
@@ -405,6 +433,10 @@ interface RelevanceFilterSummary {
 interface ContactCompletionSummary {
   /** AGENT2-KNOWN-CONTACT-PRECHECK-1 — no completados porque ya eran contacto de la empresa. */
   skipped_already_known_count: number;
+  /** 6.6 en Apollo — personas descartadas antes en otra empresa (datos recuperados). */
+  recovered_from_other_account_count?: number;
+  /** 6.6 en Apollo — correo anterior de ESTA empresa reutilizado: `people/match` no se pagó. */
+  enrich_skipped_by_recovery?: number;
   /** AGENT2A-APOLLO-LOCAL-COMPLETION-1 — no completados por ser de fuera del país/región. */
   skipped_non_local_count: number;
   eligible_count: number;
@@ -628,12 +660,25 @@ function buildSummary(
  *  - skipped/error → status + motivo.
  *  - sin intento (no seleccionado) → skipped/not_selected_for_completion.
  */
+/** Motivo del «completado» que no llamó a Apollo: el correo salió de un descartado (6.6). */
+const RECOVERED_FROM_DISCARDED_REASON = 'recovered_from_discarded';
+
 function buildCompletionMetadata(
   res: CompleteContactResult | undefined,
   hadActionableChannel: boolean,
 ): Record<string, unknown> {
   if (!res) {
     return { status: 'skipped', reason: 'not_selected_for_completion' };
+  }
+  if (res.status === 'completed' && res.reason === RECOVERED_FROM_DISCARDED_REASON) {
+    return {
+      status: 'completed',
+      provider: 'sellup',
+      operation: 'discarded_candidate_recovery',
+      completed_fields: res.completedFields,
+      had_actionable_channel: hadActionableChannel,
+      credits_charged: 0,
+    };
   }
   if (res.status === 'completed') {
     return {
@@ -698,6 +743,7 @@ export async function executeContactEnrichmentApolloRun(
     updateAgentRun = updateAgentRunRecord,
     loadKnownProviderIdentities = readKnownProviderNativeIdentities,
     loadSearchIdentity = defaultLoadSearchIdentity,
+    findDiscardedElsewhere = defaultFindDiscardedElsewhere,
   } = deps;
 
   const startMs = Date.now();
@@ -1105,6 +1151,46 @@ export async function executeContactEnrichmentApolloRun(
   // Actualizar relevance_filter con los insufficient enviados a completion.
   relevanceFilter.sent_to_completion_from_insufficient_count = selectedInsufficients.length;
 
+  // 7a. 6.6 en Apollo (02-12) — ANTES del tope de créditos: si la persona fue descartada en OTRA
+  //     empresa y su correo anterior es de ESTA (dominio exacto), se usa ese correo y NO se paga
+  //     `people/match`. Si el correo anterior no es de esta empresa, queda como secundario y se
+  //     paga como siempre. El descartado no se toca; los teléfonos no se copian.
+  const recoveryMetadataByContact = new Map<NormalizedApolloContact, Record<string, unknown>>();
+  const recoveredCompletions = new Map<NormalizedApolloContact, CompleteContactResult>();
+  const recoveryNowIso = new Date().toISOString();
+  for (const item of allForCompletion) {
+    const previous = await findDiscardedElsewhere({
+      accountId: run.account_id ?? null,
+      apolloPersonId: item.contact.sourceContactId,
+      linkedinUrl: item.contact.linkedinUrl,
+      email: item.contact.email,
+    }).catch(() => null);
+    if (!previous) continue;
+    const recovery = recoverApolloContactFromDiscarded({
+      contact: item.contact,
+      previous,
+      domains: companyDomains,
+      nowIso: recoveryNowIso,
+    });
+    recoveryMetadataByContact.set(item.contact, recovery.metadata);
+    if (!recovery.reuseEmail) continue;
+    const recoveredContact: NormalizedApolloContact = {
+      ...item.contact,
+      email: recovery.email,
+      linkedinUrl: recovery.linkedinUrl,
+    };
+    recoveredCompletions.set(item.contact, {
+      status: 'completed',
+      contact: recoveredContact,
+      completedFields: recovery.recoveredFields.filter((f) => f === 'email' || f === 'linkedin_url'),
+      wasActionableBefore: false,
+      isActionableAfter: isActionableContactCandidate(recoveredContact, item.relevance.relevanceStatus),
+      reason: RECOVERED_FROM_DISCARDED_REASON,
+    });
+  }
+  // Sólo se paga `people/match` por quien no se recuperó con correo de esta empresa.
+  const toPay = allForCompletion.filter((item) => !recoveredCompletions.has(item.contact));
+
   const searchBudgetExceeded = apollo.searchGuardrail?.blocked_by_search_budget ?? false;
 
   const guardrail: CompletionCostGuardrailResult = searchBudgetExceeded
@@ -1114,18 +1200,20 @@ export async function executeContactEnrichmentApolloRun(
         maxCredits: MAX_COMPLETION_CREDITS_PER_RUN,
         blockedReason: 'search_budget_exceeded',
       }
-    : checkCompletionCostGuardrail(allForCompletion.length, {
+    : checkCompletionCostGuardrail(toPay.length, {
         phoneEnabled: PHONE_COMPLETION_ENABLED,
         maxCreditsPerRun: MAX_COMPLETION_CREDITS_PER_RUN,
       });
 
-  const completionByContact = new Map<NormalizedApolloContact, CompleteContactResult>();
+  const completionByContact = new Map<NormalizedApolloContact, CompleteContactResult>(recoveredCompletions);
   let completionCredits = 0;
   let creditsEmail = 0;
   let creditsPhone = 0;
 
   const completionSummary: ContactCompletionSummary = {
     skipped_already_known_count: skippedAlreadyKnown,
+    recovered_from_other_account_count: recoveryMetadataByContact.size,
+    enrich_skipped_by_recovery: recoveredCompletions.size,
     skipped_non_local_count: skippedNonLocal,
     eligible_count: selected.length,
     eligible_from_insufficient_data_count: selectedInsufficients.length,
@@ -1146,7 +1234,7 @@ export async function executeContactEnrichmentApolloRun(
       actual_credits_email: 0,
       actual_credits_phone: 0,
       actual_credits_total: 0,
-      blocked_profiles_count: guardrail.allowed ? 0 : allForCompletion.length,
+      blocked_profiles_count: guardrail.allowed ? 0 : toPay.length,
     },
   };
 
@@ -1166,7 +1254,7 @@ export async function executeContactEnrichmentApolloRun(
   };
 
   if (guardrail.allowed) {
-    for (const item of allForCompletion) {
+    for (const item of toPay) {
       const res = await completeContact({
         candidate: item.contact,
         companyName: run.company_name,
@@ -1232,7 +1320,7 @@ export async function executeContactEnrichmentApolloRun(
     }
   } else {
     // Guardrail bloqueó — todos los seleccionados quedan sin intentar.
-    completionSummary.skipped_count = allForCompletion.length;
+    completionSummary.skipped_count = toPay.length;
   }
 
   // All non-phone completion credits are attributed to email/basic data lookup
@@ -1260,6 +1348,7 @@ export async function executeContactEnrichmentApolloRun(
       ...finalContact,
       enrichmentMetadata: {
         ...finalContact.enrichmentMetadata,
+        ...(recoveryMetadataByContact.get(item.contact) ?? {}),
         relevance: relevanceMetadata(item.relevance),
         apollo_search_attempt: chosenAttempt,
         completion: buildCompletionMetadata(res, true),
@@ -1293,6 +1382,7 @@ export async function executeContactEnrichmentApolloRun(
       ...res.contact,
       enrichmentMetadata: {
         ...res.contact.enrichmentMetadata,
+        ...(recoveryMetadataByContact.get(item.contact) ?? {}),
         relevance: relevanceMetadata(item.relevance),
         apollo_search_attempt: chosenAttempt,
         // FIX 17A.8E: hadActionableChannel debe ser true porque res.isActionableAfter === true.

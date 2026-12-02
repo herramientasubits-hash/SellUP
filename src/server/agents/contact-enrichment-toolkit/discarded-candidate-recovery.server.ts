@@ -1,7 +1,7 @@
 // Agente 2A — busca a la misma persona descartada en OTRA empresa (6.6) y lo que ya estaba
 // revelado de ella. Lectura sola: no escribe, no llama a proveedores, no cobra.
 //
-// Misma persona = mismo ID de Lusha, mismo perfil de LinkedIn (`/in/<nombre>` EXACTO, sin
+// Misma persona = mismo ID de Lusha, mismo ID de Apollo, mismo perfil de LinkedIn (`/in/<nombre>` EXACTO, sin
 // importar `http`/`https`/`www`/barra final) o mismo correo (exacto). Sólo cuentan los
 // candidatos `discarded` cuya búsqueda es de OTRA empresa (account_id distinto): en la misma
 // empresa el descarte se respeta (6.5) y la persona no vuelve a salir. Los descartes cuyo motivo
@@ -53,6 +53,8 @@ export async function findDiscardedCandidateElsewhere(
   input: {
     accountId: string | null;
     lushaContactId?: string | null;
+    /** ID de persona de Apollo (`apollo_person_id`, o `source_contact_id` de un candidato Apollo). */
+    apolloPersonId?: string | null;
     linkedinUrl?: string | null;
     email?: string | null;
   },
@@ -60,6 +62,9 @@ export async function findDiscardedCandidateElsewhere(
   // Sin empresa de SellUp no hay «otra empresa» que comparar: no se recupera.
   if (!input.accountId) return null;
   const lushaId = input.lushaContactId?.trim() || null;
+  // Sólo IDs con forma de ID de Apollo (se usan en un filtro `eq`, nunca en un patrón).
+  const rawApolloId = input.apolloPersonId?.trim() || null;
+  const apolloId = rawApolloId && /^[A-Za-z0-9_-]{6,64}$/.test(rawApolloId) ? rawApolloId : null;
   const lKey = linkedinProfileKey(input.linkedinUrl);
   const eKey = input.email?.trim().toLowerCase() || null;
   const rows: Row[] = [];
@@ -74,6 +79,10 @@ export async function findDiscardedCandidateElsewhere(
         .order('updated_at', { ascending: false })
         .limit(QUERY_LIMIT);
     if (lushaId) queries.push(base().eq('source', 'lusha').eq('source_contact_id', lushaId));
+    if (apolloId) {
+      queries.push(base().eq('apollo_person_id', apolloId));
+      queries.push(base().eq('source', 'apollo').eq('source_contact_id', apolloId));
+    }
     if (lKey) queries.push(base().ilike('linkedin_url', `%linkedin.com/in/${escapeLikePattern(lKey)}%`));
     if (eKey) queries.push(base().ilike('email', escapeLikePattern(eKey)));
     for (const result of await Promise.all(queries)) {
@@ -89,9 +98,12 @@ export async function findDiscardedCandidateElsewhere(
     if (!isRecoverableDiscard(row.review_notes)) return false;
     // Coincidencia EXACTA (la consulta por LinkedIn también trae `…/in/ana-maria` para `ana`).
     const sameLusha = !!lushaId && row.source === 'lusha' && row.source_contact_id === lushaId;
+    const sameApollo =
+      !!apolloId &&
+      (row.apollo_person_id === apolloId || (row.source === 'apollo' && row.source_contact_id === apolloId));
     const sameLinkedin = !!lKey && linkedinProfileKey(row.linkedin_url) === lKey;
     const sameEmail = !!eKey && row.email?.trim().toLowerCase() === eKey;
-    return sameLusha || sameLinkedin || sameEmail;
+    return sameLusha || sameApollo || sameLinkedin || sameEmail;
   });
   if (valid.length === 0) return null;
   valid.sort((a, b) => String(b.updated_at ?? '').localeCompare(String(a.updated_at ?? '')));

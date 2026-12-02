@@ -246,3 +246,64 @@ export function recoveredFromMetadata(previous: PreviousDiscardedCandidate, merg
     rule: 'discarded_elsewhere_recovered_v1',
   };
 }
+
+/**
+ * Apollo (propuesta 01-12, 6.6 llevado a Apollo el 02-12) — antes de pagar `people/match`, si la
+ * misma persona fue descartada en OTRA empresa:
+ *   - su correo anterior es de ESTA empresa (dominio exacto) ⇒ se usa y NO se paga el match;
+ *   - si no, el correo anterior queda como secundario y el match sigue como siempre.
+ * Los teléfonos del descartado NO se copian (procedencia/privacidad de teléfonos: van por su RPC).
+ * Puro: devuelve el contacto nuevo (sin mutar el de entrada) y la metadata a sumar.
+ */
+export interface ApolloRecoverableContact {
+  title: string | null;
+  department: string | null;
+  seniority: string | null;
+  linkedinUrl: string | null;
+  email: string | null;
+  sourceContactId: string | null;
+}
+
+export interface ApolloRecoveryOutcome {
+  /** El correo anterior se usa como principal: no hace falta pagar `people/match`. */
+  reuseEmail: boolean;
+  email: string | null;
+  linkedinUrl: string | null;
+  /** Campos a sumar a `enrichmentMetadata` del candidato. */
+  metadata: Record<string, unknown>;
+  /** Campos que salieron del descartado (para `completed_fields`). */
+  recoveredFields: RecoveredField[];
+}
+
+export function recoverApolloContactFromDiscarded(input: {
+  contact: ApolloRecoverableContact;
+  previous: PreviousDiscardedCandidate;
+  domains: readonly string[];
+  nowIso: string;
+}): ApolloRecoveryOutcome {
+  const { contact, previous, domains, nowIso } = input;
+  const merged = mergeRecoveredCandidate({
+    fresh: {
+      title: contact.title,
+      department: contact.department,
+      seniority: contact.seniority,
+      linkedin_url: contact.linkedinUrl,
+      email: contact.email,
+      apollo_person_id: contact.sourceContactId,
+    },
+    previous: { ...previous, phone: null, phones: [] },
+    domains,
+  });
+  const reuseEmail = !clean(contact.email) && !!merged.email && emailBelongsToCompany(merged.email, domains);
+  return {
+    reuseEmail,
+    email: merged.email,
+    linkedinUrl: merged.linkedin_url,
+    recoveredFields: merged.recovered_fields,
+    metadata: {
+      recovered_from: recoveredFromMetadata(previous, merged, nowIso),
+      ...(merged.secondary_emails.length > 0 ? { secondary_emails: merged.secondary_emails } : {}),
+      ...(reuseEmail ? { email_reused_from_previous: true } : {}),
+    },
+  };
+}
