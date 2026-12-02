@@ -243,6 +243,49 @@ describe('Panel del agente · Un contacto por LinkedIn, correo o ID de HubSpot',
     assert.deepEqual(pushed, ['/contacts/ct-1']);
   });
 
+  it('el correo ya está en HubSpot (Rosario 02-12): ofrece traerlo y, al pulsar, busca por su ID y deja «Revisar ahora»', async () => {
+    searchResponses = [
+      {
+        status: 'already_known',
+        where: 'hubspot_contact',
+        matchedBy: 'email',
+        match: { fullName: 'Ana Ficticia', companyName: null },
+        creditsSpent: true,
+        message: 'El correo que encontramos ya existe en HubSpot. No se creó un candidato nuevo para no duplicarlo.',
+        candidateId: null,
+        contactId: null,
+        hubspotContactId: '987654321',
+      },
+      { ...CREATED, entryMode: 'hubspot_id_single', preview: { ...PREVIEW, provider: 'hubspot' } },
+    ];
+    const panel = await openModeAndSend();
+    await rtl.within(panel).findByText(/revela el teléfono desde su ficha/, undefined, { timeout: 5000 });
+    rtl.fireEvent.click(await rtl.screen.findByTestId('linkedin-bring-from-hubspot', undefined, { timeout: 5000 }));
+    await rtl.within(panel).findByText('Traer de HubSpot.');
+    await rtl.screen.findByTestId('linkedin-review-now', undefined, { timeout: 5000 });
+    assert.deepEqual(mockSearch.mock.calls.map((c) => c.arguments[0]), [FAKE_URL, '987654321']);
+    assert.equal(rtl.screen.queryByTestId('linkedin-bring-from-hubspot'), null);
+  });
+
+  it('contacto de HubSpot sin ID que ofrecer (de otro vendedor): sólo avisa, sin «Traer de HubSpot»', async () => {
+    searchResponses = [
+      {
+        status: 'already_known',
+        where: 'hubspot_contact',
+        matchedBy: 'email',
+        match: { fullName: 'Ana Ficticia', companyName: null },
+        creditsSpent: false,
+        message: 'Este contacto de HubSpot es de otro vendedor. No se creó un candidato. No se gastaron créditos.',
+        candidateId: null,
+        hubspotContactId: null,
+      },
+    ];
+    const panel = await openModeAndSend(FAKE_EMAIL);
+    await rtl.within(panel).findByText(/es de otro vendedor/, undefined, { timeout: 5000 });
+    assert.equal(rtl.screen.queryByTestId('linkedin-bring-from-hubspot'), null);
+    assert.equal(rtl.within(panel).queryByText(/revela el teléfono desde su ficha/), null);
+  });
+
   it('error del proveedor: mensaje propio y «Reintentar» vuelve a buscar lo mismo', async () => {
     searchResponses = [{ status: 'provider_error', message: 'No pudimos consultar los proveedores en este momento.' }];
     const panel = await openModeAndSend();
