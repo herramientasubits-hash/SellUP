@@ -35,8 +35,14 @@ export interface CompanySearchIdentityRun {
 }
 
 export interface CompanySearchIdentity {
-  /** Principal primero; luego todos los secundarios. Normalizados, sin `www` ni repetidos. */
+  /**
+   * Principal primero; luego todos los secundarios y, al final, los dominios de correo de los
+   * contactos ya conocidos de la empresa (ver `deriveContactEmailDomains`). Normalizados, sin
+   * `www` ni repetidos.
+   */
   domains: string[];
+  /** Los que salieron de los correos de contactos conocidos (sólo traza; ya están en `domains`). */
+  contactEmailDomains?: string[];
   /** `https://www.linkedin.com/company/<slug>` o `null` si no hay o no es una página de empresa. */
   linkedinCompanyUrl: string | null;
   countryCode: string | null;
@@ -115,13 +121,99 @@ export function buildCompanySearchDomains(
 export function buildCompanySearchIdentity(
   account: CompanySearchIdentityAccount | null | undefined,
   run: CompanySearchIdentityRun | null | undefined,
+  contactEmailDomains: readonly string[] = [],
 ): CompanySearchIdentity {
+  const base = buildCompanySearchDomains(run?.company_domain, account?.domain, account?.additional_domains ?? []);
+  const domains = buildCompanySearchDomains(base[0] ?? null, base, contactEmailDomains);
+  const added = domains.filter((d) => !base.includes(d));
   return {
-    domains: buildCompanySearchDomains(run?.company_domain, account?.domain, account?.additional_domains ?? []),
+    domains,
+    ...(added.length > 0 ? { contactEmailDomains: added } : {}),
     linkedinCompanyUrl: normalizeLinkedinCompanyUrl(account?.linkedin_url),
     countryCode: cleanCountry(run?.company_country_code) ?? cleanCountry(account?.country_code),
     industry: cleanText(account?.industry),
   };
+}
+
+// ── Dominios de correo de los contactos ya conocidos (dueña 02-12) ─────────────
+//
+// QA en Prod 02-12: la ficha de Hunter Douglas sólo tiene `hunterdouglas.com.co`, pero sus
+// contactos en HubSpot usan `hdlao.com` y `hunterdouglas.com`; Reckitt tiene `rb.com` y sus
+// contactos usan `reckitt.com`. No se escriben en HubSpot porque esos dominios globales ya son
+// el principal de OTRAS fichas (casa matriz, otros países) y darían falsos «ya existe»: se usan
+// SÓLO para buscar contactos de esta empresa.
+//
+// Reglas (para no meter agencias, consultoras ni correos personales):
+//   - fuera los proveedores de correo personal;
+//   - entra si contiene una palabra (4+ letras) del nombre o del dominio principal de la empresa,
+//     o si lo usan al menos `MIN_CONTACTS_FOR_UNBRANDED_DOMAIN` contactos;
+//   - fuera los que ya están en la ficha (no se repiten) y los que quien llama marca como de
+//     OTRA ficha de SellUp;
+//   - como mucho `MAX_CONTACT_EMAIL_DOMAINS`, los más usados primero.
+
+export const MAX_CONTACT_EMAIL_DOMAINS = 10;
+export const MIN_CONTACTS_FOR_UNBRANDED_DOMAIN = 2;
+
+const PERSONAL_EMAIL_DOMAINS = new Set([
+  'gmail.com', 'googlemail.com', 'hotmail.com', 'hotmail.es', 'outlook.com', 'outlook.es', 'live.com',
+  'live.com.mx', 'msn.com', 'yahoo.com', 'yahoo.es', 'yahoo.com.mx', 'yahoo.com.ar', 'ymail.com',
+  'icloud.com', 'me.com', 'aol.com', 'protonmail.com', 'proton.me', 'gmx.com', 'zoho.com', 'mail.com',
+  'uol.com.br', 'bol.com.br', 'terra.com.br', 'prodigy.net.mx',
+]);
+
+/** Palabras con marca (4+ letras/dígitos, sin espacios) del nombre y del dominio principal. */
+function brandTokens(companyName: string | null | undefined, primaryDomain: string | null | undefined): string[] {
+  const tokens = new Set<string>();
+  const ascii = (v: string) => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const STOP = new Set(['group', 'grupo', 'company', 'compania', 'corporation', 'corp', 'international', 'internacional', 'holding', 'servicios', 'comercial', 'industrias', 'latam', 'latin', 'america']);
+  if (companyName) {
+    const name = ascii(companyName);
+    const words = name.split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !STOP.has(w));
+    for (const w of words) tokens.add(w);
+    const joined = name.replace(/[^a-z0-9]+/g, '');
+    if (joined.length >= 4) tokens.add(joined.replace(/(sa|sas|spa|ltda|inc|llc|plc|sadecv)$/u, ''));
+  }
+  const label = primaryDomain ? normalizeDomain(primaryDomain)?.split('.')[0] ?? null : null;
+  if (label && label.length >= 4) tokens.add(label);
+  return [...tokens].filter((t) => t.length >= 4);
+}
+
+export function deriveContactEmailDomains(input: {
+  emails: readonly (string | null | undefined)[];
+  companyName: string | null | undefined;
+  /** Dominios que ya tiene la ficha (principal primero). */
+  knownDomains: readonly string[];
+  /** Dominios que son de OTRA ficha de SellUp (agencias, socios, otra empresa). */
+  excludeDomains?: ReadonlySet<string>;
+}): string[] {
+  const counts = new Map<string, number>();
+  for (const raw of input.emails) {
+    if (typeof raw !== 'string' || !raw.includes('@')) continue;
+    const domain = cleanDomain(raw.trim().toLowerCase().split('@').pop() ?? null);
+    if (!domain || PERSONAL_EMAIL_DOMAINS.has(domain)) continue;
+    counts.set(domain, (counts.get(domain) ?? 0) + 1);
+  }
+  const tokens = brandTokens(input.companyName, input.knownDomains[0] ?? null);
+  const branded = (domain: string) => {
+    const flat = domain.replace(/[^a-z0-9]+/g, '');
+    return tokens.some((t) => flat.includes(t));
+  };
+  return [...counts.entries()]
+    .filter(([domain]) => !input.knownDomains.includes(domain))
+    .filter(([domain]) => !input.excludeDomains?.has(domain))
+    .filter(([domain, n]) => branded(domain) || n >= MIN_CONTACTS_FOR_UNBRANDED_DOMAIN)
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, MAX_CONTACT_EMAIL_DOMAINS)
+    .map(([domain]) => domain);
+}
+
+/** Correos de los contactos conocidos que la corrida guardó al crearse (HubSpot + SellUp). */
+export function snapshotEmailsFromRunSummary(summary: unknown): string[] {
+  const s = summary && typeof summary === 'object' ? (summary as Record<string, unknown>) : null;
+  const snapshot = s?.existing_contacts_snapshot as Record<string, unknown> | undefined;
+  const combined = snapshot?.combined as Record<string, unknown> | undefined;
+  const emails = combined?.existing_emails;
+  return Array.isArray(emails) ? emails.filter((e): e is string => typeof e === 'string') : [];
 }
 
 /** ¿El dominio (de una persona o de un correo) es EXACTAMENTE uno de los de la empresa? */
@@ -185,6 +277,7 @@ export function companySearchIdentityTrace(identity: CompanySearchIdentity, extr
   return {
     domains_sent: identity.domains,
     domains_count: identity.domains.length,
+    ...(identity.contactEmailDomains?.length ? { contact_email_domains: identity.contactEmailDomains } : {}),
     linkedin_company_url: identity.linkedinCompanyUrl,
     country_code: identity.countryCode,
     industry: identity.industry,
