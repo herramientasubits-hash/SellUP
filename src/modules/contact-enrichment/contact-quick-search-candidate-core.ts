@@ -28,6 +28,13 @@ import type {
   SearchedContactData,
 } from './linkedin-contact-search-core';
 import type { QuickSearchCompanyMatchedBy } from './contact-quick-search-company-core';
+import type { OutOfScopeCompany } from './contact-quick-search-company-scope-core';
+
+/** La empresa que no se usó por ser de otra persona, y lo que se le dijo al usuario. */
+export interface QuickSearchCompanyScopeNote {
+  outOfScope: OutOfScopeCompany;
+  message: string;
+}
 import type { CompanyCandidate } from './types';
 
 export const QUICK_SEARCH_HITO = 'AGENT2A-LINKEDIN-EMAIL-REVIEW-INLINE' as const;
@@ -145,6 +152,7 @@ export function buildQuickSearchCandidateRow(input: {
   company: CompanyCandidate | null;
   consistency: CompanyConsistencyResult | null;
   companyMatchedBy: QuickSearchCompanyMatchedBy | null;
+  companyScopeNote?: QuickSearchCompanyScopeNote | null;
 }): QuickSearchCandidateRow {
   const { data, company, consistency } = input;
   const p = data.profile;
@@ -164,6 +172,16 @@ export function buildQuickSearchCandidateRow(input: {
     company_auto_assignment: company
       ? { status: 'assigned', matched_by: input.companyMatchedBy, company_name: company.name }
       : { status: 'unassigned' },
+    ...(input.companyScopeNote
+      ? {
+          company_out_of_scope: {
+            account_id: input.companyScopeNote.outOfScope.accountId,
+            name: input.companyScopeNote.outOfScope.name,
+            country: input.companyScopeNote.outOfScope.country,
+            message: input.companyScopeNote.message,
+          },
+        }
+      : {}),
     provider_phone_available: p.phoneAvailable,
     providers_called: data.providersCalled,
     credits_spent: data.creditsSpent,
@@ -204,6 +222,7 @@ export async function createQuickSearchCandidate(
     data: SearchedContactData;
     company: CompanyCandidate | null;
     companyMatchedBy: QuickSearchCompanyMatchedBy | null;
+    companyScopeNote?: QuickSearchCompanyScopeNote | null;
   },
   deps: QuickSearchCandidateCreationDeps,
 ): Promise<QuickSearchCandidateCreationResult> {
@@ -230,7 +249,14 @@ export async function createQuickSearchCandidate(
 
   const consistency = company ? evaluateQuickSearchCompanyConsistency(data.profile, company) : null;
   const companyMatchedBy = company ? input.companyMatchedBy : null;
-  const row = buildQuickSearchCandidateRow({ runId: run.runId, data, company, consistency, companyMatchedBy });
+  const row = buildQuickSearchCandidateRow({
+    runId: run.runId,
+    data,
+    company,
+    consistency,
+    companyMatchedBy,
+    companyScopeNote: input.companyScopeNote ?? null,
+  });
   const inserted = await deps.insertCandidate(row);
   if (!inserted.candidateId) return fail('insert_failed');
 

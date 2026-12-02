@@ -202,6 +202,17 @@ describe('Panel del agente · Un contacto por LinkedIn, correo o ID de HubSpot',
     assert.ok(rtl.screen.getByTestId('linkedin-review-now'));
   });
 
+  it('empresa de HubSpot de otra persona: el chat dice dónde quedó y por qué', async () => {
+    const notice =
+      'En HubSpot está en British American Tobacco (México), que es de otra persona. Quedó «Sin empresa asociada»: elige la tuya con «Reasignar empresa».';
+    searchResponses = [{ ...CREATED, company: null, companyNotice: notice }];
+    const panel = await openModeAndSend();
+    await rtl.screen.findByTestId('linkedin-preview', undefined, { timeout: 5000 });
+    await rtl.within(panel).findByText(/que es de otra persona\. Quedó «Sin empresa asociada»/);
+    assert.equal(rtl.within(panel).queryByText(/no hubo una coincidencia única/), null, 'no repite el aviso genérico');
+    assert.ok(rtl.screen.getByTestId('linkedin-review-now'));
+  });
+
   it('ya en «Por revisar» y visible: «Abrir candidato»', async () => {
     searchResponses = [
       {

@@ -28,7 +28,9 @@ export type QuickSearchCompanyMatchedBy =
   | 'hubspot_domain'
   | 'hubspot_name'
   | 'sellup_domain'
-  | 'sellup_name';
+  | 'sellup_name'
+  /** La elegida era de otra persona: se usó su gemela (mismo nombre o dominio) del usuario. */
+  | 'sellup_in_scope_sibling';
 
 export type QuickSearchCompanyResolution =
   | { status: 'resolved'; company: CompanyCandidate; matchedBy: QuickSearchCompanyMatchedBy; hubspotUnavailable: boolean }
