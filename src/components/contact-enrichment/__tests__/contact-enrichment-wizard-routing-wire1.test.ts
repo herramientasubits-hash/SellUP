@@ -139,8 +139,10 @@ describe('AUTOMATIC_ROUTING_SETTLED', () => {
     const last = next.messages.at(-1);
     assert.match(last?.content ?? '', /^Terminé la búsqueda:/);
     assert.match(last?.content ?? '', /De otras fuentes: 3 contactos nuevos por aprobar/);
-    // Bryan 04-11: la conversación sigue con otra empresa.
-    assert.match(last?.content ?? '', /Escribe otra empresa abajo y la busco\.$/);
+    // Bryan 01-12: hay algo por revisar → «Revisar en empresa» / «Ver en Por revisar» bajo el
+    // mensaje, y «Escribe otra empresa…» debajo de los botones (no dentro del mensaje).
+    assert.doesNotMatch(last?.content ?? '', /Escribe otra empresa abajo y la busco/);
+    assert.ok(next.reviewTarget);
     assert.equal(last?.tone, undefined);
   });
 

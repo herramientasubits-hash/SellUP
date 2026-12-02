@@ -167,6 +167,21 @@ function renderSheet(onRequestEnrich: (company: unknown) => void = () => {}) {
 }
 
 describe('Detalle de empresa — cabecera y resumen', () => {
+  // Bryan 01-12: la pestaña del historial se llama «Rumbo», como en la página.
+  it('la pestaña del historial se llama «Rumbo» (antes «Agentes»)', async () => {
+    renderSheet();
+    assert.ok(await screen.findByRole('tab', { name: /Rumbo/ }));
+    assert.equal(screen.queryByRole('tab', { name: /Agentes/ }), null);
+  });
+
+  // Bryan 01-12: con Rumbo abierto al lado, la ficha sigue a la vista y deja de ser modal.
+  it('con el panel de Rumbo abierto la ficha sigue abierta y usable', async () => {
+    render(<AccountDetailSheet accountId="acc-1" open onClose={() => assert.fail('no se cierra')} agentPanelOpen />);
+    const dialog = await screen.findByRole('dialog');
+    await within(dialog).findByRole('heading', { name: 'Acme' });
+    assert.ok(screen.getByRole('button', { name: 'Buscar contactos con Rumbo IA' }));
+  });
+
   it('la cabecera lleva el nombre y el estado', async () => {
     renderSheet();
 
@@ -236,17 +251,18 @@ describe('Detalle de empresa — Agente 3 (primera llamada)', () => {
     assert.equal(screen.queryByRole('button', { name: 'Preparar primer contacto con Rumbo IA' }), null);
   });
 
-  it('con la bandera encendida ofrece «Preparar primer contacto» en el pie como principal, al final, y «Buscar contactos» como secundaria', async () => {
+  // Bryan 01-12: el orden de la edición en Paint, igual que la página: «⋯» · Preparar · Buscar.
+  it('con la bandera encendida el pie va «⋯» · «Preparar primer contacto» (principal) · «Buscar contactos» (secundaria)', async () => {
     firstCallState = { enabled: true, brief: null, packs: [] };
     renderSheet();
 
     const prepare = await screen.findByRole('button', { name: 'Preparar primer contacto con Rumbo IA' });
     const search = screen.getByRole('button', { name: 'Buscar contactos con Rumbo IA' });
-    assert.ok(search.compareDocumentPosition(prepare) & window.Node.DOCUMENT_POSITION_FOLLOWING);
+    assert.ok(prepare.compareDocumentPosition(search) & window.Node.DOCUMENT_POSITION_FOLLOWING);
     assert.equal(prepare.getAttribute('data-variant'), 'ai');
     assert.equal(search.getAttribute('data-variant'), 'ai-outline');
     const more = screen.getByRole('button', { name: 'Más acciones de la empresa' });
-    assert.ok(more.compareDocumentPosition(search) & window.Node.DOCUMENT_POSITION_FOLLOWING);
+    assert.ok(more.compareDocumentPosition(prepare) & window.Node.DOCUMENT_POSITION_FOLLOWING);
     // Las tres en el mismo grupo, alineado a la derecha.
     const group = screen.getByTestId('account-sheet-actions');
     assert.ok(group.contains(more) && group.contains(prepare) && group.contains(search));

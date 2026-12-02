@@ -196,6 +196,21 @@ export interface ContactEnrichmentChatState {
   batchOffer?: { raw: string; ids: string[] } | null;
   /** Dueña 24-11 — el perfil de LinkedIn de una persona pegado en «Por empresa». */
   personOffer?: { raw: string; canSearch: boolean; source: PersonLinkSource } | null;
+  /**
+   * Bryan 01-12 — abierto desde una empresa: Rumbo busca de una vez, sin «Confirmar empresa»
+   * ni «Buscar contactos con IA».
+   */
+  autoSearch?: boolean;
+  /**
+   * Bryan 01-12 — ya había una búsqueda en curso de esta empresa lanzada antes de recargar: su
+   * respuesta no llega aquí, pero no se lanza otra. La caja queda lista para otra empresa.
+   */
+  searchElsewhere?: boolean;
+  /**
+   * Bryan 01-12 — al terminar con algo por revisar: «Revisar en empresa» (si se sabe la
+   * empresa de SellUp) y «Ver en Por revisar». `null` si no hay nada por revisar.
+   */
+  reviewTarget?: { accountId: string | null } | null;
 }
 
 /** De dónde es el enlace de una persona pegado en «Contactos de una empresa». */
@@ -244,6 +259,10 @@ export type ContactEnrichmentChatAction =
   | { type: 'LUSHA_FAILED'; result: LushaEnrichmentUiResult; runResult?: ContactEnrichmentRunResult }
   | { type: 'AUTOMATIC_ROUTING_START' }
   | { type: 'AUTOMATIC_ROUTING_SETTLED'; result: AutomaticRoutingUiResult }
+  /** Bryan 01-12 — ya hay una búsqueda en curso de esta empresa: se muestra esa (no otra). */
+  | { type: 'ATTACH_RUNNING_SEARCH'; requestId: string }
+  /** Bryan 01-12 — hay una en curso, pero lanzada antes de recargar: no se puede seguir aquí. */
+  | { type: 'SEARCH_RUNNING_ELSEWHERE' }
   | { type: 'RESET' };
 
 // ── Manual contact context (Hito 17A.7C.2) ────────────────────────────────────

@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { Check, Layers, PenLine, Search, Sparkles, UserSearch } from "@/icons";
+import { Building2, Check, Inbox, Layers, PenLine, Search, Sparkles, UserSearch } from "@/icons";
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -19,7 +19,15 @@ import { resolveCompanyViaRoute } from '@/modules/contact-enrichment/resolve-com
 // ENABLE_CONTACT_ENRICHMENT_AUTOMATIC_ROUTING.
 // Dueña 20-10: la búsqueda corre fuera del panel (por ruta), para minimizarlo o cerrarlo,
 // hacer varias a la vez y seguirla en el Centro de procesos.
-import { getContactSearchRunsStore, newContactSearchRunId } from '@/modules/contact-enrichment/contact-search-runs-client';
+import {
+  CONTACT_SEARCH_REVIEW_ACCOUNT_LABEL,
+  CONTACT_SEARCH_REVIEW_HREF,
+  CONTACT_SEARCH_REVIEW_QUEUE_LABEL,
+  getContactSearchRunsStore,
+  newContactSearchRunId,
+} from '@/modules/contact-enrichment/contact-search-runs-client';
+import type { ContactSearchRunResponse } from '@/modules/contact-enrichment/contact-search-runs-store';
+import { requestAccountContactsReview } from '@/modules/accounts/account-contacts-review-link';
 import { ContactSearchLoader } from './contact-search-loader';
 import type { CompanyCandidate } from '@/modules/contact-enrichment/types';
 import {
@@ -35,6 +43,7 @@ import {
   companyQueryBatch,
   extraDataPrefill,
   isComposerUnlocked,
+  NEXT_COMPANY_HINT,
   planExtraDataResolution,
   planResolution,
 } from './contact-enrichment-chat-reducer';
@@ -200,6 +209,8 @@ export function ContactEnrichmentChatWizard({
   const [search, setSearch] = React.useState<{ runId: string; requestId: string; startedAtMs: number } | null>(null);
   // La búsqueda que esta conversación espera (otra conversación la suelta sin cortarla).
   const awaitedRunRef = React.useRef<string | null>(null);
+  // Sube con cada conversación nueva: lo que llegue de la anterior se descarta.
+  const generationRef = React.useRef(0);
   const searchingInBackground = state.step === 'searching_contacts' && search !== null;
   const isTyping = isRevealing || (isLoadingStep && !searchingInBackground);
   const showActiveRegion = !isTyping && !searchingInBackground;
@@ -331,6 +342,13 @@ export function ContactEnrichmentChatWizard({
     const candidate = state.selectedCandidate;
     if (!candidate) return;
     dispatch({ type: 'CONFIRM' });
+    await createRequest(candidate);
+  }
+
+  /** Crea el pedido de la empresa; devuelve su id (o `null`, ya avisado en el chat). */
+  async function createRequest(candidate: CompanyCandidate): Promise<string | null> {
+    // Si mientras tanto se empezó otra conversación, lo que llegue ya no es de ésta.
+    const generation = generationRef.current;
 
     // Mismo contrato que `handleSubmitCompany`: el paso de carga se cierra
     // incluso si la llamada rechaza (AGENT2A-PROD-INCIDENT).
@@ -338,18 +356,21 @@ export function ContactEnrichmentChatWizard({
     try {
       result = await createContactEnrichmentRequestAction(candidate);
     } catch {
+      if (generation !== generationRef.current) return null;
       dispatch({
         type: 'RUN_FAILED',
         message: CONTACT_ENRICHMENT_REQUEST_UNEXPECTED_ERROR_COPY,
       });
-      return;
+      return null;
     }
 
+    if (generation !== generationRef.current) return null;
     if (!result.success || !result.requestId) {
       dispatch({ type: 'RUN_FAILED', message: result.error ?? 'Error creando la request de enriquecimiento' });
-      return;
+      return null;
     }
     dispatch({ type: 'REQUEST_CREATED', requestId: result.requestId });
+    return result.requestId;
   }
 
   /**
@@ -372,6 +393,11 @@ export function ContactEnrichmentChatWizard({
   async function handleSearchContacts() {
     const requestId = state.requestId;
     if (!requestId || state.step !== 'done') return;
+    await runSearch(requestId);
+  }
+
+  /** Lanza la búsqueda del pedido y sigue su respuesta hasta el mensaje final. */
+  async function runSearch(requestId: string) {
     const store = getContactSearchRunsStore();
     if (!store) return;
     dispatch({ type: 'AUTOMATIC_ROUTING_START' });
@@ -387,6 +413,48 @@ export function ContactEnrichmentChatWizard({
       accountId: state.selectedCandidate?.sellupAccountId ?? null,
       companyName: state.selectedCandidate?.name ?? state.query,
     });
+    settleSearch(runId, response);
+  }
+
+  /**
+   * Bryan 01-12 — abierto desde una empresa: Rumbo busca de una vez. Si ya hay una búsqueda en
+   * curso de esa empresa, muestra ésa (no lanza otra); si terminó hace poco, busca de nuevo (los
+   * frenos de costo evitan pagar dos veces).
+   */
+  async function startPreloadedSearch() {
+    const candidate = state.selectedCandidate;
+    if (!candidate) return;
+    const store = getContactSearchRunsStore();
+    const active = candidate.sellupAccountId && store ? store.activeRunForAccount(candidate.sellupAccountId) : null;
+    if (active && store) {
+      const follow = store.followRun(active.id);
+      if (!follow) {
+        // Lanzada antes de recargar: sigue en el servidor, pero su respuesta no llega aquí.
+        dispatch({ type: 'SEARCH_RUNNING_ELSEWHERE' });
+        return;
+      }
+      dispatch({ type: 'ATTACH_RUNNING_SEARCH', requestId: active.requestId });
+      awaitedRunRef.current = active.id;
+      setSearch({ runId: active.id, requestId: active.requestId, startedAtMs: active.startedAtMs });
+      settleSearch(active.id, await follow);
+      return;
+    }
+    const requestId = await createRequest(candidate);
+    if (requestId) await runSearch(requestId);
+  }
+
+  // Una sola vez por conversación (también con el doble montaje de StrictMode).
+  const autoStartedRef = React.useRef(false);
+  React.useEffect(() => {
+    if (!state.autoSearch || state.step !== 'creating_run' || autoStartedRef.current) return;
+    autoStartedRef.current = true;
+    void startPreloadedSearch();
+    // Rationale: arranca UNA vez al montar con la empresa precargada; lo demás va por el reducer.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  /** La respuesta de la búsqueda que esta conversación espera: el mensaje final o el error. */
+  function settleSearch(runId: string, response: ContactSearchRunResponse) {
     // Si se empezó otra conversación, el resultado lo avisa el Centro de procesos.
     if (awaitedRunRef.current !== runId) return;
     awaitedRunRef.current = null;
@@ -412,6 +480,7 @@ export function ContactEnrichmentChatWizard({
   }
 
   function handleReset() {
+    generationRef.current += 1;
     setComposerText('');
     // La búsqueda en curso no se corta: sigue en el Centro de procesos.
     awaitedRunRef.current = null;
@@ -457,6 +526,13 @@ export function ContactEnrichmentChatWizard({
           startedAtMs={search.startedAtMs}
           companyName={state.selectedCandidate?.name ?? state.query}
         />
+        {/* Bryan 01-12 — abierta desde una empresa no se confirma nada: por si no era ésa. La
+            búsqueda no se corta: sigue en el Centro de procesos. */}
+        {state.autoSearch && (
+          <div className="flex justify-center pb-2">
+            <SecondaryReset onReset={handleReset} label="Cambiar empresa" />
+          </div>
+        )}
       </div>
     );
   }
@@ -551,7 +627,10 @@ export function ContactEnrichmentChatWizard({
                     }
                   />
                 )}
-                {!state.automaticResult && (
+                {state.reviewTarget && (
+                  <ContactSearchReviewActions accountId={state.reviewTarget.accountId} />
+                )}
+                {!state.automaticResult && !state.searchElsewhere && (
                   <>
                     <AutomaticEnrichmentInfoCard />
                     <Button onClick={handleSearchContacts} className="w-full">
@@ -629,6 +708,44 @@ export function ContactEnrichmentChatWizard({
 }
 
 // ── Sub-components ───────────────────────────────────────────────────────────────
+
+/**
+ * Bryan 01-12 — bajo el mensaje final de una búsqueda de UNA empresa con algo por revisar:
+ * «Revisar en empresa» (la pestaña Contactos de esa empresa; si está abierta, cambia de
+ * pestaña) y «Ver en Por revisar» (la cola de candidatos). Debajo, la invitación a seguir.
+ */
+export function ContactSearchReviewActions({ accountId }: { accountId: string | null }) {
+  return (
+    <div className="space-y-3" data-testid="contact-search-review-actions">
+      <div className="flex flex-wrap gap-2">
+        {accountId && (
+          <Button
+            type="button"
+            size="sm"
+            className="flex-1"
+            onClick={() => requestAccountContactsReview(accountId, (href) => window.location.assign(href))}
+            data-testid="contact-search-review-account"
+          >
+            <Building2 className="h-4 w-4" aria-hidden />
+            {CONTACT_SEARCH_REVIEW_ACCOUNT_LABEL}
+          </Button>
+        )}
+        <Button
+          type="button"
+          size="sm"
+          variant={accountId ? 'outline' : 'default'}
+          className="flex-1"
+          onClick={() => window.location.assign(CONTACT_SEARCH_REVIEW_HREF)}
+          data-testid="contact-search-review-queue"
+        >
+          <Inbox className="h-4 w-4" aria-hidden />
+          {CONTACT_SEARCH_REVIEW_QUEUE_LABEL}
+        </Button>
+      </div>
+      <p className="text-sm text-muted-foreground">{NEXT_COMPANY_HINT}</p>
+    </div>
+  );
+}
 
 function SecondaryReset({ onReset, label }: { onReset: () => void; label: string }) {
   return (

@@ -822,7 +822,8 @@ export function ContactCandidatesDataTableClient({
         size: 180,
         minSize: 150,
         // Enumerable: el embudo ofrece las empresas que aparecen en la cola.
-        meta: { label: 'Empresa', popoverTitle: 'Empresa', unboundedFacets: true },
+        // Es dato de la empresa asociada: su objeto es Empresa, no Contacto.
+        meta: { label: 'Empresa', popoverTitle: 'Empresa', group: COMPANY_GROUP, unboundedFacets: true },
       },
       {
         id: 'country',
@@ -1144,6 +1145,7 @@ export function ContactCandidatesDataTableClient({
         ref={dataTableRef}
         tableId="contact-candidates"
         noun="candidatos"
+        columnObject={CONTACT_GROUP}
         getRowLabel={(row) => row.full_name ?? 'candidato'}
         columns={columns}
         data={visibleRows}

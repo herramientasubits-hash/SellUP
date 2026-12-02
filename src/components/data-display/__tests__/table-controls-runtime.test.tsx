@@ -185,9 +185,10 @@ describe('useTableConfig', () => {
 });
 
 describe('TableConfigButton', () => {
-  it('agrupa bajo su objeto las columnas que declaran grupo; las demás van arriba', async () => {
+  it('una sola lista en el orden real, con el objeto de cada columna en su fila', async () => {
     const specs: TableColumnSpec[] = [
-      { id: 'name', label: 'Nombre', hideable: false },
+      { id: 'name', label: 'Nombre', hideable: false, group: 'Contacto' },
+      { id: 'company', label: 'Empresa', group: 'Empresa' },
       { id: 'email', label: 'Correo', group: 'Contacto', hiddenByDefault: true },
       { id: 'domain', label: 'Dominio de la empresa', group: 'Empresa', hiddenByDefault: true },
       { id: 'phone', label: 'Teléfono', group: 'Contacto', hiddenByDefault: true },
@@ -196,17 +197,65 @@ describe('TableConfigButton', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Configurar la tabla' }));
     await screen.findByText('Configurar tabla');
 
-    const contacto = screen.getByText('Contacto').closest('li');
-    const empresa = screen.getByText('Empresa').closest('li');
-    assert.ok(contacto && empresa);
-    const labelsIn = (el: Element) =>
-      Array.from(el.querySelectorAll('li[data-column]')).map((li) => li.getAttribute('data-column'));
-    assert.deepEqual(labelsIn(contacto), ['email', 'phone']);
-    assert.deepEqual(labelsIn(empresa), ['domain']);
-    assert.equal(screen.getByTestId('order').textContent, 'name', 'las agrupadas arrancan ocultas');
+    const rows = Array.from(document.querySelectorAll('li[data-column]'));
+    assert.deepEqual(
+      rows.map((li) => li.getAttribute('data-column')),
+      ['name', 'company', 'email', 'domain', 'phone'],
+      'sin encabezados de grupo: el orden es el de la tabla',
+    );
+    assert.deepEqual(
+      rows.map((li) => li.querySelector('[data-slot="table-config-object"]')?.textContent),
+      ['Contacto', 'Empresa', 'Contacto', 'Empresa', 'Contacto'],
+    );
+    assert.ok(document.querySelector('[data-slot="table-config-columns-head"]'), 'cabecera «Columna · Objeto»');
+    assert.equal(screen.getByTestId('order').textContent, 'name,company', 'las de grupo arrancan ocultas');
 
     fireEvent.click(screen.getByRole('button', { name: 'Mostrar la columna Correo' }));
-    assert.equal(screen.getByTestId('order').textContent, 'name,email');
+    assert.equal(screen.getByTestId('order').textContent, 'name,company,email');
+  });
+
+  it('mover una columna entre objetos distintos la deja ahí en el panel y en la tabla', async () => {
+    const specs: TableColumnSpec[] = [
+      { id: 'name', label: 'Nombre', hideable: false, group: 'Contacto' },
+      { id: 'title', label: 'Cargo', group: 'Contacto' },
+      { id: 'country', label: 'País', group: 'Empresa' },
+      { id: 'linkedin', label: 'LinkedIn', group: 'Contacto' },
+    ];
+    render(<ConfigHarness tableId="mixed" specs={specs} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Configurar la tabla' }));
+    await screen.findByText('Configurar tabla');
+
+    // Se agarra por el nombre, no por los seis puntos: toda la zona arrastra.
+    const zone = screen.getByText('LinkedIn').closest('[data-slot="table-config-drag-zone"]');
+    assert.ok(zone, 'el nombre está dentro de la zona de arrastre');
+    const target = document.querySelector('li[data-column="name"]');
+    assert.ok(target);
+    fireEvent.dragStart(zone);
+    fireEvent.dragOver(target);
+    fireEvent.drop(target);
+
+    assert.equal(screen.getByTestId('order').textContent, 'name,linkedin,title,country');
+    assert.deepEqual(
+      Array.from(document.querySelectorAll('li[data-column]')).map((li) => li.getAttribute('data-column')),
+      ['name', 'linkedin', 'title', 'country'],
+      'el panel muestra el mismo orden que la tabla',
+    );
+  });
+
+  it('la chincheta y el ojo quedan fuera de la zona de arrastre', async () => {
+    render(<ConfigHarness tableId="t2" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Configurar la tabla' }));
+    await screen.findByText('Configurar tabla');
+
+    const zone = screen.getByRole('button', { name: 'Mover País' });
+    assert.equal(zone.getAttribute('draggable'), 'true');
+    assert.ok(zone.textContent?.includes('País'), 'el nombre va dentro de la zona');
+    assert.equal(zone.querySelector('button'), null, 'sin botones dentro');
+    assert.equal(
+      document.querySelector('[data-slot="table-config-columns-head"]'),
+      null,
+      'sin objetos declarados no hay columna «Objeto»',
+    );
   });
 
   it('lista las columnas fijas con candado y arrastrar una fila del panel cambia el orden', async () => {

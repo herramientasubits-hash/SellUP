@@ -89,14 +89,16 @@ describe('A — initial state', () => {
     assert.equal(state.selectedCandidate, null);
   });
 
-  it('A2 preloaded company starts at confirming with selected candidate', () => {
+  // Bryan 01-12: con empresa precargada se busca de una vez (sin «Confirmar empresa»).
+  it('A2 preloaded company starts creating the request (direct search) with selected candidate', () => {
     const state = createInitialContactEnrichmentChatState({
       name: 'Empresa QA',
       domain: 'qa.example.com',
       country: 'CO',
       sellupAccountId: 'acc-9',
     });
-    assert.equal(state.step, 'confirming');
+    assert.equal(state.step, 'creating_run');
+    assert.equal(state.autoSearch, true);
     assert.ok(state.selectedCandidate);
     assert.equal(state.selectedCandidate?.name, 'Empresa QA');
     assert.equal(state.selectedCandidate?.source, 'sellup');

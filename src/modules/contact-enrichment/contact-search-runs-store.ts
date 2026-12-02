@@ -78,6 +78,16 @@ export interface ContactSearchNotice {
   description: string;
   /** Hay contactos por aprobar: el aviso lleva «Ver en Por revisar». */
   review: boolean;
+  /**
+   * Bryan 01-12 — búsqueda de UNA empresa de SellUp con algo por revisar: el aviso lleva además
+   * «Revisar en empresa» (la pestaña Contactos de esa empresa). `null` en lotes y sin empresa.
+   */
+  reviewAccountId?: string | null;
+}
+
+/** La empresa de una búsqueda suelta (no de lote) — la de «Revisar en empresa». */
+function singleAccountId(run: ContactSearchRun): string | null {
+  return run.quiet ? null : run.accountId ?? null;
 }
 
 /**
@@ -89,19 +99,27 @@ export interface ContactSearchNotice {
 export function buildContactSearchNotice(run: ContactSearchRun): ContactSearchNotice {
   const title = run.companyName;
   if (run.status === 'failed') {
-    return { kind: 'error', title, description: `No pudimos buscar contactos: ${run.message ?? 'vuelve a intentarlo.'}`, review: false };
+    return { kind: 'error', title, description: `No pudimos buscar contactos: ${run.message ?? 'vuelve a intentarlo.'}`, review: false, reviewAccountId: null };
   }
   if (run.result?.success) {
     const summary = summarizeContactSearch(run.result);
+    const review = summary.totalForReview > 0;
     return {
       kind: 'success',
       title,
       description: contactCountLines(contactCountsFromSummary(summary)).join('\n'),
-      review: summary.totalForReview > 0,
+      review,
+      reviewAccountId: review ? singleAccountId(run) : null,
     };
   }
   // Sin respuesta (recargó la página o se perdió la conexión): lo que haya está en «Por revisar».
-  return { kind: 'info', title, description: run.message ?? 'Terminó la búsqueda: lo encontrado está en «Por revisar».', review: true };
+  return {
+    kind: 'info',
+    title,
+    description: run.message ?? 'Terminó la búsqueda: lo encontrado está en «Por revisar».',
+    review: true,
+    reviewAccountId: singleAccountId(run),
+  };
 }
 
 export interface ContactSearchRunsStore {
@@ -115,6 +133,13 @@ export interface ContactSearchRunsStore {
     companyName: string;
     quiet?: boolean;
   }): Promise<ContactSearchRunResponse>;
+  /**
+   * Bryan 01-12 — la búsqueda EN CURSO de esta empresa, si la hay (la más reciente). Rumbo la
+   * muestra en vez de lanzar otra. Las de un lote (`quiet`) no cuentan.
+   */
+  activeRunForAccount(accountId: string): ContactSearchRun | null;
+  /** La respuesta de una búsqueda que sigue en esta carga de la página (`null` si no). */
+  followRun(id: string): Promise<ContactSearchRunResponse> | null;
   expireStaleDetached(): void;
   dismiss(id: string): void;
   dismissFinished(): void;
@@ -220,6 +245,13 @@ export function createContactSearchRunsStore(deps: ContactSearchRunsDeps): Conta
         .finally(() => inFlight.delete(id));
       inFlight.set(id, promise);
       return promise;
+    },
+    activeRunForAccount(accountId) {
+      if (!accountId) return null;
+      return runs.find((run) => run.accountId === accountId && run.status === 'running' && !run.quiet) ?? null;
+    },
+    followRun(id) {
+      return inFlight.get(id) ?? null;
     },
     expireStaleDetached() {
       const at = now();

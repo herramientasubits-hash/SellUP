@@ -87,6 +87,8 @@ import { archiveAccounts, assignAccountsToUser } from '@/modules/accounts/action
 import { AssignOwnerDrawer } from '@/components/assignment/assign-owner-drawer';
 import { AccountEditDrawer } from './account-edit-drawer';
 import { AccountDetailSheet } from './account-detail-sheet';
+import { markAccountsListLeft } from '@/modules/accounts/accounts-list-return';
+import { useDrawerBesideAgentFits } from '@/components/ai/use-drawer-beside-agent-fits';
 import { FIRST_CALL_TAB_ID } from '@/modules/speech/first-call-links';
 import { FIRST_CONTACT_VIEW_RESULT_EVENT } from '@/modules/speech/first-contact-runs-client';
 import { readOpenAccountParam } from './open-account-link';
@@ -196,10 +198,13 @@ const LAST_ACTIVITY_SOURCE_LABELS: Record<LastActivitySource, string> = {
   sellup: 'SellUp',
 };
 
-/** Grupos de «Configurar tabla» para las columnas que arrancan ocultas. */
+/**
+ * Objeto de cada columna en «Configurar tabla» (columna «Objeto»). Las que no
+ * declaran grupo toman el de la tabla: Empresa.
+ */
 const HUBSPOT_GROUP = 'HubSpot';
 const CONTACTS_GROUP = 'Contactos';
-const COMPANY_GROUP = 'Datos de la empresa';
+const COMPANY_GROUP = 'Empresa';
 
 /** Las cifras de la fila (la página las calcula; sin ellas, en cero). */
 function signalsOf(account: AccountListItem): AccountListSignals {
@@ -284,6 +289,11 @@ export function AccountsDataTableClient({
   const [rumboOrigin, setRumboOrigin] = React.useState<Row[] | null>(null);
   // Agente 3: el panel del agente, abierto desde el menú, la barra o el panel de la empresa.
   const [firstContact, setFirstContact] = React.useState<FirstContactTarget | null>(null);
+  // Bryan 01-12 — hay un panel de Rumbo abierto (buscar contactos o primer contacto): la ficha
+  // abierta se corre a la izquierda y convive con él. En ventanas angostas no caben los dos:
+  // una ficha a la vez, como antes (abrir Rumbo cierra la ficha).
+  const besideFits = useDrawerBesideAgentFits();
+  const rumboPanelOpen = besideFits && (enrichCompany !== null || firstContact !== null);
   const closeFirstContact = React.useCallback(() => setFirstContact(null), []);
   // AGENT1-CORPORATE-TREE-1 — «Buscar en árbol» desde la fila.
   const corporateTree = useCorporateTreeAction();
@@ -319,6 +329,25 @@ export function AccountsDataTableClient({
     setDetailTab(tab);
     setDetailAccountId(id);
     setDetailOpen(true);
+  }, []);
+
+  // Bryan 01-12 — al irse de la lista se deja una marca: la flecha ← de la página de la empresa
+  // sabe así que puede volver con «Atrás» (filtros, página y scroll como estaban).
+  React.useEffect(() => {
+    const mark = () => {
+      let storage: Storage | null = null;
+      try {
+        storage = window.sessionStorage;
+      } catch {
+        storage = null;
+      }
+      markAccountsListLeft(storage, Date.now());
+    };
+    window.addEventListener('pagehide', mark);
+    return () => {
+      window.removeEventListener('pagehide', mark);
+      mark();
+    };
   }, []);
 
   // `/accounts?abrir=<id>` (p. ej. al aprobar una empresa en «Por revisar»): se abre su
@@ -1094,6 +1123,7 @@ export function AccountsDataTableClient({
           ref={dataTableRef}
           tableId="accounts"
           noun="empresas"
+          columnObject={COMPANY_GROUP}
           nounGender="f"
           getRowLabel={(row) => row.name}
           columns={columns}
@@ -1131,23 +1161,30 @@ export function AccountsDataTableClient({
         onArchived={() => router.refresh()}
       />
 
-      {/* Account detail sheet */}
+      {/* Account detail sheet. Bryan 01-12: Rumbo (buscar contactos y primer contacto) se abre
+          AL LADO de la ficha, que sigue abierta y usable; cerrar la ficha no cierra Rumbo. */}
       <AccountDetailSheet
         accountId={detailAccountId}
         open={detailOpen}
         initialTab={detailTab}
+        agentPanelOpen={rumboPanelOpen}
         onClose={() => {
           setDetailOpen(false);
           setDetailAccountId(null);
         }}
         onRequestEnrich={(company) => {
-          setDetailOpen(false);
-          setDetailAccountId(null);
+          if (!besideFits) {
+            setDetailOpen(false);
+            setDetailAccountId(null);
+          }
+          setRumboOrigin(null);
           setEnrichCompany(company);
         }}
         onRequestFirstContact={(request) => {
-          setDetailOpen(false);
-          setDetailAccountId(null);
+          if (!besideFits) {
+            setDetailOpen(false);
+            setDetailAccountId(null);
+          }
           setFirstContact({ kind: 'request', request });
         }}
       />
@@ -1158,16 +1195,18 @@ export function AccountsDataTableClient({
         open={hubspotPreviewId !== null}
         onClose={() => setHubspotPreviewId(null)}
         firstContactAvailable={firstCallEnabled}
+        agentPanelOpen={rumboPanelOpen}
         onOpenAccount={(accountId, tab) => {
           setHubspotPreviewId(null);
           openDetail(accountId, tab);
         }}
         onRequestEnrich={(company) => {
-          setHubspotPreviewId(null);
+          if (!besideFits) setHubspotPreviewId(null);
+          setRumboOrigin(null);
           setEnrichCompany(company);
         }}
         onRequestFirstContact={(accountId) => {
-          setHubspotPreviewId(null);
+          if (!besideFits) setHubspotPreviewId(null);
           setFirstContact({ kind: 'account', accountId });
         }}
       />
@@ -1175,6 +1214,7 @@ export function AccountsDataTableClient({
       {/* Agente 3 · Primer contacto */}
       <FirstContactPanelHost
         target={firstContact}
+        besideDetail={besideFits}
         onClose={closeFirstContact}
         onDone={() => router.refresh()}
         onViewResult={(id) => openDetail(id, FIRST_CALL_TAB_ID)}
@@ -1214,6 +1254,7 @@ export function AccountsDataTableClient({
       {/* Contact enrichment sidepanel (Agente 2A) */}
       <ContactEnrichmentDrawer
         open={!!enrichCompany}
+        besideDetail={besideFits}
         onOpenChange={(v) => {
           if (v) return;
           setEnrichCompany(null);

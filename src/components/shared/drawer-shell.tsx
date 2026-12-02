@@ -19,8 +19,12 @@ import {
 export interface DrawerShellProps {
   /** Controlled open state */
   open?: boolean;
-  /** Event handler for open state changes */
-  onOpenChange?: (open: boolean) => void;
+  /**
+   * Event handler for open state changes. El segundo argumento son los detalles de Base UI
+   * (motivo, evento y `cancel()`): una ficha al lado del panel de Rumbo los usa para no
+   * cerrarse al escribir en él.
+   */
+  onOpenChange?: (open: boolean, details?: DrawerShellChangeDetails) => void;
   /** The element that triggers the drawer */
   trigger?: React.ReactNode;
   /** Main title of the drawer */
@@ -85,6 +89,13 @@ export interface DrawerShellProps {
    */
   contentStyle?: React.CSSProperties;
   overlayStyle?: React.CSSProperties;
+}
+
+/** Lo que Base UI cuenta de un intento de abrir o cerrar (motivo, evento, cancelar). */
+export interface DrawerShellChangeDetails {
+  reason?: string;
+  event?: Event;
+  cancel?: () => void;
 }
 
 export type DrawerShellSize =

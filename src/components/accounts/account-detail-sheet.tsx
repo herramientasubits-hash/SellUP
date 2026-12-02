@@ -71,6 +71,10 @@ import {
   useHubSpotActivity,
 } from '@/components/hubspot/hubspot-activity';
 import { useHubSpotPortalId } from '@/components/hubspot/use-hubspot-portal-id';
+import { ViewCompanyInHubSpotButton } from '@/components/hubspot/view-in-hubspot-button';
+import { drawerBesideAgentProps, shouldKeepDrawerBesideAgent } from '@/components/ai/agent-panel-companion';
+import { CONTACT_SEARCH_SETTLED_EVENT } from '@/modules/contact-enrichment/contact-search-runs-client';
+import { ACCOUNT_CONTACTS_TAB_ID, onAccountReviewContacts } from '@/modules/accounts/account-contacts-review-link';
 import { AccountOtherSourcesContacts } from './account-other-sources-contacts-section';
 import { AccountHubSpotContactsReview } from './account-hubspot-contacts-review';
 import { HubSpotPropertiesDisclosure } from '@/components/hubspot/hubspot-properties-section';
@@ -125,13 +129,18 @@ interface AccountDetailSheetProps {
   open: boolean;
   onClose: () => void;
   /**
-   * When provided, clicking "Enriquecer contactos" inside the sheet delegates
-   * the open action to the parent instead of opening a nested drawer. The parent
-   * is responsible for closing this sheet before opening the enrichment drawer.
+   * When provided, clicking "Buscar contactos con Rumbo IA" inside the sheet delegates
+   * the open action to the parent instead of opening a nested drawer. Bryan 01-12: la ficha
+   * ya no se cierra; Rumbo se abre a su lado (`agentPanelOpen`).
    */
   onRequestEnrich?: (company: ContactEnrichmentInitialCompany) => void;
-  /** Abre el Agente 3 fuera del panel (quien lo monta cierra el panel primero, como «Buscar contactos»). */
+  /** Abre el Agente 3 fuera del panel, al lado de la ficha (Bryan 01-12: la ficha sigue abierta). */
   onRequestFirstContact?: (request: FirstContactLaunchRequest) => void;
+  /**
+   * Bryan 01-12 — el panel de Rumbo está abierto a la derecha: la ficha se corre a la izquierda,
+   * deja de ser modal (se usan las dos a la vez) y no se cierra por lo que pase en el panel.
+   */
+  agentPanelOpen?: boolean;
   /** Pestaña con la que se abre el panel (p. ej. «primer-contacto» desde el menú de la fila). */
   initialTab?: string;
 }
@@ -162,8 +171,10 @@ export function AccountDetailSheet({
   onRequestEnrich,
   onRequestFirstContact,
   initialTab = 'resumen',
+  agentPanelOpen = false,
 }: AccountDetailSheetProps) {
-  // Un solo panel abierto: si se abre Rumbo u otro panel de IA, esta ficha se cierra.
+  // Un solo panel abierto: si se abre un panel de IA, esta ficha se cierra. Bryan 01-12: salvo
+  // Rumbo abierto desde la lista de empresas (`agent-side`), que convive con ella.
   useExclusivePanel('detail', open, onClose);
   const [data, setData] = React.useState<SheetData | null>(null);
   const [loading, setLoading] = React.useState(false);
@@ -273,6 +284,24 @@ export function AccountDetailSheet({
     return () => window.removeEventListener(FIRST_CONTACT_RUN_SETTLED_EVENT, onSettled);
   }, [open, accountId, loadData]);
 
+  // Bryan 01-12 — terminó una búsqueda de contactos de esta empresa: se relee la ficha (el
+  // contador de Contactos). «Contactos de otras fuentes» se relee solo con el mismo aviso.
+  React.useEffect(() => {
+    if (!open || !accountId) return;
+    const onSettled = (event: Event) => {
+      const settledId = (event as CustomEvent<{ accountId?: string | null }>).detail?.accountId;
+      if (settledId === accountId) void loadData(accountId);
+    };
+    window.addEventListener(CONTACT_SEARCH_SETTLED_EVENT, onSettled);
+    return () => window.removeEventListener(CONTACT_SEARCH_SETTLED_EVENT, onSettled);
+  }, [open, accountId, loadData]);
+
+  // Bryan 01-12 — «Revisar en empresa» de Rumbo con esta ficha abierta: a la pestaña Contactos.
+  React.useEffect(() => {
+    if (!open || !accountId) return;
+    return onAccountReviewContacts(accountId, () => setTab(ACCOUNT_CONTACTS_TAB_ID));
+  }, [open, accountId]);
+
   // HubSpot (dueña 17-11): la actividad de la empresa en HubSpot (Resumen y Actividad) y
   // sus contactos de HubSpot que aún no están en SellUp (pestaña Contactos, al abrirla).
   const hubspotCompanyId = open && data?.account.id === accountId ? data?.account.hubspot_company_id ?? null : null;
@@ -287,7 +316,16 @@ export function AccountDetailSheet({
     <>
       <DrawerShell
         open={open}
-        onOpenChange={(v) => !v && onClose()}
+        onOpenChange={(v, details) => {
+          if (v) return;
+          // Bryan 01-12 — con Rumbo al lado, escribir o hacer clic en él no cierra la ficha.
+          if (shouldKeepDrawerBesideAgent(agentPanelOpen, details?.reason, details?.event?.target)) {
+            details?.cancel?.();
+            return;
+          }
+          onClose();
+        }}
+        {...drawerBesideAgentProps(agentPanelOpen)}
         side="right"
         className="w-full sm:w-[58vw] sm:min-w-[660px] sm:!max-w-[900px]"
         icon={<Building2 className="h-4 w-4" />}
@@ -295,16 +333,20 @@ export function AccountDetailSheet({
         description={data ? (data.account.legal_name || undefined) : undefined}
         titleBadge={
           data ? (
-            <Badge
-              variant={STATUS_VARIANT[data.account.pipeline_status]}
-            >
-              {PIPELINE_STATUS_LABELS[data.account.pipeline_status]}
-            </Badge>
+            // «Ver en HubSpot» junto al nombre y el estado (Bryan 01-12), también en archivadas.
+            <span className="inline-flex items-center gap-2">
+              <Badge
+                variant={STATUS_VARIANT[data.account.pipeline_status]}
+              >
+                {PIPELINE_STATUS_LABELS[data.account.pipeline_status]}
+              </Badge>
+              <ViewCompanyInHubSpotButton hubspotCompanyId={data.account.hubspot_company_id} />
+            </span>
           ) : undefined
         }
         loading={loading && !data}
-        // Pie: todas las acciones a la derecha; la principal (el Agente 3) al final y
-        // «Buscar contactos» como secundaria (dueña 18-10).
+        // Pie (Bryan 01-12, igual que la página): «⋯» · Preparar primer contacto (principal) ·
+        // Buscar contactos (secundaria), todo a la derecha. Sin el Agente 3, buscar es la principal.
         actions={
           data ? (
             <div className="ml-auto flex flex-wrap items-center justify-end gap-2" data-testid="account-sheet-actions">
@@ -314,19 +356,6 @@ export function AccountDetailSheet({
                 onChanged={() => loadData(data.account.id)}
                 onArchived={onClose}
                 archived={Boolean(data.account.archived_at)}
-              />
-              <AccountEnrichContactsButton
-                variant={firstCallOffered ? 'outline' : 'default'}
-                preloadedCompany={{
-                  name: data.account.name,
-                  domain: data.account.domain,
-                  country: data.account.country,
-                  countryCode: data.account.country_code,
-                  sellupAccountId: data.account.id,
-                  hubspotCompanyId: data.account.hubspot_company_id,
-                }}
-                disabled={data.account.pipeline_status === 'archived'}
-                onRequestOpen={onRequestEnrich}
               />
               {firstCallOffered && (
                 <FirstCallLauncher
@@ -340,6 +369,19 @@ export function AccountDetailSheet({
                   onRequestOpen={onRequestFirstContact}
                 />
               )}
+              <AccountEnrichContactsButton
+                variant={firstCallOffered ? 'outline' : 'default'}
+                preloadedCompany={{
+                  name: data.account.name,
+                  domain: data.account.domain,
+                  country: data.account.country,
+                  countryCode: data.account.country_code,
+                  sellupAccountId: data.account.id,
+                  hubspotCompanyId: data.account.hubspot_company_id,
+                }}
+                disabled={data.account.pipeline_status === 'archived'}
+                onRequestOpen={onRequestEnrich}
+              />
             </div>
           ) : undefined
         }
@@ -412,7 +454,7 @@ export function AccountDetailSheet({
                     <TabsTrigger value="contactos"><Users className="h-4 w-4" /> Contactos</TabsTrigger>
                     <TabsTrigger value={FIRST_CALL_TAB_ID}><PhoneCall className="h-4 w-4" /> Primer contacto</TabsTrigger>
                     <TabsTrigger value="actividad"><Activity className="h-4 w-4" /> Actividad</TabsTrigger>
-                    <TabsTrigger value="agentes"><Rumbo className="h-4 w-4" /> Agentes</TabsTrigger>
+                    <TabsTrigger value="agentes"><Rumbo className="h-4 w-4" /> Rumbo</TabsTrigger>
                     <TabsTrigger value="asociaciones"><GitBranch className="h-4 w-4" /> Árbol</TabsTrigger>
                     {comments.available && (
                       <TabsTrigger value={COMMENTS_TAB_ID}>
@@ -466,9 +508,10 @@ export function AccountDetailSheet({
                           <DetailRow icon={Tag} label="Fuente">
                             {SOURCE_LABELS[data.account.source as AccountSource]}
                           </DetailRow>
-                          <DetailRow icon={Globe} label="ID en HubSpot">
+                          {/* «Ficha n.º …», como en la página (Bryan 01-12). */}
+                          <DetailRow icon={Globe} label="HubSpot">
                             {data.account.hubspot_company_id
-                              ? <span className="break-all font-mono text-xs tabular-nums">{data.account.hubspot_company_id}</span>
+                              ? <span className="break-all text-xs tabular-nums">Ficha n.º {data.account.hubspot_company_id}</span>
                               : <EmptyValue>Sin sincronizar</EmptyValue>}
                           </DetailRow>
                           <DetailRow icon={Calendar} label="Creada">
@@ -658,7 +701,7 @@ export function AccountDetailSheet({
                     </div>
                   </TabsContent>
 
-                  {/* Agentes */}
+                  {/* Rumbo (el historial de los agentes; antes «Agentes») */}
                   <TabsContent value="agentes" className="space-y-4">
                     <AccountAgentsRunHistory runs={data.contactEnrichmentRuns} />
                     <FirstCallActivity state={data.firstCall} kind="runs" />

@@ -35,6 +35,7 @@ import {
   type LucideIcon,
 } from '@/icons';
 import { DrawerShell } from '@/components/shared/drawer-shell';
+import { drawerBesideAgentProps, shouldKeepDrawerBesideAgent } from '@/components/ai/agent-panel-companion';
 import { DrawerSection } from '@/components/shared/drawer-section';
 import { SurfaceCard } from '@/components/shared/surface-card';
 import { DetailItem, DetailList } from '@/components/shared/detail-list';
@@ -74,6 +75,8 @@ interface HubSpotCompanyPreviewSheetProps {
   onRequestFirstContact: (accountId: string) => void;
   /** ¿Está activado el Agente 3? Sin él, no se ofrece preparar el primer contacto. */
   firstContactAvailable: boolean;
+  /** Bryan 01-12 — Rumbo abierto a la derecha: la vista previa se corre y sigue usable. */
+  agentPanelOpen?: boolean;
 }
 
 
@@ -85,6 +88,7 @@ export function HubSpotCompanyPreviewSheet({
   onRequestEnrich,
   onRequestFirstContact,
   firstContactAvailable,
+  agentPanelOpen = false,
 }: HubSpotCompanyPreviewSheetProps) {
   useExclusivePanel('detail', open, onClose);
   const router = useRouter();
@@ -196,7 +200,16 @@ export function HubSpotCompanyPreviewSheet({
   return (
     <DrawerShell
       open={open}
-      onOpenChange={(v) => !v && onClose()}
+      onOpenChange={(v, details) => {
+        if (v) return;
+        // Bryan 01-12 — con Rumbo al lado, escribir o hacer clic en él no cierra la vista previa.
+        if (shouldKeepDrawerBesideAgent(agentPanelOpen, details?.reason, details?.event?.target)) {
+          details?.cancel?.();
+          return;
+        }
+        onClose();
+      }}
+      {...drawerBesideAgentProps(agentPanelOpen)}
       side="right"
       className="w-full sm:w-[58vw] sm:min-w-[660px] sm:!max-w-[900px]"
       icon={<Building2 className="h-4 w-4" />}

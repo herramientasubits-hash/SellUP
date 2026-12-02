@@ -32,8 +32,24 @@ import {
 const GREETING =
   'Hola. Puedo ayudarte a preparar una búsqueda de contactos para una empresa.\n\nPara empezar, dime el nombre, dominio o HubSpot ID de la empresa. También sirve el correo de alguien que trabaje allí.';
 
-const PRELOADED_INTRO =
-  'Voy a preparar el enriquecimiento de contactos para esta empresa.\n\n¿Confirmas que quieres preparar este enriquecimiento?';
+/**
+ * Bryan 01-12 — abierto desde una empresa ya se sabe cuál es: Rumbo busca de una vez (antes
+ * pedía «Confirmar empresa» y luego «Buscar contactos con IA»). Sin tarjeta de créditos: buscar
+ * perfiles en Apollo no cuesta y completar correo o teléfono tiene tope por corrida y presupuesto
+ * por usuario.
+ */
+export function preloadedSearchIntro(companyName: string): string {
+  const name = companyName.trim();
+  return name ? `Busco contactos de ${name}.` : 'Busco contactos de esta empresa.';
+}
+
+/** Ya había una búsqueda de esta empresa en curso: se muestra esa, no se lanza otra. */
+export const SEARCH_ALREADY_RUNNING =
+  'Ya hay una búsqueda de contactos en curso para esta empresa: te muestro su avance.';
+
+/** La búsqueda en curso empezó antes de recargar la página: su respuesta ya no llega aquí. */
+export const SEARCH_RUNNING_ELSEWHERE =
+  'Ya hay una búsqueda de contactos en curso para esta empresa (empezó antes de recargar la página). No lancé otra: lo que encuentre quedará en «Por revisar».';
 
 const NEEDS_DATA =
   'No encontré esta empresa en SellUp ni en HubSpot.\n\nCompleta abajo su nombre, país y dominio: la vuelvo a buscar con esos datos y, si no aparece, la preparo como empresa nueva.';
@@ -412,15 +428,17 @@ export function createInitialContactEnrichmentChatState(
       hubspotCompanyId: initialCompany.hubspotCompanyId ?? undefined,
       matchConfidence: 1,
     };
+    // Bryan 01-12: se busca de una vez. El asistente crea el pedido y lanza la búsqueda al montar.
     return {
       ...base,
-      step: 'confirming',
+      step: 'creating_run',
+      autoSearch: true,
       selectedCandidate: preloaded,
       candidates: [preloaded],
       query: initialCompany.name,
       selectedProvider: 'apollo',
       lushaResult: null,
-      ...appendMessages(base, [{ role: 'assistant', content: PRELOADED_INTRO }]),
+      ...appendMessages(base, [{ role: 'assistant', content: preloadedSearchIntro(initialCompany.name) }]),
     };
   }
 
@@ -660,13 +678,29 @@ export function buildAutomaticRoutingMessage(
  * contactos) o algo falló: antes la caja se apagaba y había que reiniciar (Bryan 04-11).
  * Antes de buscar sigue apagada: lo que toca es «Buscar contactos con IA».
  */
-export function isComposerUnlocked(state: Pick<ContactEnrichmentChatState, 'step' | 'automaticResult'>): boolean {
+export function isComposerUnlocked(
+  state: Pick<ContactEnrichmentChatState, 'step' | 'automaticResult' | 'searchElsewhere'>,
+): boolean {
   if (state.step === 'await_company') return true;
   if (state.step === 'error') return true;
   // Bryan 17-11: con la oferta de lote a la vista se puede escribir otra empresa.
   if (state.step === 'offer_batch') return true;
   if (state.step === 'offer_person') return true;
-  return state.step === 'done' && state.automaticResult !== null;
+  return state.step === 'done' && (state.automaticResult !== null || state.searchElsewhere === true);
+}
+
+/**
+ * Bryan 01-12 — ¿qué ofrece el final de una búsqueda de UNA empresa? Sólo si quedó algo por
+ * revisar (nuevo o de búsquedas anteriores): «Revisar en empresa» (con la empresa de SellUp) y
+ * «Ver en Por revisar». `null` si no hay nada que revisar.
+ */
+export function contactSearchReviewTarget(
+  result: AutomaticRoutingUiResult,
+  sellupAccountId: string | null | undefined,
+): { accountId: string | null } | null {
+  if (!result.automaticRoutingEnabled) return null;
+  if (summarizeContactSearch(result).totalForReview <= 0) return null;
+  return { accountId: sellupAccountId ?? null };
 }
 
 // ── Reducer ─────────────────────────────────────────────────────────────────────
@@ -854,6 +888,8 @@ export function contactEnrichmentChatReducer(
     }
 
     case 'REQUEST_CREATED': {
+      // Con búsqueda directa no hay «Cuando quieras, busco»: la búsqueda arranca enseguida.
+      if (state.autoSearch) return { ...state, step: 'done', requestId: action.requestId };
       return {
         ...state,
         step: 'done',
@@ -970,20 +1006,52 @@ export function contactEnrichmentChatReducer(
         ...state,
         step: 'searching_contacts',
         errorMessage: null,
-        ...appendMessages(state, [
-          { role: 'user', content: 'Buscar contactos con IA' },
-          { role: 'assistant', content: AUTOMATIC_SEARCHING },
-        ]),
+        // Bryan 01-12: con búsqueda directa nadie pulsó «Buscar contactos con IA».
+        ...appendMessages(
+          state,
+          state.autoSearch
+            ? [{ role: 'assistant', content: AUTOMATIC_SEARCHING }]
+            : [
+                { role: 'user', content: 'Buscar contactos con IA' },
+                { role: 'assistant', content: AUTOMATIC_SEARCHING },
+              ],
+        ),
+      };
+    }
+
+    case 'ATTACH_RUNNING_SEARCH': {
+      return {
+        ...state,
+        step: 'searching_contacts',
+        requestId: action.requestId,
+        errorMessage: null,
+        ...appendMessages(state, [{ role: 'assistant', content: SEARCH_ALREADY_RUNNING }]),
+      };
+    }
+
+    case 'SEARCH_RUNNING_ELSEWHERE': {
+      return {
+        ...state,
+        step: 'done',
+        searchElsewhere: true,
+        errorMessage: null,
+        reviewTarget: { accountId: state.selectedCandidate?.sellupAccountId ?? null },
+        ...appendMessages(state, [{ role: 'assistant', content: SEARCH_RUNNING_ELSEWHERE }]),
       };
     }
 
     case 'AUTOMATIC_ROUTING_SETTLED': {
       const { content, tone } = buildAutomaticRoutingMessage(action.result);
+      const reviewTarget = contactSearchReviewTarget(action.result, state.selectedCandidate?.sellupAccountId);
+      // Con botones de revisar, «Escribe otra empresa…» va debajo de ellos (lo pinta el asistente).
       return {
         ...state,
         step: 'done',
         automaticResult: action.result,
-        ...appendMessages(state, [{ role: 'assistant', content: `${content}\n\n${NEXT_COMPANY_HINT}`, tone }]),
+        reviewTarget,
+        ...appendMessages(state, [
+          { role: 'assistant', content: reviewTarget ? content : `${content}\n\n${NEXT_COMPANY_HINT}`, tone },
+        ]),
       };
     }
 
