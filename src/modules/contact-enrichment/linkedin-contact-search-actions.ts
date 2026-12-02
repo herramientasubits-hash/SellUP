@@ -25,6 +25,7 @@ import { createClient as createServiceRoleClient, type SupabaseClient } from '@s
 import { createClient } from '@/lib/supabase/server';
 import { isContactEnrichmentLinkedInSearchEnabled } from '@/lib/feature-flags.server';
 import { logProviderUsage, updateAgentRun } from '@/modules/usage-tracking/logging';
+import { estimateLinkedinSearchUsageCostUsd } from './linkedin-contact-search-cost';
 import {
   findHubSpotContactByEmail,
   findHubSpotContactProfileByEmail,
@@ -282,10 +283,10 @@ function usageLogger(internalUserId: string, entryMode: ContactSearchEntryMode) 
     await logProviderUsage({
       provider_key: entry.provider_key,
       operation_key: entry.operation_key,
-      // Créditos: null ⇒ desconocido (se omite, queda NULL), nunca 0. El costo en USD no se
-      // calcula aquí: NULL explícito para no escribir un 0 inventado.
+      // Créditos: null ⇒ desconocido (se omite, queda NULL), nunca 0. Dólares: créditos ×
+      // tarifa activa; la búsqueda de Lusha sigue sin precio (17B.4X.4A) ⇒ NULL.
       ...(entry.credits_used === null ? {} : { credits_used: entry.credits_used }),
-      estimated_cost_usd: null,
+      estimated_cost_usd: await estimateLinkedinSearchUsageCostUsd(entry),
       results_returned: entry.results_returned,
       status: entry.status,
       ...(entry.error_code ? { error_code: entry.error_code } : {}),

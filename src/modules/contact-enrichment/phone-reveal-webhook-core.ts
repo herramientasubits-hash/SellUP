@@ -113,6 +113,12 @@ export interface ApolloPhoneRevealWebhookPayload {
   request_id?: string | null;
   async_task_id?: string | null;
   id?: string | null;
+  /**
+   * Cobro TOTAL de la operación (APOLLO-PHONE-CREDITS-TOP-LEVEL-1). La documentación
+   * de Apollo («Retrieve mobile phone numbers», «Webhook Response») lo pone SOLO
+   * aquí, en la raíz; nunca dentro de `phone_numbers[]`.
+   */
+  credits_consumed?: number | null;
   phone_numbers?: ApolloWebhookPhoneNumber[] | null;
   person?: {
     id?: string | null;

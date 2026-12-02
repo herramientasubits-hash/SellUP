@@ -240,6 +240,22 @@ export function sumApolloPhoneCreditsAcrossLocations(
   return total;
 }
 
+/**
+ * Cobro TOTAL que Apollo informa en la raíz del webhook (APOLLO-PHONE-CREDITS-TOP-LEVEL-1).
+ *
+ * Es donde la documentación de Apollo lo pone, y no dentro de cada teléfono. Hasta
+ * este hito SellUp solo miraba dentro de cada teléfono, así que todo reveal de
+ * Apollo quedaba con `credits_used = NULL` (prueba en Prod del 02-12-2026).
+ *
+ * `null` si falta o no es un número finito y no negativo: la ausencia de dato no es cero.
+ */
+export function readApolloTopLevelCredits(
+  payload: ApolloPhoneRevealWebhookPayload | null,
+): number | null {
+  const value = payload?.credits_consumed;
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
+}
+
 // ═══════════════════════════════════════════════════════════════════
 // 4. Estado del teléfono a partir de `status_cd`
 // ═══════════════════════════════════════════════════════════════════
@@ -476,7 +492,10 @@ export function buildApolloPhoneCollectionCapture(args: {
   const legacyBest = pickBestApolloPhone(
     located.map(({ entry }) => apolloEntryToClassifiablePhone(entry)),
   );
-  const credits = sumApolloPhoneCreditsAcrossLocations(located);
+  // El total de la raíz es el cobro de la operación y manda sobre la suma por
+  // teléfono, que se conserva solo para payloads que no lo traen.
+  const credits =
+    readApolloTopLevelCredits(args.payload) ?? sumApolloPhoneCreditsAcrossLocations(located);
 
   const inputs = buildApolloCandidatePhoneInputs(located, args.context);
   const phones = mergeCandidatePhoneInputs(inputs);
