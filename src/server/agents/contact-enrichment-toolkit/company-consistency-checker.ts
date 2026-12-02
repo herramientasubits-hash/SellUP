@@ -100,9 +100,13 @@ export function extractEmailDomain(email: string | null | undefined): string | n
 
 function normalizeCompanyName(name: string | null | undefined): string | null {
   if (!name || typeof name !== 'string') return null;
+  // Las tildes se convierten en su letra base ANTES de quitar símbolos: «México» debe
+  // quedar «mexico», no «mxico» (Ferrero de México vs Ferrero De Mexico, 02-12).
   return name
     .trim()
     .toLowerCase()
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
     .replace(/[^a-z0-9\s]/g, '')
     .replace(/\s+/g, ' ')
     .trim() || null;

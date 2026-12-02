@@ -625,6 +625,46 @@ describe('executeContactEnrichmentApolloRun', () => {
     assert.equal(result.status, 'ready_for_review');
   });
 
+  it('AGENT2A-LUSHA-EMAIL-FALLBACK-1 — Apollo deja sin correo → Lusha lo completa antes de escribir', async () => {
+    const h = makeHarness(makeRun(), apolloWith([personNoChannel('m1')]));
+    h.deps.completeContact = async ({ candidate }) => ({
+      status: 'completed',
+      contact: { ...candidate, linkedinUrl: 'https://linkedin.com/in/m1' },
+      completedFields: ['linkedin_url'],
+      wasActionableBefore: false,
+      isActionableAfter: true,
+      providerUsage: { provider: 'apollo', operation: 'person_match', creditsUsed: 1 },
+    });
+    let written: Array<{ email: string | null; enrichmentMetadata: Record<string, unknown> }> = [];
+    h.deps.writeCandidates = async (_runId, candidates) => {
+      written = candidates as unknown as typeof written;
+      return { inserted: candidates.length, skippedNoName: 0 };
+    };
+    let receivedWithoutEmail = 0;
+    h.deps.fillMissingEmails = async (contacts) => {
+      receivedWithoutEmail = contacts.filter((c) => !c.email).length;
+      return {
+        contacts: contacts.map((c) => ({ ...c, email: 'm1@acme.com', enrichmentMetadata: { ...c.enrichmentMetadata, email_source: 'lusha' } })),
+        summary: {
+          enabled: true, without_email_count: 1, attempted_count: 1, skipped_over_cap_count: 0,
+          skipped_no_identifier_count: 0, identity_not_found_count: 0, identity_ambiguous_count: 0,
+          identity_error_count: 0, emails_found_count: 1, enrich_without_email_count: 0,
+          search_credits: 1, enrich_credits: 1, known_cost_usd: 0.05, stopped_reason: null, max_per_run: 5,
+        },
+      };
+    };
+
+    const result = await executeContactEnrichmentApolloRun('run-1', 'user-1', h.deps);
+
+    assert.equal(receivedWithoutEmail, 1);
+    assert.equal(result.candidatesCreated, 1);
+    assert.equal(written[0]?.email, 'm1@acme.com');
+    assert.equal(written[0]?.enrichmentMetadata.email_source, 'lusha');
+    assert.ok(written[0]?.enrichmentMetadata.company_consistency, 'pertenencia recalculada con el correo');
+    const summary = h.getStore().summary as { apollo_enrichment?: { lusha_email_fallback?: { emails_found_count: number } } };
+    assert.equal(summary.apollo_enrichment?.lusha_email_fallback?.emails_found_count, 1);
+  });
+
   it('match falla → no rompe el run, candidato sin canal NO se inserta', async () => {
     const h = makeHarness(makeRun(), apolloWith([personNoChannel('m1')]));
     h.deps.completeContact = async ({ candidate }) => ({

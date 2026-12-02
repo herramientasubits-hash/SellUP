@@ -253,3 +253,18 @@ describe('checkCompanyConsistency — múltiples señales', () => {
     assert.ok(result.signals.includes('apollo_organization_domain_differs'));
   });
 });
+
+describe('nombre de empresa con tildes (Ferrero 02-12)', () => {
+  it('«Ferrero de México» y «Ferrero De Mexico» son la misma empresa', () => {
+    const r = checkCompanyConsistency({
+      email: null,
+      apolloOrganizationName: 'Ferrero de México',
+      apolloOrganizationWebsiteUrl: null,
+      companyDomain: 'ferrero.com.mx',
+      companyName: 'Ferrero De Mexico',
+    });
+    assert.ok(r.signals.includes('apollo_organization_name_matches'));
+    assert.notEqual(r.status, 'possible_mismatch');
+    assert.equal(r.review_required, false);
+  });
+});
