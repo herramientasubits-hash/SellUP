@@ -102,6 +102,12 @@ export interface KnownContactMatch {
   candidateId?: string | null;
   /** Sólo contactos de SellUp: su id, para ofrecer «Abrir contacto» y completar su LinkedIn. */
   contactId?: string | null;
+  /**
+   * Sólo contactos de HubSpot hallados por el correo (Rosario 02-12): su id, para ofrecer
+   * «Traer de HubSpot» por el camino del ID (regla de dueño + cero créditos) y revelar el
+   * teléfono desde la ficha del candidato, en vez de dejar al vendedor sin salida.
+   */
+  hubspotContactId?: string | null;
 }
 
 export type HubSpotEmailCheck = 'clear' | 'unavailable' | 'skipped_no_email';

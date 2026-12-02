@@ -234,7 +234,11 @@ async function findHubSpotContactMatchByEmail(email: string): Promise<KnownConta
   if (!match) return null;
   const first = match.properties?.firstname?.trim() ?? '';
   const last = match.properties?.lastname?.trim() ?? '';
-  return { fullName: `${first} ${last}`.trim() || null, companyName: null };
+  return {
+    fullName: `${first} ${last}`.trim() || null,
+    companyName: null,
+    hubspotContactId: match.id?.trim() || null,
+  };
 }
 
 // ── Acción ────────────────────────────────────────────────────────────────────
@@ -253,6 +257,11 @@ export type ContactQuickSearchResult =
       candidateId: string | null;
       /** Sólo si es un contacto de SellUp que el usuario puede tocar: para «Abrir contacto». */
       contactId?: string | null;
+      /**
+       * Sólo si el correo encontrado ya está en HubSpot: su ID, para «Traer de HubSpot». Volver a
+       * buscar con ese ID pasa por la regla de dueño y no gasta créditos.
+       */
+      hubspotContactId?: string | null;
     }
   | { status: 'not_found'; message: string; creditsSpent: boolean }
   | { status: 'provider_error'; message: string }
@@ -411,6 +420,8 @@ export async function searchContactQuickAction(rawInput: unknown): Promise<Conta
       if (candidateId) await attachSearchedLinkedinToPendingCandidate(candidateId, searchedLinkedinUrl);
       else if (contactId) await attachSearchedLinkedinToSellUpContact(contactId, searchedLinkedinUrl);
     }
+    const hubspotContactId =
+      found.where === 'hubspot_contact' && found.matchedBy === 'email' ? (found.match.hubspotContactId ?? null) : null;
     return {
       status: 'already_known',
       where: found.where,
@@ -420,6 +431,7 @@ export async function searchContactQuickAction(rawInput: unknown): Promise<Conta
       message: found.message,
       candidateId,
       contactId,
+      hubspotContactId,
     };
   }
   if (found.status !== 'found') return found;
