@@ -126,6 +126,8 @@ export interface OfficialContactChannelRevealResult {
   status: IdentityCompletionStatus | 'not_offered';
   /** El dato quedó en el contacto. */
   contactUpdated: boolean;
+  /** Un proveedor identificó a la persona aunque no trajera el dato (copy «la encontramos, pero…»). */
+  personFound?: boolean;
 }
 
 export async function revealOfficialContactChannelAction(input: {
@@ -161,7 +163,7 @@ export async function revealOfficialContactChannelAction(input: {
       { allowApproved: true, allowAnySource: true, surface: 'official_contact' },
     );
     if (result.status !== 'completed' && result.status !== 'nothing_to_complete') {
-      return { ok: false, status: result.status, contactUpdated: false };
+      return { ok: false, status: result.status, contactUpdated: false, personFound: result.personFound === true };
     }
     const synced = await syncApprovedCandidateChannelsOntoContact(offer.candidateId);
     return { ok: true, status: result.status, contactUpdated: synced.updated.includes(field) };

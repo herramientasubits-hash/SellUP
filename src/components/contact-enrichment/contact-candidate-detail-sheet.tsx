@@ -1246,7 +1246,7 @@ export function ContactCandidateDetailSheet({
         channel === 'linkedin'
           ? await revealCandidateLinkedinAction({ candidateId: candidate.id })
           : await revealCandidateEmailAction({ candidateId: candidate.id });
-      const message = identityCompletionMessage(result.status, channel);
+      const message = identityCompletionMessage(result.status, channel, { personFound: result.personFound });
       setChannelRevealMessage({ channel, ...message });
       if (message.tone === 'success') toast.success(message.text);
       void reloadCandidate();

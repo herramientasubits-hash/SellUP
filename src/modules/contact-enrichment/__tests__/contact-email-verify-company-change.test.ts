@@ -30,6 +30,7 @@ import {
   apolloAlreadyMatchedWithoutEmail,
   evaluateCandidateIdentityCompletion,
   identityCompletionInputKey,
+  identityCompletionMessage,
   runCandidateIdentityCompletion,
   type IdentityCompletionCandidate,
   type IdentityCompletionDeps,
@@ -711,5 +712,43 @@ describe('«Revelar correo» en candidatos de Apollo sin correo', () => {
     assert.equal(apolloAlreadyMatchedWithoutEmail({ email: null, enrichmentMetadata: APOLLO_MATCHED }), true);
     assert.equal(apolloAlreadyMatchedWithoutEmail({ email: 'a@b.com', enrichmentMetadata: APOLLO_MATCHED }), false);
     assert.equal(apolloAlreadyMatchedWithoutEmail({ email: null, enrichmentMetadata: {} }), false);
+  });
+});
+
+// Ana Pérez – Ferrero (02-12): Lusha la encontró pero no tenía correo; decía «No encontramos a esta persona».
+describe('«la encontramos, pero no tiene correo» vs «no la encontramos»', () => {
+  it('Lusha identifica a la persona sin correo → personFound y copy propio', async () => {
+    const cand = candidate({ source: 'apollo', status: 'pending_review' });
+    const lushaNoEmail: IdentityLookup = {
+      kind: 'found',
+      person: { id: 'lu-1', firstName: 'Ana', lastName: 'Márquez', linkedinUrl: null, email: null },
+      usage: [],
+    };
+    const { d } = deps({ kind: 'not_found', usage: USAGE }, cand, lushaNoEmail);
+    const result = await runCandidateIdentityCompletion({ candidateId: 'cand-1', purpose: 'email' }, d);
+    assert.equal(result.status, 'not_found');
+    assert.equal(result.personFound, true);
+    const msg = identityCompletionMessage(result.status, 'email', { personFound: result.personFound });
+    assert.match(msg.text, /^Encontramos a esta persona, pero ningún proveedor tiene su correo/);
+  });
+
+  it('nadie la conoce → copy de siempre', async () => {
+    const cand = candidate({ source: 'apollo', status: 'pending_review' });
+    const { d } = deps({ kind: 'not_found', usage: USAGE }, cand, { kind: 'not_found', usage: [] });
+    const result = await runCandidateIdentityCompletion({ candidateId: 'cand-1', purpose: 'email' }, d);
+    assert.equal(result.personFound, undefined);
+    assert.match(identityCompletionMessage(result.status, 'email', { personFound: result.personFound }).text, /^No encontramos a esta persona/);
+  });
+
+  it('persona de otro nombre (mismatch) no cuenta como encontrada', async () => {
+    const cand = candidate({ source: 'apollo', status: 'pending_review' });
+    const other: IdentityLookup = {
+      kind: 'found',
+      person: { id: 'lu-2', firstName: 'Pedro', lastName: 'Gómez', linkedinUrl: null, email: null },
+      usage: [],
+    };
+    const { d } = deps({ kind: 'not_found', usage: USAGE }, cand, other);
+    const result = await runCandidateIdentityCompletion({ candidateId: 'cand-1', purpose: 'email' }, d);
+    assert.notEqual(result.personFound, true);
   });
 });
