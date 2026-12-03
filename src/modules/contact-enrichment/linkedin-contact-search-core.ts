@@ -120,7 +120,12 @@ export interface SearchedContactData {
   linkedinSlug: string | null;
   profile: LinkedinProviderProfile;
   /** Sólo cuando los datos salen de un contacto que ya está en HubSpot. */
-  hubspotContact?: { id: string; associatedCompanyId: string | null } | null;
+  hubspotContact?: {
+    id: string;
+    associatedCompanyId: string | null;
+    /** Todas sus empresas en HubSpot, la principal primero (dueña 02-12, caso BAT). */
+    associatedCompanyIds?: string[];
+  } | null;
   /** Proveedores que se llamaron (para el run y el reporte de gasto). */
   providersCalled: LinkedinSearchProvider[];
   creditsSpent: number | null;

@@ -41,7 +41,7 @@ describe('la acción comprueba el dueño antes de ofrecer el botón', () => {
   it('usa la misma regla de dueño que la búsqueda por ID y quita el ID si es de otro', () => {
     const fn = src.slice(src.indexOf('async function resolveBringFromHubSpotOffer'));
     assert.match(fn, /findHubSpotContactProfileById\(hubspotContactId\)/);
-    assert.match(fn, /isOfferableForUser\(internalUserId, profile\.ownerId, profile\.associatedCompanyId\)/);
+    assert.match(fn, /isOfferableForUser\(internalUserId, profile\.ownerId, profile\.associatedCompanyId, profile\.associatedCompanyIds\)/);
     assert.match(fn, /hubspotContactId: null, ownedByOtherSeller: true/);
   });
 });

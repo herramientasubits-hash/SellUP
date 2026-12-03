@@ -408,6 +408,35 @@ export interface HubSpotContactProfile {
   ownerId: string | null;
   /** Empresa principal asociada (`associatedcompanyid`). */
   associatedCompanyId: string | null;
+  /**
+   * TODAS las empresas asociadas en HubSpot, la principal primero (dueña 02-12, caso BAT:
+   * un contacto puede estar en «BAT Chile y Argentina» como principal y también en la BAT
+   * Colombia de la vendedora). Si no se pudieron leer, sólo la principal.
+   */
+  associatedCompanyIds: string[];
+}
+
+/**
+ * Empresas asociadas a un contacto (v4), la principal primero y sin repetir. Best-effort: si
+ * HubSpot no responde, se queda con la principal — la búsqueda no se cae por esto.
+ */
+async function readContactCompanyIds(token: string, contactId: string, primary: string | null): Promise<string[]> {
+  const ids: string[] = primary ? [primary] : [];
+  try {
+    const response = await fetch(
+      `${HUBSPOT_BASE}/crm/v4/objects/contacts/${encodeURIComponent(contactId)}/associations/companies?limit=100`,
+      { headers: { Authorization: `Bearer ${token}` } },
+    );
+    if (!response.ok) return ids;
+    const body = (await response.json()) as { results?: Array<{ toObjectId?: string | number }> };
+    for (const row of body.results ?? []) {
+      const id = row.toObjectId !== undefined && row.toObjectId !== null ? String(row.toObjectId).trim() : '';
+      if (id && !ids.includes(id)) ids.push(id);
+    }
+  } catch {
+    // Sólo la principal.
+  }
+  return ids;
 }
 
 const HUBSPOT_CONTACT_PROFILE_PROPERTIES = [
@@ -450,8 +479,10 @@ export async function findHubSpotContactProfileByEmail(email: string): Promise<H
     const value = props[name];
     return typeof value === 'string' && value.trim() ? value.trim() : null;
   };
+  const id = String(first.id);
+  const associatedCompanyId = read('associatedcompanyid');
   return {
-    id: String(first.id),
+    id,
     email: read('email'),
     firstName: read('firstname'),
     lastName: read('lastname'),
@@ -460,7 +491,8 @@ export async function findHubSpotContactProfileByEmail(email: string): Promise<H
     mobilePhone: read('mobilephone'),
     linkedinUrl: read('hs_linkedin_url'),
     ownerId: read('hubspot_owner_id'),
-    associatedCompanyId: read('associatedcompanyid'),
+    associatedCompanyId,
+    associatedCompanyIds: await readContactCompanyIds(token, id, associatedCompanyId),
   };
 }
 
@@ -489,8 +521,10 @@ export async function findHubSpotContactProfileById(hubspotContactId: string): P
     const value = props[name];
     return typeof value === 'string' && value.trim() ? value.trim() : null;
   };
+  const id = data.id !== undefined && data.id !== null && String(data.id) ? String(data.id) : hubspotContactId;
+  const associatedCompanyId = read('associatedcompanyid');
   return {
-    id: data.id !== undefined && data.id !== null && String(data.id) ? String(data.id) : hubspotContactId,
+    id,
     email: read('email'),
     firstName: read('firstname'),
     lastName: read('lastname'),
@@ -499,7 +533,8 @@ export async function findHubSpotContactProfileById(hubspotContactId: string): P
     mobilePhone: read('mobilephone'),
     linkedinUrl: read('hs_linkedin_url'),
     ownerId: read('hubspot_owner_id'),
-    associatedCompanyId: read('associatedcompanyid'),
+    associatedCompanyId,
+    associatedCompanyIds: await readContactCompanyIds(token, id, associatedCompanyId),
   };
 }
 
