@@ -44,7 +44,28 @@ import type {
   PipelineStatus,
   TaxIdentifierType,
 } from './types';
+import type { AccountProfileEditContext, AccountProfileEditInput, AccountProfileEditResult } from './types';
 import { describeAccountOwnerCheck } from './account-owner-hubspot';
+import {
+  ACCOUNT_EDIT_FORBIDDEN_MESSAGE,
+  HUBSPOT_HAS_VALUE_NOTE,
+  HUBSPOT_PROFILE_EDIT_PROPERTIES,
+  NOT_IN_TAXONOMY_NOTE,
+  canEditAccountProfile,
+  describeDomainReject,
+  hubSpotSyncedFieldLabel,
+  mergeAccountAdditionalDomains,
+  newAdditionalDomains,
+  normalizeAdditionalDomainsInput,
+  normalizeLinkedInCompanyInput,
+  planHubSpotProfileEdit,
+  sameLinkedInCompany,
+} from './account-profile-edit';
+import { resolveMacroIndustryByDisplayName } from '@/modules/macro-industry-catalog/macro-industries';
+import { readHubSpotCompanyProperties } from '@/server/integrations/hubspot-company-create';
+import { updateHubSpotCompanyProperties } from '@/server/integrations/hubspot-company-update';
+import { hubSpotPaisForCountryCode } from '@/server/integrations/hubspot-free-company-policy';
+import { findOtherHubSpotCompanyWithDomain } from '@/server/integrations/hubspot-company-search';
 import {
   archiveAuditDetails,
   restoreConflictMessage,
@@ -353,6 +374,7 @@ export async function getAccountById(id: string): Promise<AccountWithOwner | nul
     ...acct,
     owner: owner ? { id: owner.id, full_name: owner.fullName, email: owner.email ?? '' } : null,
     created_by_user: creator ? { id: creator.id, full_name: creator.fullName } : null,
+    can_edit: canEditAccountProfile(scopeIds, acct.owner_id),
   };
 }
 
@@ -569,6 +591,8 @@ export async function updateAccount(
   if (input.tax_identifier_type !== undefined) payload.tax_identifier_type = input.tax_identifier_type || null;
   if (input.notes !== undefined) payload.notes = input.notes.trim() || null;
   if (input.metadata !== undefined) payload.metadata = input.metadata;
+  if (input.linkedin_url !== undefined) payload.linkedin_url = input.linkedin_url?.trim() || null;
+  if (input.additional_domains !== undefined) payload.additional_domains = input.additional_domains;
 
   const ownerChanged = input.owner_id !== undefined && input.owner_id !== current.owner_id;
   // Dejar una empresa sin responsable sólo lo hace un admin: sin dueño nadie del
@@ -619,6 +643,148 @@ export async function updateAccount(
   }
 
   return { success: true };
+}
+
+// ============================================================
+// Ficha de empresa — editar y llevar a HubSpot (propuesta 02-12)
+// ============================================================
+
+/** Lo que el formulario necesita al abrirse: si puede editar y qué ya tiene valor en HubSpot. */
+export async function getAccountProfileEditContext(accountId: string): Promise<AccountProfileEditContext> {
+  const account = await getAccountById(accountId);
+  if (!account) return { canEdit: false, hubspotFilled: null };
+  const canEdit = account.can_edit === true;
+  if (!canEdit || !account.hubspot_company_id) return { canEdit, hubspotFilled: null };
+  const read = await readHubSpotCompanyProperties(account.hubspot_company_id, ['numberofemployees', 'industriaespecifica', 'pais']);
+  if (!read.ok || !read.properties) return { canEdit, hubspotFilled: null };
+  const filled = (value: string | null | undefined) => typeof value === 'string' && value.trim().length > 0;
+  return {
+    canEdit,
+    hubspotFilled: {
+      company_size: filled(read.properties.numberofemployees),
+      industry: filled(read.properties.industriaespecifica),
+      country: filled(read.properties.pais),
+    },
+  };
+}
+
+function sameText(a: string | null | undefined, b: string | null | undefined): boolean {
+  return (a?.trim() || null) === (b?.trim() || null);
+}
+
+/**
+ * Guarda «Editar empresa» y escribe en HubSpot lo que el usuario cambió (reglas en
+ * `account-profile-edit.ts`). Sólo el responsable, su líder o un admin. Si HubSpot falla, lo de
+ * SellUp ya quedó y se avisa; un dominio sólo se guarda si se puede llevar a HubSpot (si no, la
+ * siguiente sincronización lo borraría).
+ */
+export async function saveAccountProfileEdit(
+  id: string,
+  input: AccountProfileEditInput,
+): Promise<AccountProfileEditResult> {
+  await requireActiveUser();
+  const current = await getAccountById(id);
+  if (!current) return { success: false, error: 'Cuenta no encontrada' };
+  if (current.can_edit !== true) return { success: false, error: ACCOUNT_EDIT_FORBIDDEN_MESSAGE };
+
+  const notices: string[] = [];
+  const hubspotId = current.hubspot_company_id?.trim() || null;
+
+  // LinkedIn
+  let linkedin: string | null | undefined;
+  if (input.linkedin_url !== undefined) {
+    const parsed = normalizeLinkedInCompanyInput(input.linkedin_url);
+    if (!parsed.ok) return { success: false, error: parsed.error };
+    linkedin = parsed.url;
+  }
+  const linkedinChanged =
+    linkedin !== undefined && linkedin !== null && !sameLinkedInCompany(linkedin, current.linkedin_url ?? null);
+
+  // Otros dominios: sólo se suman (borrar queda para más adelante).
+  const primaryDomain = input.website !== undefined ? extractDomain(input.website) : current.domain;
+  const accepted: string[] = [];
+  if (input.new_additional_domains && input.new_additional_domains.length > 0) {
+    const normalized = normalizeAdditionalDomainsInput(input.new_additional_domains, primaryDomain);
+    if (normalized.rejected.length > 0) {
+      const first = normalized.rejected[0];
+      return { success: false, error: describeDomainReject(first.value, first.reason) };
+    }
+    for (const domain of newAdditionalDomains(current.additional_domains, normalized.domains)) {
+      if (!hubspotId) {
+        accepted.push(domain);
+        continue;
+      }
+      const owner = await findOtherHubSpotCompanyWithDomain(domain, hubspotId);
+      if (owner.status === 'free') accepted.push(domain);
+      else if (owner.status === 'taken') {
+        notices.push(`${domain} no se agregó: ya es de la empresa ${owner.name ?? `n.º ${owner.hubspotCompanyId}`} en HubSpot.`);
+      } else {
+        notices.push(`${domain} no se agregó: no pudimos comprobarlo en HubSpot. Inténtalo de nuevo.`);
+      }
+    }
+  }
+
+  const { linkedin_url: _linkedinInput, new_additional_domains: _domainsInput, ...base } = input;
+  void _linkedinInput;
+  void _domainsInput;
+  const saved = await updateAccount(id, {
+    ...base,
+    ...(linkedin !== undefined ? { linkedin_url: linkedin } : {}),
+    ...(accepted.length > 0 ? { additional_domains: mergeAccountAdditionalDomains(current.additional_domains, accepted) } : {}),
+  });
+  if (!saved.success) return saved;
+
+  if (!hubspotId) return { success: true, notices };
+
+  // Qué cambió el usuario (sólo eso viaja).
+  const sizeChanged = input.company_size !== undefined && !!input.company_size && !sameText(input.company_size, current.company_size);
+  const industryChanged = input.industry !== undefined && !!input.industry && !sameText(input.industry, current.industry);
+  const countryChanged =
+    input.country_code !== undefined && !!input.country_code && !sameText(input.country_code, current.country_code);
+  if (!sizeChanged && !industryChanged && !countryChanged && !linkedinChanged && accepted.length === 0) {
+    return { success: true, notices };
+  }
+
+  const failNotice = 'Se guardó en SellUp, pero no pudimos escribir en HubSpot. Vuelve a guardar para reintentar.';
+  // Se lee HubSpot AHORA, no con lo que tenía SellUp: alguien pudo llenarlo entre tanto.
+  let read = await readHubSpotCompanyProperties(hubspotId, [...HUBSPOT_PROFILE_EDIT_PROPERTIES]);
+  if (!read.ok) read = await readHubSpotCompanyProperties(hubspotId, [...HUBSPOT_PROFILE_EDIT_PROPERTIES]);
+  if (!read.ok || !read.properties) {
+    console.error('[saveAccountProfileEdit] HubSpot read failed', { accountId: id, error: read.error ?? null });
+    return { success: true, notices: [...notices, failNotice] };
+  }
+
+  const plan = planHubSpotProfileEdit({
+    current: read.properties,
+    changed: {
+      ...(sizeChanged ? { company_size: input.company_size } : {}),
+      industryChanged,
+      industryMacro: industryChanged ? (resolveMacroIndustryByDisplayName(input.industry)?.displayName ?? null) : null,
+      ...(countryChanged
+        ? { country: input.country?.trim() || null, pais: hubSpotPaisForCountryCode(input.country_code) }
+        : {}),
+      linkedinChanged,
+      linkedin: linkedin ?? null,
+      additionalDomains: accepted,
+    },
+  });
+  for (const item of plan.localOnly) {
+    const note = item.reason === 'hubspot_has_value' ? HUBSPOT_HAS_VALUE_NOTE : NOT_IN_TAXONOMY_NOTE;
+    notices.push(`${hubSpotSyncedFieldLabel(item.field)}: ${note}`);
+  }
+  if (Object.keys(plan.properties).length === 0) return { success: true, notices };
+
+  let written = await updateHubSpotCompanyProperties(hubspotId, plan.properties);
+  if (!written.ok) written = await updateHubSpotCompanyProperties(hubspotId, plan.properties);
+  if (!written.ok || written.rejected.length > 0) {
+    console.error('[saveAccountProfileEdit] HubSpot write failed', {
+      accountId: id,
+      error: written.error ?? null,
+      rejected: written.rejected,
+    });
+    notices.push(failNotice);
+  }
+  return { success: true, notices };
 }
 
 // ============================================================

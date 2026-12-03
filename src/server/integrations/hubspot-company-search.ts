@@ -484,3 +484,31 @@ export async function searchHubSpotCompanyIdsByExactDomain(domain: string): Prom
     return null;
   }
 }
+
+export type HubSpotDomainOwnership =
+  | { status: 'free' }
+  | { status: 'taken'; hubspotCompanyId: string; name: string | null }
+  | { status: 'unavailable' };
+
+/**
+ * Ficha de empresa (propuesta 02-12) — ¿el dominio ya es de OTRA ficha de HubSpot (como
+ * principal o secundario)? Antes de sumarlo a `hs_additional_domains` de la empresa: un dominio
+ * en dos fichas confunde la deduplicación. Solo lectura. Si HubSpot no responde, `unavailable`
+ * (quien llama no lo escribe: nunca se lee un fallo como «libre»).
+ */
+export async function findOtherHubSpotCompanyWithDomain(
+  domain: string,
+  ownHubSpotCompanyId: string | null,
+): Promise<HubSpotDomainOwnership> {
+  const clean = domain.trim().toLowerCase();
+  if (!clean) return { status: 'free' };
+  if (!(await isHubSpotConnected())) return { status: 'unavailable' };
+  const token = await getHubSpotToken();
+  if (!token) return { status: 'unavailable' };
+  try {
+    const other = (await searchCompaniesByDomain(token, clean)).find((c) => c.id !== ownHubSpotCompanyId);
+    return other ? { status: 'taken', hubspotCompanyId: other.id, name: other.name } : { status: 'free' };
+  } catch {
+    return { status: 'unavailable' };
+  }
+}

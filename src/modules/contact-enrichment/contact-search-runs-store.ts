@@ -11,6 +11,7 @@
 
 import type { RunAutomaticContactEnrichmentForRequestResult } from './automatic-routing-action-core';
 import { contactCountLines, contactCountsFromSummary, summarizeContactSearch } from './contact-search-summary';
+import { accountProfileHintText, type AccountSearchGap } from '@/modules/accounts/account-profile-edit';
 
 export type ContactSearchRunStatus = 'running' | 'succeeded' | 'failed';
 
@@ -31,6 +32,8 @@ export interface ContactSearchRun {
   result?: RunAutomaticContactEnrichmentForRequestResult;
   /** Parte de un lote por IDs: sale en el Centro de procesos, pero el aviso lo da el lote. */
   quiet?: boolean;
+  /** Ficha de empresa (02-12): se lanzó desde una empresa (ficha o página), no desde Rumbo a mano. */
+  fromAccount?: boolean;
 }
 
 export type ContactSearchRunResponse =
@@ -83,6 +86,33 @@ export interface ContactSearchNotice {
    * «Revisar en empresa» (la pestaña Contactos de esa empresa). `null` en lotes y sin empresa.
    */
   reviewAccountId?: string | null;
+  /**
+   * Ficha de empresa (02-12) — búsqueda desde una empresa que trajo 0 contactos y a la que le
+   * faltan otros dominios o LinkedIn: una línea al final con «Agregar» (si puede editarla).
+   */
+  profileHint?: ContactSearchProfileHint | null;
+}
+
+export interface ContactSearchProfileHint {
+  accountId: string;
+  text: string;
+  /** Campo que abre «Agregar»; `null` si quien buscó no puede editar la empresa. */
+  editField: AccountSearchGap | null;
+}
+
+/**
+ * La línea de completar datos: sólo si la búsqueda se lanzó desde una empresa, no trajo NINGÚN
+ * contacto (umbral fijo: 0) y a la empresa le faltan otros dominios o LinkedIn.
+ */
+export function contactSearchProfileHint(run: ContactSearchRun): ContactSearchProfileHint | null {
+  if (!run.fromAccount || run.quiet || !run.result?.success) return null;
+  const gaps = run.result.accountProfileGaps;
+  if (!gaps || gaps.missing.length === 0 || (run.accountId && gaps.accountId !== run.accountId)) return null;
+  const summary = summarizeContactSearch(run.result);
+  if (summary.hubspotBrought + summary.otherSources > 0) return null;
+  const text = accountProfileHintText(gaps.missing);
+  if (!text) return null;
+  return { accountId: gaps.accountId, text, editField: gaps.canEdit ? gaps.missing[0] : null };
 }
 
 /** La empresa de una búsqueda suelta (no de lote) — la de «Revisar en empresa». */
@@ -110,6 +140,7 @@ export function buildContactSearchNotice(run: ContactSearchRun): ContactSearchNo
       description: contactCountLines(contactCountsFromSummary(summary)).join('\n'),
       review,
       reviewAccountId: review ? singleAccountId(run) : null,
+      profileHint: contactSearchProfileHint(run),
     };
   }
   // Sin respuesta (recargó la página o se perdió la conexión): lo que haya está en «Por revisar».
@@ -132,6 +163,7 @@ export interface ContactSearchRunsStore {
     accountId: string | null;
     companyName: string;
     quiet?: boolean;
+    fromAccount?: boolean;
   }): Promise<ContactSearchRunResponse>;
   /**
    * Bryan 01-12 — la búsqueda EN CURSO de esta empresa, si la hay (la más reciente). Rumbo la
@@ -205,7 +237,7 @@ export function createContactSearchRunsStore(deps: ContactSearchRunsDeps): Conta
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    startRun({ id, requestId, accountId, companyName, quiet }) {
+    startRun({ id, requestId, accountId, companyName, quiet, fromAccount }) {
       const existing = runs.find((run) => run.requestId === requestId && run.status === 'running' && !run.detached);
       if (existing && inFlight.has(existing.id)) return inFlight.get(existing.id)!;
       const run: ContactSearchRun = {
@@ -220,6 +252,7 @@ export function createContactSearchRunsStore(deps: ContactSearchRunsDeps): Conta
         message: null,
         detached: false,
         ...(quiet ? { quiet: true } : {}),
+        ...(fromAccount && accountId ? { fromAccount: true } : {}),
       };
       runs = [run, ...runs.filter((r) => r.id !== id)].slice(0, MAX_KEPT);
       emit();

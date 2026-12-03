@@ -4,6 +4,7 @@ import { activeInternalUserIdForRoute } from '@/modules/contact-enrichment/route
 import { canSeeContactEnrichmentRequest } from '@/modules/contact-enrichment/candidate-scope.server';
 import { createClient } from '@/lib/supabase/server';
 import { completeContactSearch } from '@/modules/contact-enrichment/contact-search-follow-up.server';
+import { loadAccountProfileGapsForRequest } from '@/modules/accounts/account-profile-gaps.server';
 
 /**
  * Agente 2 · buscar los contactos de una empresa con Rumbo (dueña 20-10).
@@ -35,7 +36,10 @@ export async function POST(_request: NextRequest, { params }: { params: Promise<
       );
     }
     const routed = await runAutomaticContactEnrichmentForRequestCore(id, internalUserId, new Date().toISOString());
-    const result = await completeContactSearch(id, routed, { triggeredBy: internalUserId, startedAtMs });
+    const completed = await completeContactSearch(id, routed, { triggeredBy: internalUserId, startedAtMs });
+    // Ficha de empresa (02-12): si a la empresa le faltan otros dominios o LinkedIn, el aviso lo dice.
+    const gaps = completed.success ? await loadAccountProfileGapsForRequest(id) : null;
+    const result = gaps ? { ...completed, accountProfileGaps: gaps } : completed;
     return NextResponse.json({ ok: true, result }, { headers: NO_STORE });
   } catch (err) {
     console.error('[agent2] contact search failed:', err instanceof Error ? err.message : err);

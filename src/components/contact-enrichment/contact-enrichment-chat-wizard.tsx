@@ -412,6 +412,8 @@ export function ContactEnrichmentChatWizard({
       requestId,
       accountId: state.selectedCandidate?.sellupAccountId ?? null,
       companyName: state.selectedCandidate?.name ?? state.query,
+      // Ficha de empresa (02-12): abierta desde la empresa, el aviso puede sugerir completar datos.
+      fromAccount: state.autoSearch === true,
     });
     settleSearch(runId, response);
   }

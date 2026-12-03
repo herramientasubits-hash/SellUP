@@ -43,6 +43,7 @@ import {
   type AccountAuditAction,
 } from '@/modules/accounts/types';
 import { AccountDetailActions } from '@/components/accounts/account-detail-actions';
+import { parseAccountEditParam } from '@/modules/accounts/account-edit-request-link';
 import { AccountEnrichContactsButton } from '@/components/accounts/account-enrich-contacts-button';
 import { AccountPageBackLink, AccountPageRumboSync } from '@/components/accounts/account-page-rumbo-sync';
 import { ViewCompanyInHubSpotButton } from '@/components/hubspot/view-in-hubspot-button';
@@ -70,7 +71,7 @@ import {
 
 interface AccountDetailPageProps {
   params: Promise<{ accountId: string }>;
-  searchParams: Promise<{ tab?: string | string[]; contacto?: string | string[] }>;
+  searchParams: Promise<{ tab?: string | string[]; contacto?: string | string[]; editar?: string | string[] }>;
 }
 
 const PIPELINE_STATUS_TYPE: Record<PipelineStatus, StatusType> = {
@@ -119,7 +120,7 @@ const AUDIT_PRESENTATION: Record<AccountAuditAction, AuditPresentation> = {
 const FALLBACK_AUDIT: AuditPresentation = { title: 'Cambio registrado', icon: Activity, tone: 'default' };
 
 export default async function AccountDetailPage({ params, searchParams }: AccountDetailPageProps) {
-  const [{ accountId }, { tab, contacto }] = await Promise.all([params, searchParams]);
+  const [{ accountId }, { tab, contacto, editar }] = await Promise.all([params, searchParams]);
 
   const [account, auditLog, users, contacts, contactsSummary, contactEnrichmentRuns, firstCall] = await Promise.all([
     getAccountById(accountId),
@@ -205,6 +206,9 @@ export default async function AccountDetailPage({ params, searchParams }: Accoun
               accountId={account.id}
               users={users}
               archived={Boolean(account.archived_at)}
+              canEdit={account.can_edit === true}
+              // Ficha de empresa (02-12): «Agregar» del aviso de una búsqueda llega con `?editar=`.
+              initialEditField={parseAccountEditParam(editar)}
             />
             {firstCallLauncher}
             <AccountEnrichContactsButton
