@@ -115,6 +115,8 @@ mock.module('@/modules/accounts/actions', {
       notesCalls.push({ accountId, notes });
       return notesResult ?? { success: true, notes: notes.trim() || null };
     },
+    // Al abrir la ficha se completan sus vacíos con HubSpot; aquí no llena nada.
+    refreshAccountFromHubSpot: async () => false,
   },
 });
 mock.module('@/modules/contacts/actions', {

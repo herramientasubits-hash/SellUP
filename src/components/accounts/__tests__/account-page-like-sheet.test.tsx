@@ -68,7 +68,7 @@ const BASS = {
   company_size: null,
   tax_identifier: null,
   tax_identifier_type: null,
-  source: 'manual',
+  source: 'manual' as const,
   hubspot_company_id: '123',
   created_at: '2026-01-10T15:00:00.000Z',
   can_edit: true,
