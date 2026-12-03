@@ -10,6 +10,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { useSidebar } from "@/components/layout/sidebar-context";
 import { SidebarIconRail } from "@/components/layout/sidebar-icon-rail";
 import { PersonalizationMenu } from "@/components/layout/personalization-menu";
+import { ExtendedSearchMenuItem } from "@/components/contact-enrichment/extended-search/extended-search-menu-item";
 import { WorkspaceMenu } from "@/components/layout/workspace-menu";
 import {
   buildSidebarNav,
@@ -314,7 +315,12 @@ export function AppSidebar({ className, navAccess, forceExpanded = false, onNavi
       tagline={PRODUCT_TAGLINE}
       groups={settingsGroups}
       all={isAdmin ? SETTINGS_ALL : undefined}
-      extra={<PersonalizationMenu />}
+      extra={
+        <>
+          <PersonalizationMenu />
+          <ExtendedSearchMenuItem />
+        </>
+      }
       onNavigate={onNavigate}
     />
   );

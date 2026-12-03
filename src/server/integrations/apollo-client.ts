@@ -724,6 +724,41 @@ export async function startApolloPhoneReveal(
 }
 
 // ============================================================
+// Búsqueda extendida — waterfall de Apollo (correo o teléfono)
+// POST /api/v1/people/match con `run_waterfall_email` o `run_waterfall_phone`.
+//
+// Apollo exige `webhook_url` y responde al instante sólo `waterfall.status`
+// ('accepted' | 'failed') y el `request_id_str`; el dato y los créditos
+// (`credits_consumed`) llegan después por webhook. Las fuentes las define el
+// admin en Apollo (Ajustes › Waterfall enrichment). Devuelve HTTP + body sin
+// interpretar: lo lee `interpretWaterfallStart` (núcleo puro).
+// ============================================================
+
+export interface ApolloWaterfallMatchParams {
+  id?: string;
+  linkedin_url?: string;
+  email?: string;
+  first_name?: string;
+  last_name?: string;
+  organization_name?: string;
+  domain?: string;
+  run_waterfall_email?: boolean;
+  run_waterfall_phone?: boolean;
+  webhook_url: string;
+}
+
+export async function startApolloWaterfallMatch(
+  params: ApolloWaterfallMatchParams,
+): Promise<{ status: number; body: unknown; errorBody: string | null }> {
+  const result = await apolloFetch<unknown>('/api/v1/people/match', {
+    method: 'POST',
+    body: JSON.stringify(params),
+    timeoutMs: APOLLO_AGENT2_TIMEOUT_MS,
+  });
+  return { status: result.status, body: result.ok ? (result.data ?? null) : null, errorBody: result.errorBody ?? null };
+}
+
+// ============================================================
 // Phone reveal — RECOVERY del resultado (GET webhook_result)
 // GET https://api.apollo.io/api/v1/webhook_result/{apollo_http_request_id}
 //

@@ -1303,3 +1303,15 @@ export const AGENT1_COMPETITOR_WATCH_FLAG = 'ENABLE_AGENT1_COMPETITOR_WATCH';
 export function isAgent1CompetitorWatchEnabled(): boolean {
   return isEnvFlagEnabled(process.env[AGENT1_COMPETITOR_WATCH_FLAG]);
 }
+
+/**
+ * Búsqueda extendida (waterfall de Apollo como último recurso, propuesta de Bryan
+ * 03-12). Apagada por defecto: con ella apagada no aparece la opción en el menú,
+ * ni el modal, ni los botones, y el servidor rechaza cualquier búsqueda. Encendida,
+ * cada persona decide si la activa y cada búsqueda la lanza ella con un botón.
+ */
+export const APOLLO_EXTENDED_SEARCH_FLAG = 'ENABLE_APOLLO_EXTENDED_SEARCH';
+
+export function isApolloExtendedSearchEnabled(): boolean {
+  return isEnvFlagEnabled(process.env[APOLLO_EXTENDED_SEARCH_FLAG]);
+}

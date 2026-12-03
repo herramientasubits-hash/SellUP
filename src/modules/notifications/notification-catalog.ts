@@ -17,6 +17,7 @@ export type NotificationKey =
   | 'quote_requests'
   | 'quote_decisions'
   | 'run_finished'
+  | 'extended_search_finished'
   | 'cost_alerts'
   | 'provider_blocked'
   | 'daily_reminder'
@@ -87,6 +88,14 @@ export const NOTIFICATION_CATALOG: readonly NotificationDefinition[] = [
     group: 'avisos',
     label: 'Tu búsqueda terminó',
     description: 'Cuando termina (o falla) una búsqueda de empresas o de contactos que lanzaste.',
+    roles: ALL,
+    defaultOn: ALL,
+  },
+  {
+    key: 'extended_search_finished',
+    group: 'avisos',
+    label: 'Tu búsqueda extendida terminó',
+    description: 'Cuando termina una búsqueda extendida de correo o teléfono que lanzaste, encuentre o no el dato.',
     roles: ALL,
     defaultOn: ALL,
   },

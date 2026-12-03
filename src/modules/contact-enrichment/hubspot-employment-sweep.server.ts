@@ -12,6 +12,7 @@ import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 import { checkProviderQuotaAvailable } from '@/modules/budgets/budget-resolution';
 import { logProviderUsage } from '@/modules/usage-tracking/logging';
 import { lookupApolloIdentity } from './candidate-identity-completion-providers.server';
+import { estimateLinkedinSearchUsageCostUsd } from './linkedin-contact-search-cost';
 import { runEmploymentAiForCandidate } from './current-employment-ai.server';
 import {
   runEmploymentSweep,
@@ -91,7 +92,8 @@ export async function sweepHubSpotCandidatesEmployment(params: {
             provider_key: entry.provider_key,
             operation_key: entry.operation_key,
             ...(entry.credits_used === null ? {} : { credits_used: entry.credits_used }),
-            estimated_cost_usd: null,
+            // Créditos × tarifa activa (antes quedaba siempre en null: 182 créditos sin dólares 01–02-12).
+            estimated_cost_usd: await estimateLinkedinSearchUsageCostUsd(entry),
             results_returned: entry.results_returned,
             status: entry.status,
             ...(entry.error_code ? { error_code: entry.error_code } : {}),

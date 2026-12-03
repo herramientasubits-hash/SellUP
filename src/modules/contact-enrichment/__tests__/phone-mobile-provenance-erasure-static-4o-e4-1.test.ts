@@ -643,8 +643,9 @@ describe('4O-E4.1 estático — alcance', () => {
       // La 171 agrega `accounts.additional_domains` (dominios secundarios de HubSpot); no ASIGNA `mobile_phone`.
       // La 172 amplía los estados de `contact_enrichment_candidates` (`other_domain_pending`); no ASIGNA `mobile_phone`.
       // La 173 agrega un trigger que deriva `phone_reveal_cost_usd` del candidato; no ASIGNA `mobile_phone`.
-      173,
-      'la 173 (dólares del teléfono revelado en el candidato, sin tocar números) es la última',
+      // La 174 crea las tablas de la búsqueda extendida; no ASIGNA `mobile_phone`.
+      174,
+      'la 174 (búsqueda extendida, sin tocar números) es la última',
     );
   });
 

@@ -55,6 +55,15 @@ describe('proxy — callbacks de máquina excluidos de la sesión', () => {
     }
   });
 
+  it('el webhook de la búsqueda extendida NO pasa por el proxy (token propio)', () => {
+    for (const path of [
+      '/api/integrations/apollo/extended-search/webhook',
+      '/api/integrations/apollo/extended-search/webhook/',
+    ]) {
+      assert.equal(proxyRunsFor(path), false, path);
+    }
+  });
+
   it('el cron del recovery L2 NO pasa por el proxy (Vercel Cron no trae sesión)', () => {
     assert.equal(proxyRunsFor('/api/cron/phone-reveal-recovery'), false);
   });
@@ -113,6 +122,8 @@ describe('proxy — la protección de sesión no se debilita', () => {
       // Vecinas del webhook: excluir el webhook no abrió su carpeta entera.
       '/api/integrations/apollo/phone-reveal',
       '/api/integrations/apollo/phone-reveal/webhook-otro',
+      '/api/integrations/apollo/extended-search',
+      '/api/integrations/apollo/extended-search/webhook-otro',
       '/api/integrations/apollo/otro',
     ]) {
       assert.equal(proxyRunsFor(path), true, `${path} debe seguir protegido`);
