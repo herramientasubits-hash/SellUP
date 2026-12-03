@@ -22,6 +22,11 @@ export interface UrlTabsProps {
   /** Los `TabsContent`, uno por pestaña. */
   children: React.ReactNode;
   className?: string;
+  /**
+   * Antes de cambiar de pestaña (p. ej. notas sin guardar, propuesta 03-12): llama a `proceed`
+   * para seguir o no lo llama para quedarse.
+   */
+  guardChange?: (proceed: () => void) => void;
 }
 
 /** Evento de ventana para cambiar de pestaña desde fuera (p. ej. «Revisar en empresa» de Rumbo). */
@@ -66,6 +71,7 @@ export function UrlTabs({
   ariaLabel,
   children,
   className,
+  guardChange,
 }: UrlTabsProps) {
   const [active, setActive] = React.useState(() => resolveTab(tabs, initialTab));
   const defaultTab = tabs[0]?.id ?? "";
@@ -78,7 +84,7 @@ export function UrlTabs({
     setActive(resolveTab(tabs, initialTab));
   }
 
-  const handleChange = React.useCallback(
+  const applyChange = React.useCallback(
     (value: string) => {
       const next = resolveTab(tabs, value);
       setActive(next);
@@ -92,6 +98,14 @@ export function UrlTabs({
       window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
     },
     [tabs, defaultTab, paramName],
+  );
+
+  const handleChange = React.useCallback(
+    (value: string) => {
+      if (guardChange && resolveTab(tabs, value) !== active) guardChange(() => applyChange(value));
+      else applyChange(value);
+    },
+    [guardChange, tabs, active, applyChange],
   );
 
   // Cambio de pestaña pedido desde fuera, sin navegar (Bryan 01-12).

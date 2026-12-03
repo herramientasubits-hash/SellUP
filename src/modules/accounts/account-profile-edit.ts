@@ -11,10 +11,18 @@
 //   · Industria y país: sólo si están vacíos allá.
 //   · LinkedIn: se escribe siempre (si ya había otro, el formulario avisa antes de guardar).
 //   · Otros dominios: se suman al final de `hs_additional_domains`, sin repetir. Nunca se borran.
+//
+// Bryan 02-12 (segunda vuelta): si SellUp tiene el dato y en HubSpot está vacío, se envía,
+// aunque no se haya cambiado en este guardado (`sellup`). Además:
+//   · Sitio web: va a `website` y su dominio a `domain`, cada uno sólo si está vacío.
+//   · Industria: con Macro industria en HubSpot (la que ya estaba o la que se escribe ahora) y
+//     `industry` vacío, `industry` recibe su equivalente estándar (`hubSpotIndustryForMacro`).
+//   · País: `country` también se llena si está vacío y `pais` es el mismo país (o está vacío).
 
 import { isGenericEmailDomain } from '@/server/agents/contact-enrichment-toolkit/company-consistency-checker';
 import { normalizeHubSpotSearchDomain } from '@/server/integrations/hubspot-company-domains';
 import { parseCompanyPageUrl } from '@/modules/contact-enrichment/company-page-url';
+import { hubSpotIndustryForMacro } from './account-profile-completion';
 
 // ── Quién puede editar ──────────────────────────────────────
 
@@ -184,13 +192,16 @@ export function employeesForHubSpot(companySize: string | null | undefined): str
 // ── Qué se escribe en HubSpot ───────────────────────────────
 
 /** Datos de la ficha que el usuario puede cambiar y que viajan a HubSpot. */
-export type HubSpotSyncedField = 'company_size' | 'industry' | 'country' | 'linkedin' | 'additional_domains';
+export type HubSpotSyncedField = 'company_size' | 'industry' | 'country' | 'website' | 'linkedin' | 'additional_domains';
 
 export const HUBSPOT_PROFILE_EDIT_PROPERTIES = [
   'numberofemployees',
   'industriaespecifica',
+  'industry',
   'pais',
   'country',
+  'website',
+  'domain',
   'linkedin_company_page',
   'hs_additional_domains',
 ] as const;
@@ -215,6 +226,21 @@ export interface HubSpotProfileEditInput {
     linkedinChanged?: boolean;
     /** Dominios nuevos YA comprobados (no son de otra ficha de HubSpot). */
     additionalDomains?: readonly string[];
+    /** Sitio web principal que escribió el usuario. */
+    website?: string | null;
+    websiteChanged?: boolean;
+  };
+  /**
+   * Lo que la empresa tiene en SellUp DESPUÉS de guardar. Lo que tenga valor aquí y esté vacío
+   * en HubSpot viaja, aunque no se haya cambiado ahora. Sin nota cuando HubSpot ya tiene valor
+   * (esa nota es sólo para lo que el usuario cambió).
+   */
+  sellup?: {
+    company_size?: string | null;
+    industryMacro?: string | null;
+    country?: string | null;
+    pais?: string | null;
+    website?: string | null;
   };
 }
 
@@ -230,19 +256,44 @@ function blank(value: string | null | undefined): boolean {
   return value === null || value === undefined || value.trim().length === 0;
 }
 
+function sameCountry(a: string | null | undefined, b: string | null | undefined): boolean {
+  const norm = (v: string | null | undefined) =>
+    blank(v) ? null : (v as string).normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+  const left = norm(a);
+  return left !== null && left === norm(b);
+}
+
+/** «www.Acme.com/es» → { url: 'https://www.acme.com/es', domain: 'acme.com' }. Otra cosa → `null`. */
+export function websiteForHubSpot(value: string | null | undefined): { url: string; domain: string } | null {
+  const raw = (value ?? '').trim();
+  if (!raw) return null;
+  try {
+    const parsed = new URL(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`);
+    const host = parsed.hostname.toLowerCase();
+    const domain = host.replace(/^www\./, '');
+    if (!/^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?\.[a-z]{2,}$/.test(domain)) return null;
+    const path = parsed.pathname === '/' ? '' : parsed.pathname;
+    return { url: `${parsed.protocol}//${host}${path}`, domain };
+  } catch {
+    return null;
+  }
+}
+
 export function planHubSpotProfileEdit(input: HubSpotProfileEditInput): HubSpotProfileEditPlan {
   const { current, changed } = input;
+  const sellup = input.sellup ?? {};
   const properties: Record<string, string> = {};
   const localOnly: HubSpotProfileEditPlan['localOnly'] = [];
 
-  if (changed.company_size !== undefined && changed.company_size !== null) {
-    const employees = employeesForHubSpot(changed.company_size);
-    if (employees) {
-      if (blank(current.numberofemployees)) properties.numberofemployees = employees;
-      else localOnly.push({ field: 'company_size', reason: 'hubspot_has_value' });
-    }
+  // Empleados
+  const sizeChanged = changed.company_size !== undefined && changed.company_size !== null;
+  const employees = employeesForHubSpot(sizeChanged ? changed.company_size : sellup.company_size);
+  if (employees) {
+    if (blank(current.numberofemployees)) properties.numberofemployees = employees;
+    else if (sizeChanged) localOnly.push({ field: 'company_size', reason: 'hubspot_has_value' });
   }
 
+  // Industria → Macro industria (`industriaespecifica`) y, con ella, `industry`.
   if (changed.industryChanged) {
     if (changed.industryMacro) {
       if (blank(current.industriaespecifica)) properties.industriaespecifica = changed.industryMacro;
@@ -250,15 +301,41 @@ export function planHubSpotProfileEdit(input: HubSpotProfileEditInput): HubSpotP
     } else {
       localOnly.push({ field: 'industry', reason: 'not_in_hubspot_taxonomy' });
     }
+  } else if (sellup.industryMacro && blank(current.industriaespecifica)) {
+    properties.industriaespecifica = sellup.industryMacro;
+  }
+  const macro: string | null = blank(current.industriaespecifica) ? (properties.industriaespecifica ?? null) : (current.industriaespecifica as string);
+  if (macro && blank(current.industry)) {
+    const standard = hubSpotIndustryForMacro(macro);
+    if (standard) properties.industry = standard;
   }
 
-  if (changed.country) {
-    // `pais` es el «País» de UBITS: manda. Si ya tiene valor, no se toca nada del país.
+  // País: `pais` es el «País» de UBITS y manda. `country` sólo si es el mismo país.
+  const country = changed.country || sellup.country || null;
+  const pais = changed.country ? changed.pais : sellup.pais;
+  if (country) {
     if (blank(current.pais)) {
-      properties.pais = changed.pais || changed.country;
-      if (blank(current.country)) properties.country = changed.country;
+      properties.pais = pais || country;
+      if (blank(current.country)) properties.country = country;
     } else {
-      localOnly.push({ field: 'country', reason: 'hubspot_has_value' });
+      if (blank(current.country) && (sameCountry(current.pais, country) || sameCountry(current.pais, pais))) {
+        properties.country = country;
+      }
+      if (changed.country && !sameCountry(current.pais, country) && !sameCountry(current.pais, pais)) {
+        localOnly.push({ field: 'country', reason: 'hubspot_has_value' });
+      }
+    }
+  }
+
+  // Sitio web → `website` y su dominio → `domain`, cada uno sólo si está vacío.
+  const site = websiteForHubSpot(changed.websiteChanged ? changed.website : sellup.website);
+  if (site) {
+    if (blank(current.website)) properties.website = site.url;
+    else if (changed.websiteChanged) localOnly.push({ field: 'website', reason: 'hubspot_has_value' });
+    // El dominio sólo si es el del sitio que queda en HubSpot (no se mezclan dos sitios).
+    const hubspotSite = websiteForHubSpot(current.website);
+    if (blank(current.domain) && (!hubspotSite || hubspotSite.domain === site.domain)) {
+      properties.domain = site.domain;
     }
   }
 
@@ -279,6 +356,7 @@ const FIELD_LABELS: Record<HubSpotSyncedField, string> = {
   company_size: 'Tamaño',
   industry: 'Industria',
   country: 'País',
+  website: 'Sitio web',
   linkedin: 'LinkedIn',
   additional_domains: 'Otros dominios',
 };

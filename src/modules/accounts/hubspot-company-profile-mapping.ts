@@ -9,6 +9,7 @@
 
 import { resolveMacroIndustryByDisplayName } from '@/modules/macro-industry-catalog/macro-industries';
 import { accountAdditionalDomainsFromHubSpot } from './account-domain-filter';
+import { macroIndustryFromHubSpotIndustry } from './account-profile-completion';
 
 /**
  * Propiedades de empresa que se leen de HubSpot. Los nombres internos son los del portal
@@ -26,6 +27,8 @@ export const HUBSPOT_COMPANY_PROFILE_PROPERTIES = [
   'city',
   'state',
   'industriaespecifica',
+  // Bryan 02-12 — respaldo cuando la Macro industria está vacía.
+  'industry',
   'numberofemployees',
   'identificaci_n_fiscal',
   'rfc_mx_',
@@ -124,9 +127,12 @@ export function mapHubSpotCompanyProfile(
   const countryCode = countryNameToCode(country) ?? cleanCountryCode(properties.hs_country_code);
   const domain = cleanDomain(properties.domain) ?? cleanDomain(properties.website);
   const website = clean(properties.website) ?? (domain ? `https://${domain}` : null);
-  // Sólo la Macro industria: es la misma taxonomía de 12 que usa SellUp. La `industry`
-  // estándar de HubSpot (148 opciones en inglés) no se traduce a ojo.
-  const macro = resolveMacroIndustryByDisplayName(clean(properties.industriaespecifica));
+  // Manda la Macro industria (`industriaespecifica`): es la misma taxonomía de 12 que usa
+  // SellUp. Bryan 02-12: si está vacía, se usa la `industry` estándar de HubSpot, traducida
+  // sólo cuando la correspondencia es clara (`macroIndustryFromHubSpotIndustry`).
+  const macro =
+    resolveMacroIndustryByDisplayName(clean(properties.industriaespecifica)) ??
+    resolveMacroIndustryByDisplayName(macroIndustryFromHubSpotIndustry(properties.industry));
 
   return {
     fields: {

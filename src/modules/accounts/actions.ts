@@ -46,6 +46,7 @@ import type {
 } from './types';
 import type { AccountProfileEditContext, AccountProfileEditInput, AccountProfileEditResult } from './types';
 import { describeAccountOwnerCheck } from './account-owner-hubspot';
+import { refreshAccountFromHubSpotIfStale } from './account-hubspot-refresh.server';
 import {
   ACCOUNT_EDIT_FORBIDDEN_MESSAGE,
   HUBSPOT_HAS_VALUE_NOTE,
@@ -61,6 +62,7 @@ import {
   planHubSpotProfileEdit,
   sameLinkedInCompany,
 } from './account-profile-edit';
+import { planAccountNotesSave } from './account-notes';
 import { resolveMacroIndustryByDisplayName } from '@/modules/macro-industry-catalog/macro-industries';
 import { readHubSpotCompanyProperties } from '@/server/integrations/hubspot-company-create';
 import { updateHubSpotCompanyProperties } from '@/server/integrations/hubspot-company-update';
@@ -649,6 +651,28 @@ export async function updateAccount(
 // Ficha de empresa — editar y llevar a HubSpot (propuesta 02-12)
 // ============================================================
 
+/**
+ * Bryan 02-12 — al abrir la ficha o la página de una empresa, completa sus vacíos con HubSpot
+ * (p. ej. la Macro industria que alguien llenó allá después). Sólo lectura de HubSpot, sólo
+ * vacíos en SellUp, como mucho una vez cada 10 minutos. `true` si llenó algo (hay que releer).
+ */
+export async function refreshAccountFromHubSpot(accountId: string): Promise<boolean> {
+  try {
+    await requireActiveUser();
+    const account = await getAccountById(accountId);
+    if (!account?.hubspot_company_id) return false;
+    const result = await refreshAccountFromHubSpotIfStale(createSupabaseAdminClient(), {
+      accountId: account.id,
+      hubspotCompanyId: account.hubspot_company_id,
+      nowIso: new Date().toISOString(),
+    });
+    return result.status === 'filled';
+  } catch (error) {
+    console.error('[refreshAccountFromHubSpot] failed', { accountId, error: error instanceof Error ? error.message : error });
+    return false;
+  }
+}
+
 /** Lo que el formulario necesita al abrirse: si puede editar y qué ya tiene valor en HubSpot. */
 export async function getAccountProfileEditContext(accountId: string): Promise<AccountProfileEditContext> {
   const account = await getAccountById(accountId);
@@ -741,9 +765,16 @@ export async function saveAccountProfileEdit(
   const industryChanged = input.industry !== undefined && !!input.industry && !sameText(input.industry, current.industry);
   const countryChanged =
     input.country_code !== undefined && !!input.country_code && !sameText(input.country_code, current.country_code);
-  if (!sizeChanged && !industryChanged && !countryChanged && !linkedinChanged && accepted.length === 0) {
-    return { success: true, notices };
-  }
+  const websiteChanged = input.website !== undefined && !!input.website && !sameText(input.website, current.website);
+  // Bryan 02-12: aunque no haya cambiado nada, lo que SellUp tiene y HubSpot no, viaja. Por eso
+  // ya no se sale aquí cuando no hubo cambios: se lee HubSpot y se llenan sus vacíos.
+  const after = {
+    website: input.website !== undefined ? input.website.trim() || null : current.website,
+    industry: input.industry !== undefined ? input.industry || null : current.industry,
+    company_size: input.company_size !== undefined ? input.company_size || null : current.company_size,
+    country: input.country !== undefined ? input.country?.trim() || null : current.country,
+    country_code: input.country_code !== undefined ? input.country_code || null : current.country_code,
+  };
 
   const failNotice = 'Se guardó en SellUp, pero no pudimos escribir en HubSpot. Vuelve a guardar para reintentar.';
   // Se lee HubSpot AHORA, no con lo que tenía SellUp: alguien pudo llenarlo entre tanto.
@@ -766,8 +797,31 @@ export async function saveAccountProfileEdit(
       linkedinChanged,
       linkedin: linkedin ?? null,
       additionalDomains: accepted,
+      websiteChanged,
+      website: websiteChanged ? after.website : null,
+    },
+    sellup: {
+      company_size: after.company_size,
+      industryMacro: resolveMacroIndustryByDisplayName(after.industry)?.displayName ?? null,
+      country: after.country,
+      pais: hubSpotPaisForCountryCode(after.country_code),
+      website: after.website,
     },
   });
+  // El dominio principal no puede ser el de otra ficha de HubSpot: si lo es, ni sitio ni dominio.
+  if (plan.properties.domain) {
+    const owner = await findOtherHubSpotCompanyWithDomain(plan.properties.domain, hubspotId);
+    if (owner.status !== 'free') {
+      const domain = plan.properties.domain;
+      delete plan.properties.domain;
+      delete plan.properties.website;
+      notices.push(
+        owner.status === 'taken'
+          ? `Sitio web: ${domain} ya es de la empresa ${owner.name ?? `n.º ${owner.hubspotCompanyId}`} en HubSpot; queda solo en SellUp.`
+          : `Sitio web: no pudimos comprobar ${domain} en HubSpot. Vuelve a guardar para reintentar.`,
+      );
+    }
+  }
   for (const item of plan.localOnly) {
     const note = item.reason === 'hubspot_has_value' ? HUBSPOT_HAS_VALUE_NOTE : NOT_IN_TAXONOMY_NOTE;
     notices.push(`${hubSpotSyncedFieldLabel(item.field)}: ${note}`);
@@ -785,6 +839,30 @@ export async function saveAccountProfileEdit(
     notices.push(failNotice);
   }
   return { success: true, notices };
+}
+
+// ============================================================
+// Notas en línea (propuesta 03-12)
+// ============================================================
+
+/**
+ * Guarda sólo las notas, desde la tarjeta «Notas» de la ficha o de la página. Misma regla de
+ * permiso que «Editar empresa»; texto vacío las borra; hasta 5.000 caracteres. No lee ni escribe
+ * HubSpot (las notas no viajan), por eso no pasa por `saveAccountProfileEdit`. `updateAccount`
+ * deja la auditoría.
+ */
+export async function saveAccountNotes(
+  accountId: string,
+  notes: string,
+): Promise<{ success: true; notes: string | null } | { success: false; error: string }> {
+  await requireActiveUser();
+  const current = await getAccountById(accountId);
+  if (!current) return { success: false, error: 'Cuenta no encontrada' };
+  const plan = planAccountNotesSave({ canEdit: current.can_edit === true, notes });
+  if (!plan.ok) return { success: false, error: plan.error };
+  const saved = await updateAccount(accountId, { notes: plan.notes ?? '' });
+  if (!saved.success) return saved;
+  return { success: true, notes: plan.notes };
 }
 
 // ============================================================

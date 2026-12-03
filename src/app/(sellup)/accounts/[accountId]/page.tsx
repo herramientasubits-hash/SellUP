@@ -3,13 +3,9 @@ import { formatInAppZone } from '@/lib/format-date';
 import { notFound } from 'next/navigation';
 import {
   Building2,
-  Users,
   Activity,
   Globe,
-  Link2,
-  MapPin,
   Tag,
-  Hash,
   Calendar,
   User,
   Briefcase,
@@ -17,11 +13,10 @@ import {
 import { PageHeader } from '@/components/shared/page-header';
 import { SurfaceCard, SurfaceCardHeader } from '@/components/shared/surface-card';
 import { DetailItem, DetailList } from '@/components/shared/detail-list';
-import { Heading } from '@/components/typography/heading';
 import { Badge } from '@/components/ui/badge';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Breadcrumbs } from '@/components/navigation/breadcrumbs';
-import { UrlTabs, type UrlTab } from '@/components/navigation/url-tabs';
+import type { UrlTab } from '@/components/navigation/url-tabs';
 import {
   StatusBadge,
   Timeline,
@@ -30,7 +25,7 @@ import {
   type TimelineTone,
 } from '@/components/data-display';
 import { TabsContent } from '@/components/ui/tabs';
-import { getAccountById, getAccountAudit, getActiveUsers } from '@/modules/accounts/actions';
+import { getAccountById, getAccountAudit, getActiveUsers, refreshAccountFromHubSpot } from '@/modules/accounts/actions';
 import { getContactsByAccount, getContactsSummary } from '@/modules/contacts/actions';
 import { AccountContactsTabClient, AccountOtherDomainContactsClient } from '@/components/contacts/account-contacts-tab-client';
 import { getContactEnrichmentRunsByAccountId } from '@/modules/contact-enrichment/account-run-history-actions';
@@ -63,6 +58,15 @@ import { currentPacks } from '@/modules/speech/first-contact-tab-view';
 import { FIRST_CALL_TAB_ID, normalizeAccountTab } from '@/modules/speech/first-call-links';
 import { FirstCallActivity } from '@/components/first-call/first-call-activity';
 import { buildFirstCallEvents } from '@/modules/speech/first-call-activity';
+// Propuesta 03-12: las mismas piezas que la ficha lateral.
+import { AccountCommentsProvider } from '@/components/accounts/account-profile/account-comments-context';
+import { AccountKeyFacts } from '@/components/accounts/account-profile/account-key-facts';
+import { AccountCompanyDataCard } from '@/components/accounts/account-profile/account-company-data-card';
+import { AccountPageNotesCard } from '@/components/accounts/account-profile/account-notes-card';
+import { AccountPageRecentActivity } from '@/components/accounts/account-profile/account-recent-activity';
+import { AccountLegalValidation } from '@/components/accounts/account-profile/account-legal-validation';
+import { AccountPageTabs } from '@/components/accounts/account-profile/account-page-tabs';
+import { CandidateCorporateTreeTab } from '@/components/prospect-batches/corporate-tree/candidate-corporate-tree-tab';
 import {
   AccountHubSpotActivity,
   AccountHubSpotContacts,
@@ -81,9 +85,6 @@ const PIPELINE_STATUS_TYPE: Record<PipelineStatus, StatusType> = {
   ready_for_outreach: 'active',
   archived: 'inactive',
 };
-
-const LINK_CLASSES =
-  'rounded-sm text-primary hover:underline focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/40';
 
 function formatDate(iso: string): string {
   return formatInAppZone(iso, {
@@ -121,6 +122,8 @@ const FALLBACK_AUDIT: AuditPresentation = { title: 'Cambio registrado', icon: Ac
 
 export default async function AccountDetailPage({ params, searchParams }: AccountDetailPageProps) {
   const [{ accountId }, { tab, contacto, editar }] = await Promise.all([params, searchParams]);
+  // Bryan 02-12: antes de leer la empresa, completa sus vacíos con HubSpot (como mucho cada 10 min).
+  await refreshAccountFromHubSpot(accountId);
 
   const [account, auditLog, users, contacts, contactsSummary, contactEnrichmentRuns, firstCall] = await Promise.all([
     getAccountById(accountId),
@@ -144,8 +147,6 @@ export default async function AccountDetailPage({ params, searchParams }: Accoun
   const isRolledBack = safeMetadata.rollback_logical === true;
   const pendingHubSpotMatch = readPendingHubSpotMatch(safeMetadata);
   const hubspot = resolveHubSpotPresentation(account.hubspot_company_id, safeMetadata);
-  const location = [account.city, account.region, account.country].filter(Boolean).join(', ');
-  const ownerName = account.owner?.full_name ?? account.owner?.email ?? null;
 
   const isArchived = account.pipeline_status === 'archived';
   const hubspotCompanyId = /^\d{1,20}$/.test(account.hubspot_company_id ?? '') ? account.hubspot_company_id : null;
@@ -173,305 +174,235 @@ export default async function AccountDetailPage({ params, searchParams }: Accoun
     { id: FIRST_CALL_TAB_ID, label: 'Primer contacto', count: activePacks },
     { id: 'actividad', label: 'Actividad' },
     { id: 'agentes', label: 'Rumbo', count: contactEnrichmentRuns.length + agent3RunsCount },
+    // Propuesta 03-12: como en la ficha. «Comentarios» la agrega `AccountPageTabs` si la 168 está.
+    { id: 'asociaciones', label: 'Árbol' },
   ];
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        className="pb-0"
-        title={account.name}
-        description={account.legal_name ?? undefined}
-        backHref="/accounts"
-        // Bryan 01-12 — vuelve a la lista con sus filtros, página y scroll si se vino de ella.
-        backAction={<AccountPageBackLink />}
-        breadcrumbs={
-          <Breadcrumbs items={[{ label: 'Empresas', href: '/accounts' }, account.name]} />
-        }
-        meta={
-          <>
-            <StatusBadge
-              status={PIPELINE_STATUS_TYPE[account.pipeline_status]}
-              label={PIPELINE_STATUS_LABELS[account.pipeline_status]}
-            />
-            {isRolledBack && <StatusBadge status="warning" label="No operativa" />}
-            {/* «Ver en HubSpot» junto al nombre y el estado (Bryan 01-12), también en archivadas. */}
-            <ViewCompanyInHubSpotButton hubspotCompanyId={hubspotCompanyId} />
-          </>
-        }
-        // Bryan 01-12 — el mismo orden que la ficha: «⋯» · Preparar primer contacto (principal) ·
-        // Buscar contactos (secundaria). Sin el Agente 3, buscar es la principal.
-        actions={
-          <>
-            <AccountDetailActions
-              accountId={account.id}
-              users={users}
-              archived={Boolean(account.archived_at)}
-              canEdit={account.can_edit === true}
-              // Ficha de empresa (02-12): «Agregar» del aviso de una búsqueda llega con `?editar=`.
-              initialEditField={parseAccountEditParam(editar)}
-            />
-            {firstCallLauncher}
-            <AccountEnrichContactsButton
-              variant={firstCallLauncher ? 'outline' : 'default'}
-              preloadedCompany={{
-                name: account.name,
-                domain: account.domain,
-                country: account.country,
-                countryCode: account.country_code,
-                sellupAccountId: account.id,
-                hubspotCompanyId: account.hubspot_company_id,
-              }}
-              disabled={account.pipeline_status === 'archived'}
-            />
-          </>
-        }
-      />
-
-      {/* Rumbo terminó de buscar contactos de esta empresa, o pidió «Revisar en empresa». */}
-      <AccountPageRumboSync accountId={account.id} />
-
-      <AccountOwnerHubSpotNotice ownerId={account.owner_id ?? null} metadata={safeMetadata} />
-
-      {isRolledBack && (
-        <RollbackBanner
-          metadata={safeMetadata}
-          hubspotCompanyId={account.hubspot_company_id}
-        />
-      )}
-
-      <HubSpotCompanyMatchReviewBanner
-        accountId={account.id}
-        pendingMatch={
-          pendingHubSpotMatch
-            ? {
-                hubspotCompanyId: pendingHubSpotMatch.hubspotCompanyId,
-                name: pendingHubSpotMatch.name,
-                domain: pendingHubSpotMatch.domain,
-                matchMethod: pendingHubSpotMatch.matchMethod,
-                confidence: pendingHubSpotMatch.confidence,
-                reason: pendingHubSpotMatch.reason,
-              }
-            : null
-        }
-      />
-
-      {/* Lo esencial de la empresa, de un vistazo y antes de las pestañas. */}
-      <SurfaceCard className="p-5">
-        <DetailList columns={4} aria-label="Datos clave">
-          <DetailItem icon={User} label="Responsable" emptyLabel="Sin asignar">
-            {ownerName}
-          </DetailItem>
-          <DetailItem icon={Briefcase} label="Industria">
-            {account.industry}
-          </DetailItem>
-          <DetailItem icon={MapPin} label="Ubicación">
-            {location}
-          </DetailItem>
-          <DetailItem icon={Users} label="Contactos" emptyLabel="Sin contactos todavía">
-            {contactsSummary.total > 0 && (
-              <span className="tabular-nums">
-                {contactsSummary.total}
-                {contactsSummary.decision_makers > 0 && (
-                  <span className="text-muted-foreground">
-                    {' '}· {contactsSummary.decision_makers}{' '}
-                    {contactsSummary.decision_makers === 1 ? 'decisor' : 'decisores'}
-                  </span>
-                )}
-              </span>
-            )}
-          </DetailItem>
-        </DetailList>
-      </SurfaceCard>
-
-      <UrlTabs
-        ariaLabel="Secciones de la empresa"
-        tabs={tabs}
-        initialTab={normalizeAccountTab(typeof tab === 'string' ? tab : undefined)}
-      >
-        {/* ── Resumen ─────────────────────────────────────────── */}
-        <TabsContent value="resumen">
-          <div className="grid gap-4 lg:grid-cols-2">
-            <SurfaceCard>
-              <SurfaceCardHeader title="Datos de la empresa" />
-              <DetailList>
-                {account.website && (
-                  <DetailItem icon={Globe} label="Sitio web">
-                    <a
-                      href={account.website}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className={LINK_CLASSES}
-                    >
-                      {account.domain ?? account.website}
-                    </a>
-                  </DetailItem>
-                )}
-                {account.linkedin_url && (
-                  <DetailItem icon={Link2} label="LinkedIn">
-                    <a
-                      href={account.linkedin_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className={`break-all ${LINK_CLASSES}`}
-                    >
-                      {account.linkedin_url.replace(/^https?:\/\/(www\.)?/i, '')}
-                    </a>
-                  </DetailItem>
-                )}
-                <DetailItem icon={MapPin} label="Ubicación">
-                  {location}
-                </DetailItem>
-                <DetailItem icon={Briefcase} label="Industria">
-                  {account.industry}
-                </DetailItem>
-                <DetailItem icon={Users} label="Tamaño">
-                  {account.company_size}
-                </DetailItem>
-                {account.tax_identifier && (
-                  <DetailItem icon={Hash} label={account.tax_identifier_type ?? 'ID fiscal'}>
-                    <span className="tabular-nums">{account.tax_identifier}</span>
-                  </DetailItem>
-                )}
-              </DetailList>
-            </SurfaceCard>
-
-            <SurfaceCard>
-              <SurfaceCardHeader title="Seguimiento" />
-              <DetailList>
-                <DetailItem icon={User} label="Responsable" emptyLabel="Sin asignar">
-                  {ownerName}
-                </DetailItem>
-                <DetailItem icon={Globe} label="HubSpot">
-                  <StatusBadge status={hubspot.status} label={hubspot.label} />
-                  {account.hubspot_company_id && (
-                    <p className="mt-1 text-xs tabular-nums text-muted-foreground">
-                      Ficha n.º {account.hubspot_company_id}
-                    </p>
-                  )}
-                </DetailItem>
-                <DetailItem icon={Tag} label="Cómo llegó">
-                  <Badge variant="outline">
-                    {SOURCE_LABELS[account.source as AccountSource]}
-                  </Badge>
-                </DetailItem>
-                <DetailItem icon={Calendar} label="Creada">
-                  {formatShortDate(account.created_at)}
-                </DetailItem>
-              </DetailList>
-
-              <section className="mt-4 border-t border-border/60 pt-4">
-                <Heading level={6} as="h3" weight="medium" className="mb-1 text-xs leading-normal text-muted-foreground">
-                  Notas
-                </Heading>
-                {account.notes ? (
-                  <p className="whitespace-pre-line text-sm leading-relaxed text-foreground">{account.notes}</p>
-                ) : (
-                  <p className="text-sm text-text-muted">
-                    Sin notas. Añádelas con «Editar empresa», en el menú de acciones.
-                  </p>
-                )}
-              </section>
-            </SurfaceCard>
-          </div>
-          {/* Todos sus datos de HubSpot, plegados (la pestaña ya no cabía, dueña 17-11) */}
-          {hubspotCompanyId && (
-            <div className="mt-4">
-              <AccountHubSpotData hubspotCompanyId={hubspotCompanyId} />
-            </div>
-          )}
-        </TabsContent>
-
-        {/* ── Contactos ────────────────────────────────────────── */}
-        <TabsContent value="contactos">
-          {/* AGENT2A-CONTACT-PAGE-ACTIONS — el nombre del contacto abre su panel lateral. */}
-          {/* Orden fijo (Bryan 25-11): Contactos → resumen → otras fuentes → HubSpot → otros dominios al final. */}
-          <AccountContactsTabClient
-            accountId={account.id}
-            contacts={contacts}
-            summary={contactsSummary}
-            hasHubSpotCompany={!!hubspotCompanyId}
-            archived={isArchived}
-          />
-          {hubspotCompanyId && (
-            <div className="mt-4">
-              <AccountHubSpotContacts accountId={account.id} hubspotCompanyId={hubspotCompanyId} archived={isArchived} />
-            </div>
-          )}
-          {/* Propuesta 01-12 — «Posibles contactos con otros dominios», última sección. */}
-          <div className="mt-4">
-            <AccountOtherDomainContactsClient accountId={account.id} />
-          </div>
-        </TabsContent>
-
-        {/* ── Primer contacto (Agente 3): investigación y preparaciones ── */}
-        <TabsContent value={FIRST_CALL_TAB_ID}>
-          <FirstCallTab
-            accountId={account.id}
-            accountName={account.name}
-            state={firstCall}
-            contacts={firstCallContacts}
-            archived={isArchived}
-            defaultContactId={preselectedContactId}
-            canMoveToReady={account.pipeline_status !== 'ready_for_outreach'}
-            countryCode={account.country_code}
-          />
-        </TabsContent>
-
-        {/* ── Actividad ────────────────────────────────────────── */}
-        <TabsContent value="actividad">
-          <SurfaceCard>
-            <SurfaceCardHeader
-              title="Historial"
-              description="Quién cambió qué en esta empresa, de lo más reciente a lo más antiguo."
-            />
-            {auditLog.length === 0 ? (
-              <EmptyState
-                variant="plain"
-                icon={Activity}
-                title="Aún no hay cambios registrados"
-                description="Cuando alguien cambie el estado, el responsable o los datos de la empresa, quedará anotado aquí."
+    <AccountCommentsProvider accountId={account.id}>
+      <div className="space-y-6">
+        <PageHeader
+          className="pb-0"
+          title={account.name}
+          description={account.legal_name ?? undefined}
+          backHref="/accounts"
+          // Bryan 01-12 — vuelve a la lista con sus filtros, página y scroll si se vino de ella.
+          backAction={<AccountPageBackLink />}
+          breadcrumbs={
+            <Breadcrumbs items={[{ label: 'Empresas', href: '/accounts' }, account.name]} />
+          }
+          meta={
+            <>
+              <StatusBadge
+                status={PIPELINE_STATUS_TYPE[account.pipeline_status]}
+                label={PIPELINE_STATUS_LABELS[account.pipeline_status]}
               />
-            ) : (
-              <Timeline>
-                {auditLog.map((entry) => {
-                  const presentation = AUDIT_PRESENTATION[entry.action_type] ?? FALLBACK_AUDIT;
-                  const Icon = presentation.icon;
-                  return (
-                    <TimelineItem
-                      key={entry.id}
-                      icon={<Icon />}
-                      tone={presentation.tone}
-                      title={presentation.title}
-                      time={formatDate(entry.created_at)}
-                      description={
-                        entry.actor
-                          ? `Por ${entry.actor.full_name ?? entry.actor.email}`
-                          : undefined
-                      }
-                    />
-                  );
-                })}
-              </Timeline>
-            )}
-          </SurfaceCard>
-          {hubspotCompanyId && (
-            <div className="mt-4">
-              <AccountHubSpotActivity hubspotCompanyId={hubspotCompanyId} />
+              {isRolledBack && <StatusBadge status="warning" label="No operativa" />}
+              {/* «Ver en HubSpot» junto al nombre y el estado (Bryan 01-12), también en archivadas. */}
+              <ViewCompanyInHubSpotButton hubspotCompanyId={hubspotCompanyId} />
+            </>
+          }
+          // Bryan 01-12 — el mismo orden que la ficha: «⋯» · Preparar primer contacto (principal) ·
+          // Buscar contactos (secundaria). Sin el Agente 3, buscar es la principal.
+          actions={
+            <>
+              <AccountDetailActions
+                accountId={account.id}
+                users={users}
+                archived={Boolean(account.archived_at)}
+                canEdit={account.can_edit === true}
+                // Ficha de empresa (02-12): «Agregar» del aviso de una búsqueda llega con `?editar=`.
+                initialEditField={parseAccountEditParam(editar)}
+              />
+              {firstCallLauncher}
+              <AccountEnrichContactsButton
+                variant={firstCallLauncher ? 'outline' : 'default'}
+                preloadedCompany={{
+                  name: account.name,
+                  domain: account.domain,
+                  country: account.country,
+                  countryCode: account.country_code,
+                  sellupAccountId: account.id,
+                  hubspotCompanyId: account.hubspot_company_id,
+                }}
+                disabled={account.pipeline_status === 'archived'}
+              />
+            </>
+          }
+        />
+
+        {/* Rumbo terminó de buscar contactos de esta empresa, o pidió «Revisar en empresa». */}
+        <AccountPageRumboSync accountId={account.id} />
+
+        <AccountOwnerHubSpotNotice ownerId={account.owner_id ?? null} metadata={safeMetadata} />
+
+        {isRolledBack && (
+          <RollbackBanner
+            metadata={safeMetadata}
+            hubspotCompanyId={account.hubspot_company_id}
+          />
+        )}
+
+        <HubSpotCompanyMatchReviewBanner
+          accountId={account.id}
+          pendingMatch={
+            pendingHubSpotMatch
+              ? {
+                  hubspotCompanyId: pendingHubSpotMatch.hubspotCompanyId,
+                  name: pendingHubSpotMatch.name,
+                  domain: pendingHubSpotMatch.domain,
+                  matchMethod: pendingHubSpotMatch.matchMethod,
+                  confidence: pendingHubSpotMatch.confidence,
+                  reason: pendingHubSpotMatch.reason,
+                }
+              : null
+          }
+        />
+
+        {/* Lo esencial de la empresa, de un vistazo y antes de las pestañas (pieza compartida con la ficha). */}
+        <AccountKeyFacts
+          account={account}
+          contactsCount={contactsSummary.total}
+          decisionMakers={contactsSummary.decision_makers}
+          columns={3}
+          className="p-5"
+        />
+
+        <AccountPageTabs
+          tabs={tabs}
+          initialTab={normalizeAccountTab(typeof tab === 'string' ? tab : undefined)}
+        >
+          {/* ── Resumen ─────────────────────────────────────────── */}
+          <TabsContent value="resumen" className="space-y-4">
+            <AccountLegalValidation countryCode={account.country_code} metadata={safeMetadata} />
+            <div className="grid gap-4 lg:grid-cols-2">
+              {/* Industria · Tamaño · ID fiscal; Fuente, HubSpot y Creada van en «Seguimiento». */}
+              <AccountCompanyDataCard account={account} surface="page" showTracking={false} />
+
+              <SurfaceCard>
+                <SurfaceCardHeader title="Seguimiento" />
+                {/* Sin Responsable: ya está en la franja de arriba. */}
+                <DetailList>
+                  <DetailItem icon={Globe} label="HubSpot">
+                    <StatusBadge status={hubspot.status} label={hubspot.label} />
+                    {account.hubspot_company_id && (
+                      <p className="mt-1 text-xs tabular-nums text-muted-foreground">
+                        Ficha n.º {account.hubspot_company_id}
+                      </p>
+                    )}
+                  </DetailItem>
+                  <DetailItem icon={Tag} label="Cómo llegó">
+                    <Badge variant="outline">
+                      {SOURCE_LABELS[account.source as AccountSource]}
+                    </Badge>
+                  </DetailItem>
+                  <DetailItem icon={Calendar} label="Creada">
+                    {formatShortDate(account.created_at)}
+                  </DetailItem>
+                </DetailList>
+              </SurfaceCard>
             </div>
-          )}
-          <div className="mt-4">
-            <FirstCallActivity state={firstCall} kind="events" />
-          </div>
-        </TabsContent>
+            <AccountPageNotesCard accountId={account.id} notes={account.notes} canEdit={account.can_edit === true} />
+            <AccountPageRecentActivity auditLog={auditLog} hubspotCompanyId={hubspotCompanyId} />
+            {/* Todos sus datos de HubSpot, plegados (la pestaña ya no cabía, dueña 17-11) */}
+            {hubspotCompanyId && <AccountHubSpotData hubspotCompanyId={hubspotCompanyId} />}
+          </TabsContent>
 
-        {/* ── Agentes ──────────────────────────────────────────── */}
-        <TabsContent value="agentes" className="space-y-4">
-          <AccountAgentsRunHistory runs={contactEnrichmentRuns} />
-          <FirstCallActivity state={firstCall} kind="runs" />
-        </TabsContent>
+          {/* ── Contactos ────────────────────────────────────────── */}
+          <TabsContent value="contactos">
+            {/* AGENT2A-CONTACT-PAGE-ACTIONS — el nombre del contacto abre su panel lateral. */}
+            {/* Orden fijo (Bryan 25-11): Contactos → resumen → otras fuentes → HubSpot → otros dominios al final. */}
+            <AccountContactsTabClient
+              accountId={account.id}
+              contacts={contacts}
+              summary={contactsSummary}
+              hasHubSpotCompany={!!hubspotCompanyId}
+              archived={isArchived}
+            />
+            {hubspotCompanyId && (
+              <div className="mt-4">
+                <AccountHubSpotContacts accountId={account.id} hubspotCompanyId={hubspotCompanyId} archived={isArchived} />
+              </div>
+            )}
+            {/* Propuesta 01-12 — «Posibles contactos con otros dominios», última sección. */}
+            <div className="mt-4">
+              <AccountOtherDomainContactsClient accountId={account.id} />
+            </div>
+          </TabsContent>
 
+          {/* ── Primer contacto (Agente 3): investigación y preparaciones ── */}
+          <TabsContent value={FIRST_CALL_TAB_ID}>
+            <FirstCallTab
+              accountId={account.id}
+              accountName={account.name}
+              state={firstCall}
+              contacts={firstCallContacts}
+              archived={isArchived}
+              defaultContactId={preselectedContactId}
+              canMoveToReady={account.pipeline_status !== 'ready_for_outreach'}
+              countryCode={account.country_code}
+            />
+          </TabsContent>
 
-      </UrlTabs>
-    </div>
+          {/* ── Actividad ────────────────────────────────────────── */}
+          <TabsContent value="actividad">
+            <SurfaceCard>
+              <SurfaceCardHeader
+                title="Historial"
+                description="Quién cambió qué en esta empresa, de lo más reciente a lo más antiguo."
+              />
+              {auditLog.length === 0 ? (
+                <EmptyState
+                  variant="plain"
+                  icon={Activity}
+                  title="Aún no hay cambios registrados"
+                  description="Cuando alguien cambie el estado, el responsable o los datos de la empresa, quedará anotado aquí."
+                />
+              ) : (
+                <Timeline>
+                  {auditLog.map((entry) => {
+                    const presentation = AUDIT_PRESENTATION[entry.action_type] ?? FALLBACK_AUDIT;
+                    const Icon = presentation.icon;
+                    return (
+                      <TimelineItem
+                        key={entry.id}
+                        icon={<Icon />}
+                        tone={presentation.tone}
+                        title={presentation.title}
+                        time={formatDate(entry.created_at)}
+                        description={
+                          entry.actor
+                            ? `Por ${entry.actor.full_name ?? entry.actor.email}`
+                            : undefined
+                        }
+                      />
+                    );
+                  })}
+                </Timeline>
+              )}
+            </SurfaceCard>
+            {hubspotCompanyId && (
+              <div className="mt-4">
+                <AccountHubSpotActivity hubspotCompanyId={hubspotCompanyId} />
+              </div>
+            )}
+            <div className="mt-4">
+              <FirstCallActivity state={firstCall} kind="events" />
+            </div>
+          </TabsContent>
+
+          {/* ── Agentes ──────────────────────────────────────────── */}
+          <TabsContent value="agentes" className="space-y-4">
+            <AccountAgentsRunHistory runs={contactEnrichmentRuns} />
+            <FirstCallActivity state={firstCall} kind="runs" />
+          </TabsContent>
+
+          {/* ── Árbol (AGENT1-CORPORATE-TREE-4): grupo, filiales y otros países ── */}
+          <TabsContent value="asociaciones">
+            <CandidateCorporateTreeTab key={account.id} accountId={account.id} />
+          </TabsContent>
+        </AccountPageTabs>
+      </div>
+    </AccountCommentsProvider>
   );
 }
