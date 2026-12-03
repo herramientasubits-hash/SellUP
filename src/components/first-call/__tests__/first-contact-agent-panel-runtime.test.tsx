@@ -260,3 +260,59 @@ describe('al terminar, Rumbo se cierra y queda la empresa en «Primer contacto»
     }
   });
 });
+
+describe('sólo el panel abierto pregunta el avance (Prod 03-12, Coca-Cola FEMSA Guatemala)', () => {
+  it('los paneles cerrados de cada «Preparar» no consultan; el abierto sí', async () => {
+    const liveCalls: string[] = [];
+    globalThis.fetch = ((input: RequestInfo | URL) => {
+      if (String(input).includes('/live')) liveCalls.push(String(input));
+      return new Promise(() => {});
+    }) as typeof fetch;
+    const { getFirstContactRunsStore } = await import('@/modules/speech/first-contact-runs-client');
+    const accountId = '7d2b8c5e-1f3a-4b6c-9d8e-0a1b2c3d4e5f';
+    void getFirstContactRunsStore()!.startRun({ id: 'r-curso', accountId, accountName: 'Coca-Cola FEMSA Guatemala', title: 'Emily · Llamada', expected: 1, body: {} });
+
+    // Reloj a mano: se guardan los intervalos de la página y se disparan cuando queremos.
+    const realSetInterval = window.setInterval;
+    const realClearInterval = window.clearInterval;
+    const intervals = new Map<number, { fn: () => void; ms: number }>();
+    let nextId = 1;
+    window.setInterval = ((fn: () => void, ms: number) => {
+      const id = nextId++;
+      intervals.set(id, { fn, ms });
+      return id;
+    }) as typeof window.setInterval;
+    window.clearInterval = ((id: number) => void intervals.delete(id)) as typeof window.clearInterval;
+    const firePolls = async () => {
+      await rtl.act(async () => {
+        for (const { fn, ms } of [...intervals.values()]) if (ms === 2_500) fn();
+      });
+    };
+    try {
+      const panel = (open: boolean, key: string) =>
+        React.createElement(FirstContactAgentPanel, {
+          key,
+          open,
+          onOpenChange: () => {},
+          accountId,
+          accountName: 'Coca-Cola FEMSA Guatemala',
+          contacts: CONTACTS,
+          hasFreshBrief: true,
+        });
+      // Como la cuadrícula «Lo preparado y lo que falta»: un panel oculto por celda.
+      const panels = (openIndex: number | null) =>
+        React.createElement(React.Fragment, null, ...Array.from({ length: 8 }, (_, i) => panel(i === openIndex, `c${i}`)));
+      const view = rtl.render(panels(null));
+      await firePolls();
+      assert.equal(liveCalls.length, 0, 'ningún panel cerrado consulta el avance');
+
+      view.rerender(panels(0));
+      await firePolls();
+      await firePolls();
+      assert.equal(liveCalls.length, 2, 'sólo el abierto consulta: una vez por ciclo');
+    } finally {
+      window.setInterval = realSetInterval;
+      window.clearInterval = realClearInterval;
+    }
+  });
+});
