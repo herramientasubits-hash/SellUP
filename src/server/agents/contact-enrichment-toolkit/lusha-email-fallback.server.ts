@@ -13,7 +13,7 @@ import {
 import { logProviderUsage } from '@/modules/usage-tracking/logging';
 import {
   computeLushaCreditCostComponent,
-  lushaSearchUnknownCostComponent,
+  lushaSearchCostComponent,
 } from './lusha-enrichment-runner';
 import {
   fillMissingEmailsWithLusha,
@@ -32,7 +32,7 @@ export function buildLushaEmailFallbackDeps(): LushaEmailFallbackDeps {
     enrichContact: enrichLushaContactsV3,
     logUsage: logProviderUsage,
     priceEnrich: (credits) => computeLushaCreditCostComponent('lusha_contact_enrich', credits),
-    searchCostComponent: lushaSearchUnknownCostComponent,
+    priceSearch: (credits) => lushaSearchCostComponent(credits),
   };
 }
 

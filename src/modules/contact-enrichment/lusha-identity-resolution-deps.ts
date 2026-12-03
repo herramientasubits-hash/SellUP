@@ -65,7 +65,11 @@ import type {
   LushaIdentitySearchMatchKey,
   LushaIdentitySearchResultItem,
 } from './lusha-identity-search-core';
-import { buildLushaIdentitySearchUsageLog } from './phone-reveal-usage-log-core';
+import {
+  buildLushaIdentitySearchUsageLog,
+  LUSHA_IDENTITY_SEARCH_OPERATION_KEY,
+} from './phone-reveal-usage-log-core';
+import { estimateLinkedinSearchUsageCostUsd } from './linkedin-contact-search-cost';
 
 // ── Nombres de esquema (migración 124) ─────────────────────────
 
@@ -604,6 +608,11 @@ async function logIdentitySearchUsageBestEffort(args: {
 }): Promise<void> {
   try {
     const correlation = await loadIdentitySearchRunCorrelation(args.runId);
+    const estimatedCostUsd = await estimateLinkedinSearchUsageCostUsd({
+      provider_key: 'lusha',
+      operation_key: LUSHA_IDENTITY_SEARCH_OPERATION_KEY,
+      credits_used: args.creditsCharged,
+    });
     await logProviderUsage(
       buildLushaIdentitySearchUsageLog({
         // La correlación con la autorización es el punto de esta fila: sin ella el
@@ -618,6 +627,7 @@ async function logIdentitySearchUsageBestEffort(args: {
         resultsReturned: args.telemetry.resultsReturned,
         durationMs: args.telemetry.durationMs,
         providerRequestId: args.telemetry.providerRequestId,
+        estimatedCostUsd,
       }),
     );
   } catch (err) {

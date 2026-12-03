@@ -352,7 +352,7 @@ function usageLogger(internalUserId: string, entryMode: ContactSearchEntryMode) 
       provider_key: entry.provider_key,
       operation_key: entry.operation_key,
       // Créditos: null ⇒ desconocido (se omite, queda NULL), nunca 0. Dólares: créditos ×
-      // tarifa activa; la búsqueda de Lusha sigue sin precio (17B.4X.4A) ⇒ NULL.
+      // tarifa activa (también la búsqueda de Lusha, desde 03-12-2026).
       ...(entry.credits_used === null ? {} : { credits_used: entry.credits_used }),
       estimated_cost_usd: await estimateLinkedinSearchUsageCostUsd(entry),
       results_returned: entry.results_returned,

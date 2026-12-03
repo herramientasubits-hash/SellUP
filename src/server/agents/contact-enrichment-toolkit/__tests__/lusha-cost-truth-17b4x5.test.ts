@@ -4,7 +4,7 @@
  * Covers:
  *   - loadActiveLushaCreditPricing null-safety (missing config → never a 0 fallback)
  *   - computeLushaCreditCostComponent (with an injected pricing loader — no DB)
- *   - lushaSearchUnknownCostComponent (search is always unknown)
+ *   - lushaSearchCostComponent (search priced like enrich since 03-12-2026)
  *   - buildLushaRunCostSummaryFields / noProviderCallAttemptedCostSummaryFields
  *   - buildProviderUsageLogInsertPayload (estimated_cost_usd null-write contract)
  *
@@ -15,7 +15,7 @@ import assert from 'node:assert/strict';
 
 import {
   computeLushaCreditCostComponent,
-  lushaSearchUnknownCostComponent,
+  lushaSearchCostComponent,
   buildLushaRunCostSummaryFields,
   noProviderCallAttemptedCostSummaryFields,
   type LushaRunCostComponentV1,
@@ -56,7 +56,7 @@ describe('loadActiveLushaCreditPricing', () => {
   });
 });
 
-// ─── computeLushaCreditCostComponent / lushaSearchUnknownCostComponent ─────
+// ─── computeLushaCreditCostComponent / lushaSearchCostComponent ─────
 
 describe('computeLushaCreditCostComponent', () => {
   it('TEST 6: enrich, credits=1, active pricing → estimated 0.08823529', async () => {
@@ -157,15 +157,23 @@ describe('computeLushaCreditCostComponent', () => {
     }
   });
 
-  it('TEST 10: search is always unknown/search_credit_cost_not_mapped', () => {
-    const component = lushaSearchUnknownCostComponent();
+  it('TEST 10: search is priced like enrich (credits × Lusha per-credit rate)', async () => {
+    const component = await lushaSearchCostComponent(1, stubPricing(LUSHA_UNIT_COST));
 
     assert.equal(component.operationKey, 'lusha_contact_search');
-    assert.equal(component.truthSource, 'unknown');
-    assert.equal(component.estimatedCostUsd, null);
-    if (component.costTrace.truth_source === 'unknown') {
-      assert.equal(component.costTrace.unknown_reason, 'search_credit_cost_not_mapped');
-    }
+    assert.equal(component.truthSource, 'estimated');
+    assert.equal(component.estimatedCostUsd, Number(LUSHA_UNIT_COST.toFixed(6)));
+    assert.equal(component.realCostUsd, null);
+  });
+
+  it('TEST 10b: search without credits or pricing stays unknown, never 0', async () => {
+    const noCredits = await lushaSearchCostComponent(null, stubPricing(LUSHA_UNIT_COST));
+    assert.equal(noCredits.truthSource, 'unknown');
+    assert.equal(noCredits.estimatedCostUsd, null);
+
+    const noPricing = await lushaSearchCostComponent(1, stubMissingPricing);
+    assert.equal(noPricing.truthSource, 'unknown');
+    assert.equal(noPricing.estimatedCostUsd, null);
   });
 });
 
@@ -185,7 +193,13 @@ describe('buildLushaRunCostSummaryFields', () => {
       unit_cost_usd_snapshot: 0.1,
     },
   };
-  const unknownComponent: LushaRunCostComponentV1 = lushaSearchUnknownCostComponent();
+  const unknownComponent: LushaRunCostComponentV1 = {
+    operationKey: 'lusha_contact_search',
+    estimatedCostUsd: null,
+    realCostUsd: null,
+    truthSource: 'unknown',
+    costTrace: { truth_source: 'unknown', unknown_reason: 'credits_not_available' },
+  };
 
   it('TEST 15: all estimated components → run truth estimated, complete numeric total', () => {
     const fields = buildLushaRunCostSummaryFields([estimatedComponent]);
