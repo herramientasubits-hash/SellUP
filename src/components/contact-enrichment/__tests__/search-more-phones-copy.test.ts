@@ -421,3 +421,31 @@ describe('AGENT2A-SEARCH-MORE-PHONES-1K · el presupuesto se explica sin mentir'
     }
   });
 });
+
+// ── Dueña 02-12 — Lusha no identificó a la persona ──
+import { getSearchMoreIdentityUnresolvedCopy } from '../search-more-phones-copy';
+import { rescueOutcomeText } from '../../contacts/post-approval-rescue-copy';
+
+describe('Lusha no identificó a la persona', () => {
+  it('sin dato con qué buscar ⇒ dice que no se consumieron créditos', () => {
+    assert.match(getSearchMoreIdentityUnresolvedCopy('lusha_identity_unresolvable'), /No se consumieron créditos/);
+  });
+  it('no encontrada o varias ⇒ no se buscaron números y la búsqueda pudo costar 1', () => {
+    for (const reason of ['lusha_identity_not_found', 'lusha_identity_ambiguous']) {
+      const copy = getSearchMoreIdentityUnresolvedCopy(reason);
+      assert.match(copy, /No se buscaron números/);
+      assert.match(copy, /1 crédito/);
+    }
+  });
+  it('nunca afirma que la persona no tenga teléfono', () => {
+    for (const reason of ['lusha_identity_unresolvable', 'lusha_identity_not_found', 'lusha_identity_ambiguous', 'lusha_identity_error', null]) {
+      assert.doesNotMatch(getSearchMoreIdentityUnresolvedCopy(reason), /no tiene teléfono/i);
+    }
+  });
+  it('la ficha del contacto oficial usa el mismo texto', () => {
+    assert.equal(
+      rescueOutcomeText({ ok: false, status: 'lusha_identity_not_found', phoneProjected: false, newDistinctPhoneCount: 0 }),
+      getSearchMoreIdentityUnresolvedCopy('lusha_identity_not_found'),
+    );
+  });
+});

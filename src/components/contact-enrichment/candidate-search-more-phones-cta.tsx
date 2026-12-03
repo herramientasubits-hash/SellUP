@@ -81,6 +81,7 @@ import type { SearchMorePreflightSummary } from '@/modules/contact-enrichment/se
 import {
   getSearchMoreCostDisclosure,
   getSearchMoreDisabledCopy,
+  getSearchMoreIdentityUnresolvedCopy,
   getSearchMoreSuccessCopy,
   SEARCH_MORE_COST_HONESTY_COPY,
   SEARCH_MORE_CTA_LABEL,
@@ -184,6 +185,8 @@ function resolveSettledMessage(
       };
     case 'provider_error':
       return { message: SEARCH_MORE_PROVIDER_ERROR_COPY, tone: 'error' };
+    case 'identity_unresolved':
+      return { message: getSearchMoreIdentityUnresolvedCopy(result.reason), tone: 'neutral' };
     case 'not_started':
     default: {
       // No se creó corrida: 0 llamadas y 0 créditos. El motivo puede ser de saldo, de

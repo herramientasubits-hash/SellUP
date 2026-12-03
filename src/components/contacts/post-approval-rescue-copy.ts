@@ -6,6 +6,8 @@
 // porque las cifras de créditos NO se calculan aquí: llegan resueltas por el preflight del
 // servidor, que es la misma función que reservará. Este archivo las formatea; nunca las inventa.
 
+import { getSearchMoreIdentityUnresolvedCopy } from '@/components/contact-enrichment/search-more-phones-copy';
+
 /** Sección que agrupa las salidas. Nombra la situación, no la tecnología. */
 export const RESCUE_SECTION_TITLE = 'Opciones para este teléfono';
 
@@ -95,6 +97,8 @@ export function rescueOutcomeText(outcome: {
   if (outcome.status === 'still_pending' || outcome.status === 'pending') {
     return RESCUE_RECOVERY_STILL_PENDING;
   }
+  // Dueña 02-12: Lusha no identificó a la persona (contacto nacido en Apollo o HubSpot).
+  if (outcome.status.startsWith('lusha_identity_')) return getSearchMoreIdentityUnresolvedCopy(outcome.status);
   if (outcome.ok && outcome.newDistinctPhoneCount === 0) return RESCUE_NO_NEW_PHONES_COPY;
   if (outcome.ok) return RESCUE_RECOVERY_NO_PHONE;
   return RESCUE_ERROR_COPY;
