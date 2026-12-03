@@ -30,7 +30,7 @@ import {
   type TimelineTone,
 } from '@/components/data-display';
 import { TabsContent } from '@/components/ui/tabs';
-import { getAccountById, getAccountAudit, getActiveUsers } from '@/modules/accounts/actions';
+import { getAccountById, getAccountAudit, getActiveUsers, refreshAccountFromHubSpot } from '@/modules/accounts/actions';
 import { getContactsByAccount, getContactsSummary } from '@/modules/contacts/actions';
 import { AccountContactsTabClient, AccountOtherDomainContactsClient } from '@/components/contacts/account-contacts-tab-client';
 import { getContactEnrichmentRunsByAccountId } from '@/modules/contact-enrichment/account-run-history-actions';
@@ -121,6 +121,8 @@ const FALLBACK_AUDIT: AuditPresentation = { title: 'Cambio registrado', icon: Ac
 
 export default async function AccountDetailPage({ params, searchParams }: AccountDetailPageProps) {
   const [{ accountId }, { tab, contacto, editar }] = await Promise.all([params, searchParams]);
+  // Bryan 02-12: antes de leer la empresa, completa sus vacíos con HubSpot (como mucho cada 10 min).
+  await refreshAccountFromHubSpot(accountId);
 
   const [account, auditLog, users, contacts, contactsSummary, contactEnrichmentRuns, firstCall] = await Promise.all([
     getAccountById(accountId),

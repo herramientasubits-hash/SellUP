@@ -104,7 +104,13 @@ describe('qué se escribe en HubSpot', () => {
         pais: 'Chile',
       },
     });
-    assert.deepEqual(plan.properties, { numberofemployees: '200', industriaespecifica: 'Retail', pais: 'Chile', country: 'Chile' });
+    assert.deepEqual(plan.properties, {
+      numberofemployees: '200',
+      industriaespecifica: 'Retail',
+      industry: 'RETAIL',
+      pais: 'Chile',
+      country: 'Chile',
+    });
     assert.deepEqual(plan.localOnly, []);
   });
   it('con valor en HubSpot no se tocan y quedan sólo en SellUp', () => {
@@ -112,7 +118,8 @@ describe('qué se escribe en HubSpot', () => {
       current: { numberofemployees: '746', industriaespecifica: 'Tecnología', pais: 'Colombia', country: null },
       changed: { company_size: '1-10 empleados', industryChanged: true, industryMacro: 'Retail', country: 'Chile', pais: 'Chile' },
     });
-    assert.deepEqual(plan.properties, {});
+    // Sólo se llena `industry` (vacío) con la Macro industria que YA tenía HubSpot, no con la nueva.
+    assert.deepEqual(plan.properties, { industry: 'INFORMATION_TECHNOLOGY_AND_SERVICES' });
     assert.deepEqual(plan.localOnly.map((x) => x.field), ['company_size', 'industry', 'country']);
   });
   it('industria fuera de la Macro industria: no viaja y se dice por qué', () => {

@@ -31,7 +31,7 @@ import { DrawerSection } from '@/components/shared/drawer-section';
 import { SurfaceCard } from '@/components/shared/surface-card';
 import { DetailItem, DetailList } from '@/components/shared/detail-list';
 import { Timeline, TimelineItem } from '@/components/data-display';
-import { getAccountById, getAccountAudit, getActiveUsers } from '@/modules/accounts/actions';
+import { getAccountById, getAccountAudit, getActiveUsers, refreshAccountFromHubSpot } from '@/modules/accounts/actions';
 import { getContactsByAccount, getContactsSummary } from '@/modules/contacts/actions';
 import { getContactEnrichmentRunsByAccountId } from '@/modules/contact-enrichment/account-run-history-actions';
 import { AccountAgentsRunHistory } from '@/components/contact-enrichment/account-agents-run-history';
@@ -253,6 +253,10 @@ export function AccountDetailSheet({
       (async () => {
         await loadData(accountId);
         if (cancelled) return;
+        // Bryan 02-12: lo que HubSpot tiene y SellUp no (p. ej. la Macro industria) se completa
+        // al abrir la ficha; si llenó algo, se relee.
+        const filled = await refreshAccountFromHubSpot(accountId).catch(() => false);
+        if (filled && !cancelled) await loadData(accountId);
       })();
       return () => { cancelled = true; };
     } else if (!open) {
