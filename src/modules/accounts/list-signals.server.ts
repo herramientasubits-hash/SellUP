@@ -7,12 +7,16 @@ import { withoutHubSpotLookupImportRuns } from '@/modules/contact-enrichment/hub
  * de contactos, última actividad (SellUp y HubSpot), próxima actividad agendada
  * y estado comercial en HubSpot.
  *
- * Con el cliente de la sesión (RLS): sólo lo que la persona puede ver. Si una
+ * Con el cliente de la sesión (RLS): sólo lo que la persona puede ver; los
+ * comentarios (tabla sólo del servidor, 168) con el de servicio, limitados a
+ * las empresas que ya ve. Si una
  * tabla o HubSpot no responden, se sigue sin ese dato: la lista nunca se rompe
  * por esto.
  */
 
 import { createClient } from '@/lib/supabase/server';
+import { createSupabaseAdminClient } from '@/lib/supabase/admin';
+import { readAccountCommentRows, type AccountCommentRow } from './list-signals-comments.server';
 import { fetchAllPagesInChunks, IN_FILTER_CHUNK_SIZE, type PageFetcher } from '@/lib/supabase/paginated-read';
 import { readHubSpotAccountListSignals } from '@/server/integrations/hubspot-account-list-signals.server';
 import {
@@ -52,6 +56,19 @@ async function readChunks<T>(
   return result.rows;
 }
 
+/** Comentarios de esas empresas; con error (o sin llave de servicio), sigue sin ellos. */
+async function readCommentRows(ids: readonly string[]): Promise<AccountCommentRow[]> {
+  if (ids.length === 0) return [];
+  try {
+    const result = await readAccountCommentRows(createSupabaseAdminClient(), ids);
+    if (result.error) console.error('[accounts list-signals] record_comments read failed:', result.error);
+    return result.rows;
+  } catch (error: unknown) {
+    console.error('[accounts list-signals] record_comments read failed:', error instanceof Error ? error.message : error);
+    return [];
+  }
+}
+
 async function readActivityRows(
   supabase: Supabase,
   accounts: readonly AccountListItem[],
@@ -88,11 +105,8 @@ async function readActivityRows(
         supabase.from('first_call_packs').select('account_id, created_at').in('account_id', chunk).order('id').range(from, to),
       ),
     ),
-    readChunks<{ account_id: string; created_at: string | null }>('record_comments', ids, (chunk) =>
-      fetcher((from, to) =>
-        supabase.from('record_comments').select('account_id, created_at').in('account_id', chunk).order('id').range(from, to),
-      ),
-    ),
+    // `record_comments` es sólo del servidor (168): cliente de servicio, sólo con los ids ya visibles.
+    readCommentRows(ids),
     readChunks<{ account_id: string; created_at: string | null }>('account_audit', ids, (chunk) =>
       fetcher((from, to) =>
         supabase.from('account_audit').select('account_id, created_at').in('account_id', chunk).order('id').range(from, to),

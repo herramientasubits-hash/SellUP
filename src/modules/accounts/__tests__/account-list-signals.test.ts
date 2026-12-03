@@ -6,6 +6,8 @@
 
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 import {
   buildAccountListSignals,
@@ -17,6 +19,7 @@ import {
   type AccountActivityRows,
 } from '../list-signals';
 import { describeAccountOwnerCheck } from '../account-owner-hubspot';
+import { readAccountCommentRows } from '../list-signals-comments.server';
 import {
   hubSpotSignalFromProperties,
   readHubSpotAccountListSignals,
@@ -282,5 +285,57 @@ describe('¿el responsable es el dueño en HubSpot?', () => {
     assert.deepEqual(describeAccountOwnerCheck('u1', snapshot('u1')), { check: 'match', email: 'jorge@ubits.co' });
     assert.deepEqual(describeAccountOwnerCheck('u1', snapshot('u2')), { check: 'other_sellup_user', email: 'jorge@ubits.co' });
     assert.deepEqual(describeAccountOwnerCheck('u1', snapshot(null)), { check: 'not_in_sellup', email: 'jorge@ubits.co' });
+  });
+});
+
+describe('comentarios de la lista: tabla sólo del servidor (168)', () => {
+  const ROOT = process.cwd();
+  const read = (rel: string) => readFileSync(join(ROOT, rel), 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+
+  it('lee record_comments sólo con los ids pedidos y sólo account_id/created_at', async () => {
+    const calls: Array<{ table: string; select: string; inArgs: [string, string[]] }> = [];
+    const client = {
+      from(table: string) {
+        const call = { table, select: '', inArgs: ['', []] as [string, string[]] };
+        calls.push(call);
+        const builder = {
+          select(cols: string) { call.select = cols; return builder; },
+          in(col: string, values: string[]) { call.inArgs = [col, values]; return builder; },
+          order() { return builder; },
+          range() {
+            return Promise.resolve({ data: [{ account_id: 'a1', created_at: '2026-11-20T10:00:00Z' }], error: null });
+          },
+        };
+        return builder;
+      },
+    };
+    const result = await readAccountCommentRows(client as never, ['a1', 'a2']);
+    assert.equal(result.error, null);
+    assert.deepEqual(result.rows, [{ account_id: 'a1', created_at: '2026-11-20T10:00:00Z' }]);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].table, 'record_comments');
+    assert.equal(calls[0].select, 'account_id, created_at');
+    assert.deepEqual(calls[0].inArgs, ['account_id', ['a1', 'a2']]);
+  });
+
+  it('sin empresas no consulta nada', async () => {
+    const client = { from() { throw new Error('no debía consultar'); } };
+    assert.deepEqual(await readAccountCommentRows(client as never, []), { rows: [], error: null });
+  });
+
+  it('devuelve el error de la lectura sin romper', async () => {
+    const builder = {
+      select: () => builder, in: () => builder, order: () => builder,
+      range: () => Promise.resolve({ data: null, error: { message: 'boom' } }),
+    };
+    const result = await readAccountCommentRows({ from: () => builder } as never, ['a1']);
+    assert.deepEqual(result.rows, []);
+    assert.ok(result.error);
+  });
+
+  it('la lista NO lee record_comments con el cliente de la sesión, sí con el de servicio', () => {
+    const src = read('src/modules/accounts/list-signals.server.ts');
+    assert.ok(!/supabase\s*\.from\(\s*'record_comments'/.test(src), 'record_comments con el cliente de sesión da permission denied');
+    assert.match(src, /readAccountCommentRows\(\s*createSupabaseAdminClient\(\)/);
   });
 });
