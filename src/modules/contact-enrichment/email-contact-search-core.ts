@@ -40,6 +40,8 @@ export interface HubSpotEmailContact {
   linkedinUrl: string | null;
   ownerId: string | null;
   associatedCompanyId: string | null;
+  /** Todas las empresas asociadas en HubSpot, la principal primero (si se pudieron leer). */
+  associatedCompanyIds?: string[];
 }
 
 export type EmailSearchResult =
@@ -180,7 +182,11 @@ export async function searchContactByEmail(rawEmail: unknown, deps: EmailSearchD
       linkedinUrl: linkedin?.ok ? linkedin.canonicalUrl : null,
       linkedinSlug: linkedin?.ok ? linkedin.slug : null,
       profile: { ...profile, linkedinUrl: linkedin?.ok ? linkedin.canonicalUrl : null },
-      hubspotContact: { id: hubspotContact.id, associatedCompanyId: hubspotContact.associatedCompanyId },
+      hubspotContact: {
+        id: hubspotContact.id,
+        associatedCompanyId: hubspotContact.associatedCompanyId,
+        ...(hubspotContact.associatedCompanyIds ? { associatedCompanyIds: hubspotContact.associatedCompanyIds } : {}),
+      },
       providersCalled: [],
       creditsSpent: 0,
       searchedAt: deps.nowIso(),

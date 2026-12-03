@@ -31,7 +31,11 @@ import {
   findHubSpotContactProfileByEmail,
   findHubSpotContactProfileById,
 } from '@/server/integrations/hubspot-contact-sync';
-import { isHubSpotContactOfferableForUser } from './hubspot-contact-offer-core';
+import {
+  isHubSpotContactOfferableForUser,
+  pickHubSpotCompanyForCandidate,
+  type HubSpotContactOfferDeps,
+} from './hubspot-contact-offer-core';
 import { EMAIL_SEARCH_COPY } from './email-contact-search-core';
 import { HUBSPOT_ID_SEARCH_COPY } from './hubspot-contact-id-search-core';
 import { createContactEnrichmentAttempt } from '@/server/agents/contact-enrichment-toolkit/contact-enrichment-attempt-creator';
@@ -367,30 +371,36 @@ function usageLogger(internalUserId: string, entryMode: ContactSearchEntryMode) 
  * Misma regla de dueño que «Primero HubSpot»: un contacto de otro vendedor activo no se ofrece.
  * Sin dueño ⇒ se ofrece sin preguntar a nadie.
  */
+/** Ficha de SellUp vinculada a una empresa de HubSpot (por su ID), y si el usuario la puede tocar. */
+const companyInSellUpDeps: Pick<HubSpotContactOfferDeps, 'findAccountIdByHubSpotCompanyId' | 'canActOnAccount'> = {
+  async findAccountIdByHubSpotCompanyId(hubspotCompanyId) {
+    const { data, error } = await getServiceRoleClient()
+      .from('accounts')
+      .select('id')
+      .eq('hubspot_company_id', hubspotCompanyId)
+      .is('archived_at', null)
+      .order('created_at', { ascending: true })
+      .limit(1)
+      .maybeSingle();
+    if (error) throw new Error('quick_search_account_by_hubspot_company_failed');
+    return (data?.id as string | undefined) ?? null;
+  },
+  canActOnAccount,
+};
+
 async function isOfferableForUser(
   internalUserId: string,
   ownerId: string | null,
   associatedCompanyId: string | null = null,
+  associatedCompanyIds: readonly string[] | null = null,
 ): Promise<boolean> {
-  // AGENT2A-HUBSPOT-CONTACT-OFFER-ACCOUNT-OWNER (QA Prod 02-12, Anto Yannone · BAT): si la empresa
-  // del contacto ya es una ficha de SellUp del usuario o su equipo, se ofrece aunque en HubSpot
-  // lo tenga otro vendedor (como «Contactos en HubSpot» de la ficha).
+  // AGENT2A-HUBSPOT-CONTACT-OFFER-ACCOUNT-OWNER (QA Prod 02-12, Anto Yannone · BAT): si alguna
+  // de sus empresas en HubSpot ya es ficha de SellUp del usuario o su equipo, se ofrece aunque
+  // en HubSpot lo tenga otro vendedor (como «Contactos en HubSpot» de la ficha).
   return isHubSpotContactOfferableForUser(
-    { ownerId, associatedCompanyId },
+    { ownerId, associatedCompanyId, associatedCompanyIds },
     {
-      async findAccountIdByHubSpotCompanyId(hubspotCompanyId) {
-        const { data, error } = await getServiceRoleClient()
-          .from('accounts')
-          .select('id')
-          .eq('hubspot_company_id', hubspotCompanyId)
-          .is('archived_at', null)
-          .order('created_at', { ascending: true })
-          .limit(1)
-          .maybeSingle();
-        if (error) throw new Error('quick_search_account_by_hubspot_company_failed');
-        return (data?.id as string | undefined) ?? null;
-      },
-      canActOnAccount,
+      ...companyInSellUpDeps,
       async isOfferableByOwnerRule(owner, accountId) {
         const ownership = await resolveHubSpotFirstOwnership(internalUserId, accountId);
         return isOfferableHubSpotContact(owner, ownership);
@@ -411,7 +421,10 @@ async function resolveBringFromHubSpotOffer(
   if (!hubspotContactId) return { hubspotContactId: null, ownedByOtherSeller: false };
   try {
     const profile = await findHubSpotContactProfileById(hubspotContactId);
-    if (profile && !(await isOfferableForUser(internalUserId, profile.ownerId, profile.associatedCompanyId))) {
+    if (
+      profile &&
+      !(await isOfferableForUser(internalUserId, profile.ownerId, profile.associatedCompanyId, profile.associatedCompanyIds))
+    ) {
       return { hubspotContactId: null, ownedByOtherSeller: true };
     }
   } catch {
@@ -484,7 +497,7 @@ export async function searchContactQuickAction(rawInput: unknown): Promise<Conta
         findCandidateByHubSpotId: (id) => findCandidateByHubSpotId(admin, id),
         findHubSpotContactById: (id) => findHubSpotContactProfileById(id),
         isHubSpotContactOfferable: (contact) =>
-          isOfferableForUser(internalUserId, contact.ownerId, contact.associatedCompanyId),
+          isOfferableForUser(internalUserId, contact.ownerId, contact.associatedCompanyId, contact.associatedCompanyIds),
         findSellUpContactByEmail: (email) => findSellUpContactByEmail(admin, email),
         findPendingCandidateByEmail: (email) => findPendingCandidateByEmail(admin, email),
         findSellUpContactByLinkedin: (slug) => findSellUpContactByLinkedin(admin, slug),
@@ -498,7 +511,7 @@ export async function searchContactQuickAction(rawInput: unknown): Promise<Conta
         findPendingCandidateByEmail: (email) => findPendingCandidateByEmail(admin, email),
         findHubSpotContactByEmail: (email) => findHubSpotContactProfileByEmail(email),
         isHubSpotContactOfferable: (contact) =>
-          isOfferableForUser(internalUserId, contact.ownerId, contact.associatedCompanyId),
+          isOfferableForUser(internalUserId, contact.ownerId, contact.associatedCompanyId, contact.associatedCompanyIds),
         lookupApollo: (email) => lookupApolloByEmail(email),
         lookupLusha: (email) => lookupLushaByEmail(email),
         findSellUpContactByLinkedin: (slug) => findSellUpContactByLinkedin(admin, slug),
@@ -555,7 +568,10 @@ export async function searchContactQuickAction(rawInput: unknown): Promise<Conta
   // 2. Empresa: HubSpot primero, luego SellUp; sólo coincidencia única.
   const resolution = await resolveQuickSearchCompany(
     {
-      hubspotCompanyId: data.hubspotContact?.associatedCompanyId ?? null,
+      // Dueña 02-12 (caso BAT): de sus empresas en HubSpot, la que ya es ficha del usuario.
+      hubspotCompanyId: data.hubspotContact
+        ? await pickHubSpotCompanyForCandidate(data.hubspotContact, companyInSellUpDeps)
+        : null,
       companyDomain: data.profile.providerCompanyDomain,
       companyName: data.profile.providerCompanyName,
       email: data.profile.email,

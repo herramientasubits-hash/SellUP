@@ -198,7 +198,11 @@ export async function searchContactByHubSpotId(rawId: unknown, deps: HubSpotIdSe
     linkedinUrl: linkedin?.ok ? linkedin.canonicalUrl : null,
     linkedinSlug: linkedin?.ok ? linkedin.slug : null,
     profile: { ...profile, linkedinUrl: linkedin?.ok ? linkedin.canonicalUrl : null },
-    hubspotContact: { id: hubspot.id, associatedCompanyId: hubspot.associatedCompanyId },
+    hubspotContact: {
+      id: hubspot.id,
+      associatedCompanyId: hubspot.associatedCompanyId,
+      ...(hubspot.associatedCompanyIds ? { associatedCompanyIds: hubspot.associatedCompanyIds } : {}),
+    },
     providersCalled: [],
     creditsSpent: 0,
     searchedAt: deps.nowIso(),

@@ -281,3 +281,11 @@ export function getSearchMoreDisabledCopy(
     }
   }
 }
+
+
+/**
+ * Dueña 02-12 — Lusha no logró identificar a la persona antes de buscar sus números. El texto
+ * vive en `lusha-identity-unresolved-copy.ts` para que la ficha del contacto oficial lo use sin
+ * depender de este módulo.
+ */
+export { getLushaIdentityUnresolvedCopy as getSearchMoreIdentityUnresolvedCopy } from './lusha-identity-unresolved-copy';

@@ -670,3 +670,74 @@ describe('AGENT2A-SEARCH-MORE-PHONES-1K · el presupuesto en el planificador', (
     assert.equal(plan.phase, 'no_phone_yet');
   });
 });
+
+// ── Dueña 02-12 (Tefy, BAT): «Buscar más números» para contactos que NO nacieron en Lusha ──────
+
+import {
+  resolveSearchMoreBudgetMode,
+  SEARCH_MORE_WITH_IDENTITY_SEARCH_BUDGET_MODE,
+} from '../search-more-phones-planner';
+import { resolvePhoneRevealCreditRequirements } from '../phone-reveal-credit-budget-core';
+
+describe('«Buscar más números» con identidad de Lusha guardada o por resolver', () => {
+  // Alberto (ficticio): nació en Apollo, Apollo reveló su teléfono, Lusha nunca lo vio.
+  const apolloBorn = { source: 'apollo', sourceContactId: APOLLO_ID } as const;
+
+  it('nació en Apollo y SIN dato para identificarlo ⇒ sigue bloqueado (missing_person_identity)', () => {
+    const plan = planSearchMorePhones(eligibleInput({ ...apolloBorn }));
+    assert.equal(plan.eligible, false);
+    assert.equal(plan.reason, 'missing_person_identity');
+  });
+
+  it('nació en Apollo y SE PUEDE identificar ⇒ elegible, Lusha, tope 6 = búsqueda 1 + teléfonos 5', () => {
+    const plan = planSearchMorePhones(eligibleInput({ ...apolloBorn, lushaIdentitySearchable: true }));
+    assert.equal(plan.eligible, true);
+    assert.deepEqual(plan.providersToTry, ['lusha']);
+    assert.equal(plan.budgetMode, SEARCH_MORE_WITH_IDENTITY_SEARCH_BUDGET_MODE);
+    assert.equal(plan.maxCreditRequirement, 6);
+  });
+
+  it('la modalidad con búsqueda reserva SÓLO Lusha: contact_search 1 + phone_reveal 5, nunca Apollo', () => {
+    assert.deepEqual(
+      resolvePhoneRevealCreditRequirements('search_more_lusha_with_identity_search').map((leg) => [leg.providerKey, leg.operationKey, leg.credits]),
+      [
+        ['lusha', 'contact_search', 1],
+        ['lusha', 'phone_reveal', 5],
+      ],
+    );
+    assert.deepEqual(resolvePhoneRevealCreditBudgetProviders('search_more_lusha_with_identity_search'), ['lusha']);
+  });
+
+  it('identidad de Lusha YA guardada ⇒ tope 5, sin volver a pagar la búsqueda', () => {
+    const plan = planSearchMorePhones(eligibleInput({ ...apolloBorn, lushaIdentityResolved: true, lushaIdentitySearchable: true }));
+    assert.equal(plan.eligible, true);
+    assert.equal(plan.budgetMode, SEARCH_MORE_BUDGET_MODE);
+    assert.equal(plan.maxCreditRequirement, SEARCH_MORE_MAX_CREDITS);
+  });
+
+  it('nacido en Lusha ⇒ igual que antes (5, sin búsqueda)', () => {
+    assert.equal(resolveSearchMoreBudgetMode({ source: 'lusha', sourceContactId: LUSHA_ID }), SEARCH_MORE_BUDGET_MODE);
+    assert.equal(planSearchMorePhones(eligibleInput()).maxCreditRequirement, SEARCH_MORE_MAX_CREDITS);
+  });
+
+  it('privacidad y presupuesto siguen mandando también con la búsqueda de identidad', () => {
+    const blocked = planSearchMorePhones(eligibleInput({ ...apolloBorn, lushaIdentitySearchable: true, privacyState: 'blocked_suppressed' }));
+    assert.equal(blocked.reason, 'blocked_suppressed');
+    const broke = planSearchMorePhones(eligibleInput({ ...apolloBorn, lushaIdentitySearchable: true, budgetDecision: 'insufficient_credits' }));
+    assert.equal(broke.reason, 'insufficient_credits');
+  });
+
+  it('Lusha ya buscó adicionales ⇒ agotado, aunque se pueda identificar', () => {
+    const plan = planSearchMorePhones(
+      eligibleInput({ ...apolloBorn, lushaIdentitySearchable: true, providersAlreadySearchedForMore: ['lusha'] }),
+    );
+    assert.equal(plan.eligible, false);
+    assert.equal(plan.reason, 'providers_exhausted');
+  });
+
+  it('los proveedores: Lusha si es nativa, guardada o identificable; nada si no', () => {
+    assert.deepEqual(resolveSearchMoreNativeProviders({ ...apolloBorn }), []);
+    assert.deepEqual(resolveSearchMoreNativeProviders({ ...apolloBorn, lushaIdentityResolved: true }), ['lusha']);
+    assert.deepEqual(resolveSearchMoreNativeProviders({ ...apolloBorn, lushaIdentitySearchable: true }), ['lusha']);
+  });
+});

@@ -81,6 +81,7 @@
 
 import {
   PHONE_REVEAL_CREDIT_BUDGET_LEGACY_REQUIRED_CREDITS,
+  resolvePhoneRevealCreditBudgetRequiredCredits,
   type PhoneRevealCreditBudgetDecision,
   type PhoneRevealCreditBudgetMode,
 } from './phone-reveal-credit-budget-core';
@@ -278,6 +279,20 @@ export interface SearchMorePlannerInput {
   sourceContactId: string | null;
 
   /**
+   * Dueña 02-12 (Tefy, BAT) — ¿Lusha ya conoce a esta persona aunque NO haya nacido en Lusha?
+   * Es la identidad que una autorización anterior pagó y guardó en
+   * `contact_provider_identities`. Con ella no hay que volver a pagar la búsqueda (tope 5).
+   * Ausente ⇒ false, que es el comportamiento anterior.
+   */
+  lushaIdentityResolved?: boolean;
+  /**
+   * Dueña 02-12 — ¿Se puede identificar a esta persona en Lusha con un dato exacto
+   * (`buildLushaIdentitySearchQuery`: LinkedIn, correo, o nombre y apellido + empresa)? Si sí, «Buscar más números» compra primero
+   * esa búsqueda (1 crédito) y luego los teléfonos (5): tope 6. Ausente ⇒ false.
+   */
+  lushaIdentitySearchable?: boolean;
+
+  /**
    * Proveedores cuya PROCEDENCIA ya aparece en la colección de este candidato. Se deriva
    * de `contact_enrichment_candidate_phone_sources`, es decir de lo que realmente se
    * escribió, NO de un contador de intentos: un contador también sube en caminos de error,
@@ -362,12 +377,31 @@ export const SEARCH_MORE_PROVIDER_MAX_CREDITS: Readonly<
  */
 export const SEARCH_MORE_BUDGET_MODE: PhoneRevealCreditBudgetMode = 'search_more_lusha';
 
-/** Modalidad por proveedor. DERIVADA de la de arriba: no puede separarse de ella. */
-const SEARCH_MORE_BUDGET_MODE_BY_PROVIDER: Readonly<
-  Record<SearchMoreProvider, PhoneRevealCreditBudgetMode>
-> = {
-  lusha: SEARCH_MORE_BUDGET_MODE,
-};
+/**
+ * Modalidad cuando Lusha todavía no conoce a la persona y hay que pagar primero la búsqueda
+ * de identidad (dueña 02-12). Patas: `contact_search` (1) + `phone_reveal` (5).
+ */
+export const SEARCH_MORE_WITH_IDENTITY_SEARCH_BUDGET_MODE: PhoneRevealCreditBudgetMode =
+  'search_more_lusha_with_identity_search';
+
+/** ¿Lusha ya sabe quién es (nació en Lusha, o su identidad quedó guardada)? */
+function hasKnownLushaIdentity(
+  input: Pick<SearchMorePlannerInput, 'source' | 'sourceContactId' | 'lushaIdentityResolved'>,
+): boolean {
+  const isLushaNative =
+    cleanText(input.source)?.toLowerCase() === 'lusha' && !!cleanText(input.sourceContactId);
+  return isLushaNative || input.lushaIdentityResolved === true;
+}
+
+/**
+ * LA modalidad con la que se lee el pozo y se reserva. La usan el preflight, el planificador
+ * y el runtime: es UNA función para que no puedan separarse.
+ */
+export function resolveSearchMoreBudgetMode(
+  input: Pick<SearchMorePlannerInput, 'source' | 'sourceContactId' | 'lushaIdentityResolved'>,
+): PhoneRevealCreditBudgetMode {
+  return hasKnownLushaIdentity(input) ? SEARCH_MORE_BUDGET_MODE : SEARCH_MORE_WITH_IDENTITY_SEARCH_BUDGET_MODE;
+}
 
 export interface SearchMorePlan {
   eligible: boolean;
@@ -429,13 +463,16 @@ function cleanText(value: string | null | undefined): string | null {
  * que nadie tenga que recordar convertirlo.
  */
 export function resolveSearchMoreNativeProviders(
-  input: Pick<SearchMorePlannerInput, 'source' | 'sourceContactId'>,
+  input: Pick<
+    SearchMorePlannerInput,
+    'source' | 'sourceContactId' | 'lushaIdentityResolved' | 'lushaIdentitySearchable'
+  >,
 ): readonly SearchMoreProvider[] {
-  const isLushaNative =
-    cleanText(input.source)?.toLowerCase() === 'lusha' &&
-    !!cleanText(input.sourceContactId);
-
-  return isLushaNative ? ['lusha'] : [];
+  // Dueña 02-12: además de la identidad nativa, cuenta la que Lusha ya resolvió y guardó, y
+  // la que se puede resolver con un dato exacto (LinkedIn, correo, o nombre + empresa) pagando
+  // 1 crédito.
+  // Sigue sin haber cruce difuso: sin dato exacto, no hay a quién llamar.
+  return hasKnownLushaIdentity(input) || input.lushaIdentitySearchable === true ? ['lusha'] : [];
 }
 
 /**
@@ -593,8 +630,10 @@ export function planSearchMorePhones(input: SearchMorePlannerInput): SearchMoreP
     providersToTry: [providerToTry],
     // El techo de ESA pata, no una suma. Nunca los 13 del waterfall completo ni los 8 de
     // Apollo: Apollo no corre bajo esta autorización.
-    maxCreditRequirement: SEARCH_MORE_PROVIDER_MAX_CREDITS[providerToTry],
-    budgetMode: SEARCH_MORE_BUDGET_MODE_BY_PROVIDER[providerToTry],
+    // Con la búsqueda de identidad son 6 (1 + 5); sin ella, 5. Sale de la MISMA modalidad
+    // con la que se reserva, así que el tope que ve el operador es el que se ocupa.
+    maxCreditRequirement: resolvePhoneRevealCreditBudgetRequiredCredits(resolveSearchMoreBudgetMode(input)),
+    budgetMode: resolveSearchMoreBudgetMode(input),
     alreadyExhausted: false,
   };
 }
