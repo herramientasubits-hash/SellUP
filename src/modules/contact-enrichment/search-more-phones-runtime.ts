@@ -113,6 +113,10 @@ import {
   SEARCH_MORE_MAX_CREDITS,
   type SearchMoreIneligibleReason,
 } from './search-more-phones-planner';
+import {
+  recordLushaIdentitySearchOutcome,
+  resolveLushaIdentityForCandidate,
+} from './lusha-identity-resolution-deps';
 
 /** `operation_key` PROPIO. Nunca se mezcla con el del reveal ni con el de Apollo. */
 export const SEARCH_MORE_LUSHA_OPERATION_KEY = 'contact_phone_search_more';
@@ -129,6 +133,11 @@ export type SearchMoreRuntimeOutcome =
   | 'provider_error'
   /** Otro disparador ya tomó la pata de esta corrida. 0 llamadas nuevas. */
   | 'already_attempted'
+  /**
+   * Dueña 02-12 — Lusha no pudo identificar a la persona (no la encontró, encontró varias, o
+   * falló). NO se pidieron teléfonos. Pudo costar la búsqueda (1 crédito); `reason` dice cuál.
+   */
+  | 'identity_unresolved'
   /** No se creó corrida. Ver `reason`. */
   | 'not_started';
 
@@ -184,12 +193,13 @@ async function closeRunWith(
   runId: string,
   outcome: SearchMoreOutcome,
   reason: string | null,
+  maxCreditsAuthorized: number = SEARCH_MORE_MAX_CREDITS,
 ): Promise<SearchMoreRuntimeResult> {
   await updateWaterfallRun(runId, outcome.patch);
   return {
     outcome: outcome.result,
     reason,
-    maxCreditsAuthorized: SEARCH_MORE_MAX_CREDITS,
+    maxCreditsAuthorized,
     newDistinctPhoneCount: outcome.newDistinctPhoneCount,
     // Se LEE del patch que acaba de escribirse, no se vuelve a derivar: así lo que el
     // llamador recibe y lo que el ledger guarda no pueden discrepar.
@@ -253,11 +263,18 @@ export async function executeSearchMorePhonesForCandidate(args: {
     );
   }
 
-  // El id nativo se resuelve del ESTADO RECARGADO, y el plan ya garantizó que existe. Se
-  // vuelve a comprobar porque de aquí sale el único argumento que viaja a Lusha, y un
-  // `null` colándose se traduciría en una llamada sin identidad.
-  const lushaContactId = facts.sourceContactId;
-  if (!lushaContactId) {
+  // La modalidad y el tope salen del PLAN recargado (dueña 02-12): 5 si Lusha ya conoce a la
+  // persona, 6 (búsqueda de identidad 1 + teléfonos 5) si hay que identificarla primero.
+  const budgetMode = summary.plan.budgetMode ?? SEARCH_MORE_BUDGET_MODE;
+  const maxCredits = summary.plan.maxCreditRequirement || SEARCH_MORE_MAX_CREDITS;
+
+  // El id nativo, si la persona nació en Lusha. Si no, se resuelve DESPUÉS de reservar y de
+  // la privacidad (paso 4b), con la misma pieza que usa el revelado normal: una identidad ya
+  // guardada se reutiliza sin costo, y si no, UNA búsqueda pagada (1 crédito). El plan ya
+  // garantizó que hay con qué: identidad nativa, guardada o un dato exacto.
+  const nativeLushaContactId =
+    facts.source?.toLowerCase() === 'lusha' ? facts.sourceContactId : null;
+  if (!nativeLushaContactId && !facts.lushaIdentityResolved && !facts.lushaIdentitySearchable) {
     return NOT_STARTED('missing_person_identity');
   }
 
@@ -275,7 +292,7 @@ export async function executeSearchMorePhonesForCandidate(args: {
     authorizedAt: nowIso,
     authorizedBy: actor.internalUserId,
     authorizedByRole: actor.roleKey,
-    maxCreditsAuthorized: SEARCH_MORE_MAX_CREDITS,
+    maxCreditsAuthorized: maxCredits,
     // Apollo NO se ejecuta bajo esta autorización: su timestamp no se inventa. Y a
     // diferencia de la modalidad legacy, tampoco se transcribe un `apollo_outcome`
     // histórico: aquí no hay ninguno que demostrar — el candidato tiene teléfono, no un
@@ -297,7 +314,7 @@ export async function executeSearchMorePhonesForCandidate(args: {
       // mira y los créditos que se exigen, así que el plan no puede evaluar un pozo y la
       // reserva ocupar otro. Y esta re-resolución NO se elimina: el preflight puede haber
       // quedado obsoleto entre el render y el clic, y la autoridad es esta transacción.
-      mode: SEARCH_MORE_BUDGET_MODE,
+      mode: budgetMode,
       candidateId,
       authorizedBy: actor.internalUserId,
       deps: {
@@ -394,7 +411,7 @@ export async function executeSearchMorePhonesForCandidate(args: {
     return {
       outcome: 'privacy_blocked',
       reason: privacy,
-      maxCreditsAuthorized: SEARCH_MORE_MAX_CREDITS,
+      maxCreditsAuthorized: maxCredits,
       newDistinctPhoneCount: 0,
       // La pata NUNCA se intentó, así que no hay desenlace de Lusha que reportar. `null` y
       // no `error`: `error` afirmaría una llamada que no salió.
@@ -456,12 +473,63 @@ export async function executeSearchMorePhonesForCandidate(args: {
       outcome: 'not_started',
       reason: 'lusha_api_key_missing',
       // La autorización SÍ existió (la corrida se creó con su tope) y se cerró sin gastarla.
-      maxCreditsAuthorized: SEARCH_MORE_MAX_CREDITS,
+      maxCreditsAuthorized: maxCredits,
       newDistinctPhoneCount: 0,
       // `null` y no `'error'`: `'error'` afirmaría que Lusha contestó algo.
       lushaOutcome: null,
       lushaCalled: false,
     };
+  }
+
+  // ── 4b. IDENTIDAD DE LUSHA (dueña 02-12) ────────────────────
+  //
+  // Mismo orden que el revelado normal (`phone-reveal-waterfall-core`): DESPUÉS de la
+  // privacidad y ANTES del claim del teléfono. La pieza es la MISMA
+  // (`resolveLushaIdentityForCandidate`): reutiliza una identidad ya guardada sin costo, o
+  // emite UNA búsqueda (con su propio claim y su propia pata reservada de 1 crédito), nunca
+  // una cascada. Si no se resuelve, NO se piden teléfonos: la pata de teléfonos queda sin
+  // intentar y su reserva se libera; la de la búsqueda se liquida por lo que Lusha reportó.
+  let lushaContactId: string | null = nativeLushaContactId;
+  if (!lushaContactId) {
+    const identity = await resolveLushaIdentityForCandidate({ candidateId, runId });
+    if (identity.status === 'claim_lost') {
+      return {
+        outcome: 'already_attempted',
+        reason: 'lusha_identity_claim_lost',
+        maxCreditsAuthorized: maxCredits,
+        newDistinctPhoneCount: 0,
+        lushaOutcome: null,
+        lushaCalled: false,
+      };
+    }
+    try {
+      await recordLushaIdentitySearchOutcome({
+        runId,
+        outcome: identity.runOutcome,
+        creditsCharged: identity.searchCreditsCharged,
+      });
+    } catch {
+      // Best-effort: el cierre de la corrida no depende de este sello de auditoría.
+    }
+    if (identity.status === 'blocked') {
+      await updateWaterfallRun(runId, {
+        status: 'aborted',
+        lushaSkippedReason: identity.skippedReason,
+        finalProvider: 'none',
+        completedAt: new Date().toISOString(),
+        errorCode: identity.skippedReason,
+      });
+      return {
+        outcome: 'identity_unresolved',
+        reason: identity.skippedReason,
+        maxCreditsAuthorized: maxCredits,
+        newDistinctPhoneCount: 0,
+        lushaOutcome: null,
+        // La pata de TELÉFONOS no se llamó. La búsqueda pudo emitirse (y costar 1).
+        lushaCalled: false,
+      };
+    }
+    lushaContactId = identity.contactId;
   }
 
   // ── 5. CLAIM ATÓMICO ────────────────────────────────────────
@@ -478,7 +546,7 @@ export async function executeSearchMorePhonesForCandidate(args: {
     return {
       outcome: 'not_started',
       reason: 'claim_unavailable',
-      maxCreditsAuthorized: SEARCH_MORE_MAX_CREDITS,
+      maxCreditsAuthorized: maxCredits,
       newDistinctPhoneCount: 0,
       lushaOutcome: null,
       lushaCalled: false,
@@ -490,7 +558,7 @@ export async function executeSearchMorePhonesForCandidate(args: {
     return {
       outcome: 'already_attempted',
       reason: 'lusha_claim_lost',
-      maxCreditsAuthorized: SEARCH_MORE_MAX_CREDITS,
+      maxCreditsAuthorized: maxCredits,
       newDistinctPhoneCount: 0,
       lushaOutcome: null,
       lushaCalled: false,
@@ -569,6 +637,7 @@ export async function executeSearchMorePhonesForCandidate(args: {
         nowIso: new Date().toISOString(),
       }),
       response.ok ? (response.errorCode ?? 'provider_error') : 'provider_network_error',
+      maxCredits,
     );
   }
 
@@ -589,6 +658,7 @@ export async function executeSearchMorePhonesForCandidate(args: {
         nowIso: new Date().toISOString(),
       }),
       null,
+      maxCredits,
     );
   }
 
@@ -674,6 +744,7 @@ export async function executeSearchMorePhonesForCandidate(args: {
       nowIso: new Date().toISOString(),
     }),
     persistStatus === 'suppressed' ? 'blocked_suppressed' : null,
+    maxCredits,
   );
 }
 

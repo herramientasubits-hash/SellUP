@@ -141,7 +141,19 @@ export type PhoneRevealCreditBudgetMode =
    * SÍ lo tenga), y colapsarlas volvería indistinguibles dos autorizaciones distintas en el
    * ledger.
    */
-  | 'search_more_lusha';
+  | 'search_more_lusha'
+  /**
+   * «Buscar más números» de un contacto que Lusha todavía no identificó (nació en Apollo o
+   * en HubSpot): búsqueda de identidad en Lusha (hasta 1) + teléfonos de Lusha (hasta 5).
+   * Total 6. Dueña 02-12 (Tefy, BAT): sin esto, «Buscar más números» sólo existía para
+   * contactos nacidos en Lusha — casi ninguno — y en Prod nunca se había podido usar.
+   *
+   * Es la MISMA pareja de patas que `legacy_lusha_with_identity_search`, pero no comparte
+   * modalidad por la misma razón que `search_more_lusha` no la comparte con
+   * `legacy_lusha_only`: la condición de entrada es la opuesta (aquí el contacto YA tiene
+   * teléfono) y el ledger tiene que poder distinguirlas.
+   */
+  | 'search_more_lusha_with_identity_search';
 
 /** Proveedores que una autorización de reveal puede llegar a cobrar. Conjunto CERRADO. */
 export const PHONE_REVEAL_CREDIT_PROVIDER_KEYS = ['apollo', 'lusha'] as const;
@@ -287,6 +299,21 @@ export function resolvePhoneRevealCreditRequirements(
       ];
     case 'legacy_lusha_only':
       return [
+        {
+          providerKey: 'lusha',
+          operationKey: 'phone_reveal',
+          credits: PHONE_REVEAL_CREDIT_BUDGET_LEGACY_REQUIRED_CREDITS,
+        },
+      ];
+    // DOS patas de Lusha, en orden de ejecución: primero con qué id conoce Lusha a esta
+    // persona y después sus teléfonos. Apollo no corre bajo esta autorización.
+    case 'search_more_lusha_with_identity_search':
+      return [
+        {
+          providerKey: 'lusha',
+          operationKey: 'contact_search',
+          credits: PHONE_REVEAL_CREDIT_BUDGET_IDENTITY_SEARCH_REQUIRED_CREDITS,
+        },
         {
           providerKey: 'lusha',
           operationKey: 'phone_reveal',

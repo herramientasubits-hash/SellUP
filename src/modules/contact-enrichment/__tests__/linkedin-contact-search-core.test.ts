@@ -400,3 +400,45 @@ describe('isHubSpotContactOfferableForUser — quién puede traer un contacto de
     assert.equal(await isHubSpotContactOfferableForUser({ ownerId: 'owner-x', associatedCompanyId: 'hs-co' }, deps), false);
   });
 });
+
+// ── Dueña 02-12 (caso BAT): un contacto de HubSpot puede estar en VARIAS empresas ─────────────
+
+import { pickHubSpotCompanyForCandidate, hubspotContactCompanyIds } from '../hubspot-contact-offer-core';
+
+describe('empresas asociadas en HubSpot: todas, la principal primero', () => {
+  // Liliana Luque (ficticio): principal «BAT COLOMBIA» (no está en SellUp) y también la BAT
+  // Colombia de la vendedora (sí está, en su alcance).
+  const liliana = { ownerId: 'owner-dario', associatedCompanyId: 'hs-bat-colombia-2', associatedCompanyIds: ['hs-bat-colombia-2', 'hs-bat-co'] };
+
+  it('junta principal y asociadas sin repetir, la principal primero', () => {
+    assert.deepEqual(hubspotContactCompanyIds({ associatedCompanyId: 'a', associatedCompanyIds: ['a', 'b', 'b', ' c '] }), ['a', 'b', 'c']);
+    assert.deepEqual(hubspotContactCompanyIds({ associatedCompanyId: null, associatedCompanyIds: null }), []);
+  });
+
+  it('se ofrece si una empresa NO principal es ficha de la vendedora', async () => {
+    const { deps, ownerRuleCalls } = offerDeps({ accountByCompany: { 'hs-bat-co': 'acc-co' }, inScope: ['acc-co'] });
+    assert.equal(await isHubSpotContactOfferableForUser(liliana, deps), true);
+    assert.deepEqual(ownerRuleCalls, []);
+  });
+
+  it('el candidato se crea con la empresa que ya es suya, no con la principal', async () => {
+    const { deps } = offerDeps({ accountByCompany: { 'hs-bat-co': 'acc-co' }, inScope: ['acc-co'] });
+    assert.equal(await pickHubSpotCompanyForCandidate(liliana, deps), 'hs-bat-co');
+  });
+
+  it('ninguna es suya ⇒ la principal, como antes', async () => {
+    const { deps } = offerDeps({ accountByCompany: { 'hs-bat-co': 'acc-co' }, inScope: [] });
+    assert.equal(await pickHubSpotCompanyForCandidate(liliana, deps), 'hs-bat-colombia-2');
+  });
+
+  it('si falla la lectura ⇒ la principal (nunca rompe la búsqueda)', async () => {
+    const { deps } = offerDeps({ failLookup: true });
+    assert.equal(await pickHubSpotCompanyForCandidate(liliana, deps), 'hs-bat-colombia-2');
+  });
+
+  it('fichas ajenas ⇒ regla de dueño con la primera ficha encontrada', async () => {
+    const { deps, ownerRuleCalls } = offerDeps({ accountByCompany: { 'hs-bat-co': 'acc-co' }, inScope: [], ownerRule: false });
+    assert.equal(await isHubSpotContactOfferableForUser(liliana, deps), false);
+    assert.deepEqual(ownerRuleCalls, [['owner-dario', 'acc-co']]);
+  });
+});

@@ -1590,10 +1590,18 @@ describe('AGENT2A-SEARCH-MORE-PHONES-1 · el preflight sólo puede LEER', () => 
       /resolvePhoneRevealCreditBudgetProviders/,
       'de QUIÉN se lee el pozo lo decide la modalidad, no una lista escrita a mano',
     );
+    // Dueña 02-12: la modalidad ya no es una constante (5 sin búsqueda de identidad, 6 con
+    // ella), pero sigue saliendo de UNA sola función — la misma que da `plan.budgetMode`, que
+    // es con lo que el runtime reserva.
     assert.match(
       read,
-      /SEARCH_MORE_BUDGET_MODE/,
-      'la modalidad tiene que ser la MISMA constante con la que el runtime reserva',
+      /resolveSearchMoreBudgetMode\(/,
+      'la modalidad tiene que salir de la MISMA función con la que el plan (y el runtime) reserva',
+    );
+    assert.match(
+      executable(readModule('search-more-phones-runtime.ts')),
+      /summary\.plan\.budgetMode/,
+      'el runtime reserva con la modalidad del plan recargado',
     );
   });
 
@@ -1650,6 +1658,11 @@ describe('AGENT2A-SEARCH-MORE-PHONES-1 · el runtime no puede alcanzar lo prohib
   it('§7 NO existe ninguna ruta a la búsqueda GENERAL de personas de Lusha', () => {
     // La entrada es el id nativo y sólo el id nativo. Cualquier búsqueda por nombre, email o
     // empresa sería la Fase 2, que está explícitamente fuera de alcance.
+    //
+    // Dueña 02-12: si la persona NO nació en Lusha, el id se obtiene ANTES por la pieza ya
+    // sancionada del revelado normal (`resolveLushaIdentityForCandidate`: identidad guardada
+    // o UNA búsqueda por dato exacto, con su claim y su pata reservada). El runtime no llama a
+    // la búsqueda por su cuenta — eso lo verifica el caso siguiente.
     assert.match(
       runtime,
       /enrichLushaContactPhonesForFallback/,
@@ -1670,6 +1683,20 @@ describe('AGENT2A-SEARCH-MORE-PHONES-1 · el runtime no puede alcanzar lo prohib
         `el runtime no puede alcanzar ${forbidden}: sería enlace difuso o búsqueda general`,
       );
     }
+  });
+
+  it('dueña 02-12: identidad de Lusha DESPUÉS de la privacidad y ANTES del claim del teléfono', () => {
+    const privacy = runtime.indexOf('checkPhoneRevealPrivacyGate(candidateId)');
+    const identity = runtime.indexOf('resolveLushaIdentityForCandidate({ candidateId, runId })');
+    const claim = runtime.indexOf('claimLushaAttempt(runId)');
+    assert.ok(privacy > 0 && identity > 0 && claim > 0, 'los tres pasos existen');
+    assert.ok(privacy < identity, 'un contacto suprimido no paga ni la búsqueda');
+    assert.ok(identity < claim, 'sin identidad no se reclama ni se pide el teléfono');
+    // Una sola vía a la identidad, y sólo cuando NO nació en Lusha.
+    assert.equal(runtime.split('resolveLushaIdentityForCandidate(').length - 1, 1);
+    assert.match(runtime, /if \(!lushaContactId\) \{\n\s+const identity = await resolveLushaIdentityForCandidate/);
+    // Si no se resuelve, se cierra SIN pedir teléfonos.
+    assert.match(runtime, /outcome: 'identity_unresolved'/);
   });
 
   it('§9 el runtime NO usa el writer TERMINAL del reveal', () => {

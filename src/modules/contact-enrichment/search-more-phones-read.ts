@@ -81,11 +81,18 @@ import {
 } from './phone-reveal-waterfall-core';
 import {
   planSearchMorePhones,
+  resolveSearchMoreBudgetMode,
   resolveSearchMoreNativeProviders,
-  SEARCH_MORE_BUDGET_MODE,
   type SearchMorePlan,
   type SearchMorePrivacyState,
 } from './search-more-phones-planner';
+import type { PhoneRevealCreditBudgetMode } from './phone-reveal-credit-budget-core';
+import {
+  parseProviderContactIdentityResolutionSource,
+  resolveProviderNativeContactId,
+  type ProviderContactIdentityRecord,
+} from './provider-contact-identity-core';
+import { buildLushaIdentitySearchQuery } from './lusha-identity-search-core';
 
 export const CANDIDATES_TABLE = 'contact_enrichment_candidates';
 export const CANDIDATE_PHONES_TABLE = 'contact_enrichment_candidate_phones';
@@ -99,7 +106,41 @@ export const WATERFALL_RUNS_TABLE = 'phone_reveal_waterfall_runs';
  * quitarlas. `phone` NO se pide — este módulo no necesita el número para nada, y no pedirlo
  * es lo más barato que se puede hacer con un dato que no se usa.
  */
-const CANDIDATE_COLUMNS = 'id, status, source, source_contact_id, matched_contacts_id';
+// `first_name`, `last_name`, `linkedin_url`, `email` y la empresa de la corrida (dueña 02-12):
+// sólo para saber SI Lusha puede identificar a la persona (un booleano). No se devuelven ni se
+// registran.
+const CANDIDATE_COLUMNS = `id, status, source, source_contact_id, matched_contacts_id,
+   first_name, last_name, linkedin_url, email,
+   run:contact_enrichment_runs ( company_name, company_domain )`;
+
+const CONTACT_PROVIDER_IDENTITIES_TABLE = 'contact_provider_identities';
+
+/**
+ * Identidad de Lusha ya guardada del candidato (sólo lectura; misma regla que
+ * `loadCandidateProviderIdentities`: una fila fuera del vocabulario se descarta). LANZA si
+ * falla: «no pude leer» no es «Lusha no lo conoce» — eso llevaría a pagar una búsqueda de más.
+ */
+async function readCandidateProviderIdentities(
+  admin: ReturnType<typeof createSupabaseAdminClient>,
+  candidateId: string,
+): Promise<readonly ProviderContactIdentityRecord[]> {
+  const { data, error } = await admin
+    .from(CONTACT_PROVIDER_IDENTITIES_TABLE)
+    .select('candidate_id, provider_key, provider_contact_id, resolution_source')
+    .eq('candidate_id', candidateId)
+    .eq('provider_key', 'lusha');
+  if (error) throw new Error('search more preflight: provider identities read failed');
+  return (Array.isArray(data) ? data : []).flatMap((row) => {
+    const entry = row as Record<string, unknown>;
+    const providerKey = cleanText(entry.provider_key);
+    const providerContactId = cleanText(entry.provider_contact_id);
+    const resolutionSource = parseProviderContactIdentityResolutionSource(entry.resolution_source);
+    // Sólo la de Lusha: es la única que decide si hay que pagar la búsqueda.
+    if (providerKey !== 'lusha') return [];
+    if (!providerContactId || !resolutionSource) return [];
+    return [{ candidateId, providerKey, providerContactId, resolutionSource } satisfies ProviderContactIdentityRecord];
+  });
+}
 
 /**
  * Hechos crudos del candidato, ya leídos. Se expone porque la server action los necesita
@@ -123,6 +164,10 @@ export interface SearchMorePreflightFacts {
    * día tuviera que razonar sobre el destino sin recalcular el plan entero.
    */
   readonly officialContactId: string | null;
+  /** Dueña 02-12: Lusha ya conoce a la persona aunque no haya nacido allí (identidad guardada). */
+  readonly lushaIdentityResolved: boolean;
+  /** Dueña 02-12: Lusha no la conoce, pero hay un dato exacto para identificarla (cuesta 1). */
+  readonly lushaIdentitySearchable: boolean;
   readonly storedUnsuppressedPhoneCount: number;
   readonly providersWithStoredProvenance: readonly string[];
   readonly providersAlreadySearchedForMore: readonly string[];
@@ -239,17 +284,18 @@ function toPlannerPrivacyState(
  */
 async function resolveSearchMoreBudgetDecision(
   actorInternalUserId: string | null,
+  mode: PhoneRevealCreditBudgetMode,
 ): Promise<PhoneRevealCreditBudgetDecision> {
   const internalUserId = cleanText(actorInternalUserId);
   if (!internalUserId) return 'balance_unavailable';
 
   try {
     const pools = await readPhoneRevealCreditPools(
-      resolvePhoneRevealCreditBudgetProviders(SEARCH_MORE_BUDGET_MODE),
+      resolvePhoneRevealCreditBudgetProviders(mode),
       internalUserId,
     );
     return evaluatePhoneRevealCreditBudget({
-      mode: SEARCH_MORE_BUDGET_MODE,
+      mode,
       budget: { model: 'per_provider', pools },
     }).decision;
   } catch (err) {
@@ -312,6 +358,34 @@ export async function readSearchMorePreflight(args: {
   const source = cleanText(candidateRow?.source);
   const sourceContactId = cleanText(candidateRow?.source_contact_id);
   const officialContactId = cleanText(candidateRow?.matched_contacts_id);
+
+  // ── 1b. ¿Lusha la conoce, o se la puede identificar? (dueña 02-12) ──
+  // La identidad guardada evita volver a pagar la búsqueda; si no hay, basta con que exista un
+  // dato exacto con el que buscar. El dato no sale de aquí: sólo los dos booleanos.
+  const identities = candidateRow ? await readCandidateProviderIdentities(admin, candidateId) : [];
+  const lushaIdentityResolved =
+    resolveProviderNativeContactId({
+      providerKey: 'lusha',
+      candidateSource: source,
+      candidateSourceContactId: sourceContactId,
+      identities,
+    }) !== null;
+  const runEmbed = (() => {
+    const raw = (candidateRow as { run?: unknown } | null)?.run;
+    const first = Array.isArray(raw) ? raw[0] : raw;
+    return (first ?? null) as { company_name?: unknown; company_domain?: unknown } | null;
+  })();
+  const lushaIdentitySearchable =
+    !lushaIdentityResolved &&
+    buildLushaIdentitySearchQuery({
+      firstName: cleanText(candidateRow?.first_name),
+      lastName: cleanText(candidateRow?.last_name),
+      linkedinUrl: cleanText(candidateRow?.linkedin_url),
+      email: cleanText(candidateRow?.email),
+      companyName: cleanText(runEmbed?.company_name),
+      companyDomain: cleanText(runEmbed?.company_domain),
+    }) !== null;
+  const budgetMode = resolveSearchMoreBudgetMode({ source, sourceContactId, lushaIdentityResolved });
 
   // ── 2. La colección viva ─────────────────────────────────────
   // `suppressed_at IS NULL` se filtra ya en la consulta: un tombstone no lleva número, pero
@@ -409,7 +483,7 @@ export async function readSearchMorePreflight(args: {
   // insumos del planificador, que es quien decide.
   const [privacyGate, budgetDecision] = await Promise.all([
     checkPhoneRevealPrivacyGate(candidateId),
-    resolveSearchMoreBudgetDecision(args.actorInternalUserId),
+    resolveSearchMoreBudgetDecision(args.actorInternalUserId, budgetMode),
   ]);
   const privacyState = toPlannerPrivacyState(privacyGate);
 
@@ -419,6 +493,8 @@ export async function readSearchMorePreflight(args: {
     source,
     sourceContactId,
     officialContactId,
+    lushaIdentityResolved,
+    lushaIdentitySearchable,
     storedUnsuppressedPhoneCount,
     providersWithStoredProvenance,
     providersAlreadySearchedForMore,
@@ -439,6 +515,8 @@ export async function readSearchMorePreflight(args: {
     storedUnsuppressedPhoneCount,
     source,
     sourceContactId,
+    lushaIdentityResolved,
+    lushaIdentitySearchable,
     providersWithStoredProvenance,
     providersAlreadySearchedForMore,
     hasActivePhoneRun,
@@ -452,7 +530,7 @@ export async function readSearchMorePreflight(args: {
       candidateId,
       storedPhoneCount: storedUnsuppressedPhoneCount,
       hasLushaNativeIdentity:
-        resolveSearchMoreNativeProviders({ source, sourceContactId }).length > 0,
+        resolveSearchMoreNativeProviders({ source, sourceContactId, lushaIdentityResolved }).length > 0,
       hasActivePhoneRun,
       lushaAlreadySearched,
       lushaHasStoredProvenance: providersWithStoredProvenance.includes('lusha'),
