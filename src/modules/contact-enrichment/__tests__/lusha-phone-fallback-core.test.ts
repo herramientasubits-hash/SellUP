@@ -410,6 +410,8 @@ describe('runLushaPhoneFallbackReveal — success paths persist + log correctly'
     assert.equal(patch.phone_reveal_cost_credits, 0);
 
     assert.equal(t.logged[0].creditsUsed, 0);
+    // «Sin teléfono» no es un resultado: el log lo marca para anotar 0.
+    assert.equal(t.logged[0].phoneFound, false);
   });
 
   test('network/timeout failure: error status, never assumes 0 credits', async () => {
@@ -498,4 +500,11 @@ describe('runLushaPhoneFallbackReveal — no HubSpot, no Apollo, no waterfall/se
       ['actor', 'callLusha', 'flagEnabled', 'loadCandidate', 'logUsage', 'nowIso', 'persist'].sort(),
     );
   });
+});
+
+test('el log de uso de Lusha anota 0 resultados cuando no hubo teléfono', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const deps = readFileSync(join(process.cwd(), 'src/modules/contact-enrichment/phone-reveal-waterfall-deps.ts'), 'utf8');
+  assert.match(deps, /results_returned: entry\.status === 'success' && entry\.phoneFound !== false \? 1 : 0/);
 });

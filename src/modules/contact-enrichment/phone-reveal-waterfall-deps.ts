@@ -1025,7 +1025,9 @@ export async function callLushaFallbackLeg(args: {
           status: entry.status,
           error_code: entry.errorCode ?? undefined,
           triggered_by: entry.triggeredBy,
-          results_returned: entry.status === 'success' ? 1 : 0,
+          // «Sin teléfono» es éxito de la llamada pero NO un resultado: antes
+          // contaba 1 y parecía un teléfono pagado y perdido.
+          results_returned: entry.status === 'success' && entry.phoneFound !== false ? 1 : 0,
           metadata: { ...entry.metadata },
         });
       },

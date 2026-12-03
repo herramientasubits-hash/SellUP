@@ -10,6 +10,8 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { useSidebar } from "@/components/layout/sidebar-context";
 import { SidebarIconRail } from "@/components/layout/sidebar-icon-rail";
 import { PersonalizationMenu } from "@/components/layout/personalization-menu";
+import { MyCreditsPanel } from "@/components/layout/my-credits-panel";
+import { DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { ExtendedSearchMenuItem } from "@/components/contact-enrichment/extended-search/extended-search-menu-item";
 import { WorkspaceMenu } from "@/components/layout/workspace-menu";
 import {
@@ -317,6 +319,8 @@ export function AppSidebar({ className, navAccess, forceExpanded = false, onNavi
       all={isAdmin ? SETTINGS_ALL : undefined}
       extra={
         <>
+          <MyCreditsPanel />
+          <DropdownMenuSeparator />
           <PersonalizationMenu />
           <ExtendedSearchMenuItem />
         </>

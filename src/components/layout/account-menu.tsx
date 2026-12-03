@@ -31,11 +31,6 @@ export interface AccountMenuProps {
   onLogout?: () => void;
   /** «Ver como…» otro rol: sólo para la persona autorizada. */
   rolePreview?: RolePreviewState;
-  /**
-   * «Mis créditos»: el consumo por fuente de la persona. Va entre su tarjeta y las
-   * acciones; se monta sólo con el menú abierto.
-   */
-  creditsSlot?: React.ReactNode;
 }
 
 /** Hasta dos iniciales del nombre, para cuando no hay foto. */
@@ -83,7 +78,6 @@ export function AccountMenu({
   roleLabel,
   onLogout,
   rolePreview,
-  creditsSlot,
 }: AccountMenuProps) {
   const [open, setOpen] = React.useState(false);
   const [previewOpen, setPreviewOpen] = React.useState(false);
@@ -140,13 +134,6 @@ export function AccountMenu({
               )}
             </span>
           </div>
-
-          {creditsSlot && (
-            <>
-              <DropdownMenuSeparator />
-              {creditsSlot}
-            </>
-          )}
 
           {rolePreview?.allowed && (
             <>

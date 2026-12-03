@@ -5,6 +5,7 @@ import {
   buildMyCreditsRow,
   buildMyCreditsRows,
   sumOwnUsage,
+  toAccount,
   toneForPercent,
   type MyCreditsProviderInput,
   type MyCreditsRuleInput,
@@ -151,5 +152,29 @@ describe('sumOwnUsage', () => {
       ]),
       { credits: 3, usd: 0.5, rows: 3 },
     );
+  });
+});
+
+describe('saldo de la cuenta del proveedor (admin sin cupo propio)', () => {
+  it('toAccount: usado + total; o usado + saldo; sin total ni saldo ⇒ null', () => {
+    assert.deepEqual(toAccount(3109, 10000, 6891), { used: 3109, total: 10000 });
+    assert.deepEqual(toAccount(40, null, 60), { used: 40, total: 100 });
+    assert.deepEqual(toAccount(null, 100, 70), { used: 30, total: 100 });
+    assert.equal(toAccount(10, null, null), null);
+    assert.equal(toAccount(null, 0, 5), null);
+  });
+
+  it('sin regla y sin uso propio, la fila aparece igual si hay saldo de cuenta', () => {
+    const row = buildMyCreditsRow(
+      input({ providerKey: 'apollo', displayName: 'Apollo', rule: null, own: NO_OWN, account: { used: 3109, total: 10000 } }),
+    )!;
+    assert.equal(row.limit, null);
+    assert.deepEqual(row.account, { used: 3109, total: 10000 });
+  });
+
+  it('con regla, el saldo de cuenta no se usa (manda el cupo)', () => {
+    const row = buildMyCreditsRow(input({ rule: rule({ poolCredits: 5 }), account: { used: 1, total: 2 } }))!;
+    assert.equal(row.account, null);
+    assert.equal(row.limit, 100);
   });
 });

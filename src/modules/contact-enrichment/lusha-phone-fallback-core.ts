@@ -358,6 +358,11 @@ export interface LushaPhoneFallbackUsageLogEntry {
   status: 'success' | 'error' | 'rate_limited' | 'quota_exceeded';
   errorCode: string | null;
   /**
+   * false ⇒ Lusha respondió bien pero SIN teléfono (no cobra). Quien escribe el
+   * log anota 0 resultados; ausente ⇒ lo de siempre (éxito = 1 resultado).
+   */
+  phoneFound?: boolean;
+  /**
    * Additive intersection, same convention `provider_error_code` already
    * established: the closed draft module is not touched, and the two 4O-D keys
    * are OPTIONAL, so every path that does not persist a collection logs exactly
@@ -930,6 +935,7 @@ async function runLushaPhoneFallbackRevealInner(
         costSource: result.costSource ?? 'unknown',
         errorCode: null,
         waterfallId: deps.phoneRevealWaterfallId,
+        phoneFound: false,
       }),
     );
     return {
@@ -1332,6 +1338,8 @@ function buildUsageLogEntry(args: {
    * conciliación del gasto.
    */
   phoneCollectionErrorCode?: string;
+  /** false sólo en «no_phone_found». */
+  phoneFound?: boolean;
 }): LushaPhoneFallbackUsageLogEntry {
   const metadataDraft = buildLushaPhoneFallbackUsageLogMetadataDraft({
     candidateId: args.candidateId,
@@ -1347,6 +1355,7 @@ function buildUsageLogEntry(args: {
     creditsUsed: args.creditsUsed,
     status: args.usageStatus,
     errorCode: args.errorCode,
+    ...(args.phoneFound === false ? { phoneFound: false } : {}),
     metadata: {
       ...metadataDraft,
       ...(args.errorCode ? { provider_error_code: args.errorCode } : {}),
