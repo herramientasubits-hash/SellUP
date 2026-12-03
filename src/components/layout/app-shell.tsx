@@ -11,6 +11,7 @@ import { ShellAgentPanelSlotProvider } from "@/components/layout/shell-agent-pan
 import { NavAccessProvider } from "@/components/layout/nav-access-context";
 import { AgentRunsProcessCenter } from "@/components/prospect-batches/agent-runs-tray/agent-runs-tray";
 import type { NavAccessContext } from "@/config/navigation";
+import { ExtendedSearchHost } from "@/components/contact-enrichment/extended-search/extended-search-host";
 
 /**
  * Paso del menú al riel, como en el playground de UX: el hueco del menú y el
@@ -102,6 +103,8 @@ function ShellLayout({ children, className, user, initialUnreadCount = 0, navAcc
             hermana de la columna de contenido: el panel que se porta aquí trae su
             propio ancho, así que montarlo ESTRECHA la página en vez de taparla.
             Vacía no ocupa nada. */}
+        {/* Búsqueda extendida: modal de la primera vez y avisos emergentes. Sin la función disponible no pinta nada. */}
+        <ExtendedSearchHost />
         <div
           ref={setAgentPanelSlot}
           data-slot="shell-agent-panel"

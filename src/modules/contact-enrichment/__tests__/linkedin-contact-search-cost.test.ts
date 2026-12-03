@@ -97,4 +97,13 @@ describe('dólares de «Revelar correo / LinkedIn»', () => {
     assert.doesNotMatch(source, /estimated_cost_usd:\s*null/);
     assert.match(source, /estimated_cost_usd:\s*await estimateLinkedinSearchUsageCostUsd\(entry\)/);
   });
+
+  it('la comprobación de empleo tampoco escribe dólares NULL fijos (182 créditos sin dólares 01–02-12)', () => {
+    const source = readFileSync(
+      join(dirname(fileURLToPath(import.meta.url)), '..', 'hubspot-employment-sweep.server.ts'),
+      'utf8',
+    );
+    assert.doesNotMatch(source, /estimated_cost_usd:\s*null/);
+    assert.match(source, /estimated_cost_usd:\s*await estimateLinkedinSearchUsageCostUsd\(entry\)/);
+  });
 });

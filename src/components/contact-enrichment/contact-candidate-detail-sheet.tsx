@@ -226,6 +226,7 @@ import {
 } from './phone-reveal-drawer-sync-core';
 import { usePhoneRevealWindowRefresh } from './use-phone-reveal-window-refresh';
 import { ChannelRevealControl } from './channel-reveal-control';
+import { ExtendedSearchControl } from './extended-search/extended-search-control';
 import {
   describeApolloDirectPhoneHint,
   readApolloDirectPhoneHint,
@@ -2254,6 +2255,10 @@ export function ContactCandidateDetailSheet({
                     onReveal={() => void handleRevealChannel('email')}
                   />
                 ) : null}
+                {/* Búsqueda extendida (waterfall de Apollo): sólo cuando ya no queda otra forma de buscarlo. */}
+                {!candidate.email && !canOfferEmailReveal && revealingChannel !== 'email' && (
+                  <ExtendedSearchControl candidateId={candidate.id} channel="email" onSaved={() => void reloadCandidate()} />
+                )}
               </CandidateDetailItem>
               <CandidateDetailItem icon={Link2} label="LinkedIn">
                 {candidate.linkedin_url ? (
@@ -2827,6 +2832,10 @@ export function ContactCandidateDetailSheet({
                         </p>
                       ) : null}
                     </div>
+                  )}
+                  {/* Búsqueda extendida (waterfall de Apollo): cuando Apollo y Lusha ya no encontraron teléfono. */}
+                  {!hasPhone && (phoneRevealExhausted || waterfallAudit?.status === 'exhausted') && (
+                    <ExtendedSearchControl candidateId={candidate.id} channel="phone" onSaved={() => void reloadCandidate()} />
                   )}
                 </div>
               </CandidateDetailItem>

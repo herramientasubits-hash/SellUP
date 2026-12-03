@@ -369,6 +369,8 @@ describe('4O-E2 § 1 · la migración nueva y solo ella', () => {
       '172_contact_candidates_other_domain_pending.sql',
       // Dólares del teléfono en el candidato (173): trigger que deriva phone_reveal_cost_usd de los créditos y la tarifa activa; sin esquema ni backfill. NO APLICADA.
       '173_candidate_phone_reveal_cost_usd.sql',
+      // Búsqueda extendida (174): tablas apollo_extended_search_settings y apollo_extended_searches (sólo servicio); no toca teléfonos de candidatos ni contactos. NO APLICADA.
+      '174_apollo_extended_search.sql',
     ]);
   });
 

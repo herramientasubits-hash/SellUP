@@ -43,6 +43,7 @@ export async function proxy(request: NextRequest) {
 //   api/integrations/slack/oauth/callback            → callback OAuth
 //   api/integrations/samu/webhook                    → webhook de máquina
 //   api/integrations/apollo/phone-reveal/webhook     → webhook de máquina (token)
+//   api/integrations/apollo/extended-search/webhook  → webhook de la búsqueda extendida (token)
 //   api/cron/enrich                                  → job programado (CRON_SECRET)
 //   api/cron/phone-reveal-recovery                   → job programado (CRON_SECRET)
 //   api/cron/claude-rescue-continuation              → vuelta del rescate con Claude (CRON_SECRET)
@@ -63,6 +64,6 @@ export async function proxy(request: NextRequest) {
 // expone un cron nuevo de nombre parecido.
 export const config = {
   matcher: [
-    '/((?!_next/static(?:$|/)|_next/image(?:$|/)|favicon.ico(?:$|/)|api/health(?:$|/)|api/integrations/slack/oauth/callback(?:$|/)|api/integrations/slack/events(?:$|/)|api/integrations/slack/interactions(?:$|/)|api/integrations/samu/webhook(?:$|/)|api/integrations/apollo/phone-reveal/webhook(?:$|/)|api/cron/enrich(?:$|/)|api/cron/phone-reveal-recovery(?:$|/)|api/cron/claude-rescue-continuation(?:$|/)|api/cron/apollo-round-continuation(?:$|/)|api/cron/post-approval-nit-enrich(?:$|/)|api/cron/bulk-search-rounds(?:$|/)|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
+    '/((?!_next/static(?:$|/)|_next/image(?:$|/)|favicon.ico(?:$|/)|api/health(?:$|/)|api/integrations/slack/oauth/callback(?:$|/)|api/integrations/slack/events(?:$|/)|api/integrations/slack/interactions(?:$|/)|api/integrations/samu/webhook(?:$|/)|api/integrations/apollo/phone-reveal/webhook(?:$|/)|api/integrations/apollo/extended-search/webhook(?:$|/)|api/cron/enrich(?:$|/)|api/cron/phone-reveal-recovery(?:$|/)|api/cron/claude-rescue-continuation(?:$|/)|api/cron/apollo-round-continuation(?:$|/)|api/cron/post-approval-nit-enrich(?:$|/)|api/cron/bulk-search-rounds(?:$|/)|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
   ],
 };
