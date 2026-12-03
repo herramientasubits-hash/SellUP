@@ -61,6 +61,7 @@ import {
   planHubSpotProfileEdit,
   sameLinkedInCompany,
 } from './account-profile-edit';
+import { planAccountNotesSave } from './account-notes';
 import { resolveMacroIndustryByDisplayName } from '@/modules/macro-industry-catalog/macro-industries';
 import { readHubSpotCompanyProperties } from '@/server/integrations/hubspot-company-create';
 import { updateHubSpotCompanyProperties } from '@/server/integrations/hubspot-company-update';
@@ -785,6 +786,30 @@ export async function saveAccountProfileEdit(
     notices.push(failNotice);
   }
   return { success: true, notices };
+}
+
+// ============================================================
+// Notas en línea (propuesta 03-12)
+// ============================================================
+
+/**
+ * Guarda sólo las notas, desde la tarjeta «Notas» de la ficha o de la página. Misma regla de
+ * permiso que «Editar empresa»; texto vacío las borra; hasta 5.000 caracteres. No lee ni escribe
+ * HubSpot (las notas no viajan), por eso no pasa por `saveAccountProfileEdit`. `updateAccount`
+ * deja la auditoría.
+ */
+export async function saveAccountNotes(
+  accountId: string,
+  notes: string,
+): Promise<{ success: true; notes: string | null } | { success: false; error: string }> {
+  await requireActiveUser();
+  const current = await getAccountById(accountId);
+  if (!current) return { success: false, error: 'Cuenta no encontrada' };
+  const plan = planAccountNotesSave({ canEdit: current.can_edit === true, notes });
+  if (!plan.ok) return { success: false, error: plan.error };
+  const saved = await updateAccount(accountId, { notes: plan.notes ?? '' });
+  if (!saved.success) return saved;
+  return { success: true, notes: plan.notes };
 }
 
 // ============================================================
