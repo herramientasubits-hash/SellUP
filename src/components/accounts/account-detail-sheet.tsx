@@ -18,6 +18,8 @@ import {
   PhoneCall,
   Rumbo,
   MessageSquare,
+  Link2,
+  Pencil,
 } from "@/icons";
 import { DrawerShell } from '@/components/shared/drawer-shell';
 import type { ComponentProps } from 'react';
@@ -88,6 +90,8 @@ import {
 } from '@/components/record-comments/record-comments-panel';
 import { FieldCommentMarker } from '@/components/record-comments/field-comment-marker';
 import type { RecordCommentFieldKey } from '@/modules/record-comments/types';
+import { requestAccountEdit } from '@/modules/accounts/account-edit-request-link';
+import type { AccountEditFocusField } from '@/modules/accounts/account-profile-edit';
 
 type BadgeVariant = NonNullable<ComponentProps<typeof Badge>['variant']>;
 
@@ -313,6 +317,15 @@ export function AccountDetailSheet({
   // Con el Agente 3 disponible, preparar el contacto es la acción principal del pie.
   const firstCallOffered = !!data && data.firstCall.enabled && data.account.pipeline_status !== 'archived';
 
+  // Ficha de empresa (02-12): editar sólo si es suya, de su equipo o es admin. El lápiz y los
+  // «Agregar» piden el editor al menú de acciones del pie (que es quien lo abre).
+  const canEdit = data?.account.can_edit === true;
+  const openEditor = (field: AccountEditFocusField | null) => {
+    if (data) requestAccountEdit(data.account.id, field, () => {});
+  };
+  const addLink = (field: AccountEditFocusField) =>
+    canEdit ? <AddValueLink label={ADD_LINK_LABELS[field]} onClick={() => openEditor(field)} /> : null;
+
   return (
     <>
       <DrawerShell
@@ -357,6 +370,7 @@ export function AccountDetailSheet({
                 onChanged={() => loadData(data.account.id)}
                 onArchived={onClose}
                 archived={Boolean(data.account.archived_at)}
+                canEdit={canEdit}
               />
               {firstCallOffered && (
                 <FirstCallLauncher
@@ -409,7 +423,7 @@ export function AccountDetailSheet({
                 cómo se llega a ella y cuánta gente conocemos dentro. */}
             <section aria-label="Resumen de la empresa">
               <SurfaceCard className="p-4">
-              <DetailList columns={4}>
+              <DetailList columns={3}>
                 <DetailItem icon={User} label="Responsable" emptyLabel="Sin asignar">
                   {data.account.owner?.full_name ?? data.account.owner?.email ? (
                     <span className="inline-flex flex-wrap items-center gap-1">
@@ -424,7 +438,7 @@ export function AccountDetailSheet({
                       {[data.account.city, data.account.region, data.account.country].filter(Boolean).join(', ')}
                       {marker('country')}
                     </span>
-                  ) : null}
+                  ) : addLink('country')}
                 </DetailItem>
                 <DetailItem icon={Globe} label="Sitio web" emptyLabel="Sin sitio web">
                   {data.account.website ? (
@@ -436,8 +450,35 @@ export function AccountDetailSheet({
                     >
                       {data.account.domain ?? data.account.website}
                     </a>
-                  ) : null}
+                  ) : addLink('website')}
                   {data.account.website ? marker('website') : null}
+                </DetailItem>
+                {/* Ficha de empresa (02-12): lo que usa la búsqueda de contactos, a la vista. */}
+                <DetailItem icon={Globe} label="Otros dominios" emptyLabel="—">
+                  {(data.account.additional_domains ?? []).length > 0 ? (
+                    <span className="flex flex-wrap items-center gap-1" data-testid="account-additional-domains">
+                      {(data.account.additional_domains ?? []).slice(0, 2).map((d) => (
+                        <Badge key={d} variant="neutral">{d}</Badge>
+                      ))}
+                      {(data.account.additional_domains ?? []).length > 2 && (
+                        <Badge variant="outline" title={(data.account.additional_domains ?? []).slice(2).join(', ')}>
+                          +{(data.account.additional_domains ?? []).length - 2}
+                        </Badge>
+                      )}
+                    </span>
+                  ) : addLink('additional_domains')}
+                </DetailItem>
+                <DetailItem icon={Link2} label="LinkedIn" emptyLabel="—">
+                  {data.account.linkedin_url ? (
+                    <a
+                      href={data.account.linkedin_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="break-all rounded-sm text-primary hover:underline focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/40"
+                    >
+                      {data.account.linkedin_url.replace(/^https?:\/\/(www\.)?/i, '')}
+                    </a>
+                  ) : addLink('linkedin')}
                 </DetailItem>
                 <DetailItem icon={Users} label="Contactos">
                   <span className="tabular-nums">{data.contacts.length}</span>
@@ -489,13 +530,30 @@ export function AccountDetailSheet({
                     <div className="grid gap-4 md:grid-cols-2">
                       {/* Sitio web, ubicación, responsable y contactos ya van en
                           el resumen de arriba: aquí no se repiten. */}
-                      <DrawerSection title="Datos de la empresa" icon={Building2}>
+                      <DrawerSection
+                        title="Datos de la empresa"
+                        icon={Building2}
+                        action={
+                          canEdit ? (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-xs"
+                              aria-label="Editar empresa"
+                              title="Editar empresa"
+                              onClick={() => openEditor(null)}
+                            >
+                              <Pencil className="size-3.5 text-muted-foreground" />
+                            </Button>
+                          ) : undefined
+                        }
+                      >
                         <dl className="space-y-3">
                           <DetailRow icon={Briefcase} label="Industria" marker={marker('industry')}>
-                            {data.account.industry || <EmptyValue />}
+                            {data.account.industry || addLink('industry') || <EmptyValue />}
                           </DetailRow>
                           <DetailRow icon={Users} label="Tamaño" marker={marker('employees')}>
-                            {data.account.company_size || <EmptyValue />}
+                            {data.account.company_size || addLink('company_size') || <EmptyValue />}
                           </DetailRow>
                           <DetailRow
                             icon={Hash}
@@ -504,7 +562,7 @@ export function AccountDetailSheet({
                           >
                             {data.account.tax_identifier
                               ? <span className="break-all font-mono text-xs tabular-nums">{data.account.tax_identifier}</span>
-                              : <EmptyValue />}
+                              : addLink('tax_identifier') || <EmptyValue />}
                           </DetailRow>
                           <DetailRow icon={Tag} label="Fuente">
                             {SOURCE_LABELS[data.account.source as AccountSource]}
@@ -792,6 +850,31 @@ function mergeRecentActivity(
 }
 
 /** Valor vacío consistente para campos sin dato (— o texto custom). */
+/** «Agregar» en gris tenue donde falta un dato: abre «Editar empresa» con el foco ahí (02-12). */
+function AddValueLink({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      data-testid="account-add-value"
+      aria-label={`Agregar ${label}`}
+      className="rounded-sm text-text-muted hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/40"
+      onClick={onClick}
+    >
+      Agregar
+    </button>
+  );
+}
+
+const ADD_LINK_LABELS: Record<AccountEditFocusField, string> = {
+  website: 'sitio web',
+  linkedin: 'LinkedIn',
+  additional_domains: 'otros dominios',
+  industry: 'industria',
+  company_size: 'tamaño',
+  country: 'ubicación',
+  tax_identifier: 'ID fiscal',
+};
+
 function EmptyValue({ children }: { children?: React.ReactNode }) {
   return <span className="text-text-muted">{children ?? '—'}</span>;
 }

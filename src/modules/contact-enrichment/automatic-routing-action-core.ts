@@ -14,6 +14,7 @@ import {
   type AutomaticRoutingOrchestratorDeps,
   type AutomaticRoutingOrchestratorResult,
 } from '@/server/agents/contact-enrichment-toolkit/contact-enrichment-routing-orchestrator';
+import type { AccountProfileGaps } from '@/modules/accounts/account-profile-edit';
 
 export type RunAutomaticContactEnrichmentForRequestStatus =
   | AutomaticRoutingOrchestratorResult['outcome']
@@ -92,6 +93,11 @@ export interface RunAutomaticContactEnrichmentForRequestResult {
    * alcance del vendedor). Ausente si no se pudo contar.
    */
   approvedContactsTotal?: number;
+  /**
+   * Ficha de empresa (02-12) — lo que le falta a la empresa de la búsqueda (otros dominios,
+   * LinkedIn) y si quien buscó puede editarla. Lo agrega la ruta de búsqueda.
+   */
+  accountProfileGaps?: AccountProfileGaps;
 }
 
 export interface AutomaticRoutingDiagnosis {

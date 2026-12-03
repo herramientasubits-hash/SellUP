@@ -32,6 +32,11 @@ export interface ContactSearchToastProps {
   action?: ContactSearchToastAction;
   /** Secundaria (contorno). */
   secondaryAction?: ContactSearchToastAction;
+  /**
+   * Ficha de empresa (02-12) — línea al final del texto («Si la empresa usa otros dominios…»)
+   * con un enlace de texto opcional («Agregar»), no un botón.
+   */
+  hint?: { text: string; link?: ContactSearchToastAction };
   onDismiss: () => void;
 }
 
@@ -47,7 +52,7 @@ function KindIcon({ kind }: { kind: ContactSearchToastProps['kind'] }) {
   return <CircleCheck className="size-4 text-success" aria-hidden />;
 }
 
-export function ContactSearchToast({ kind, title, description, action, secondaryAction, onDismiss }: ContactSearchToastProps) {
+export function ContactSearchToast({ kind, title, description, action, secondaryAction, hint, onDismiss }: ContactSearchToastProps) {
   const hasActions = Boolean(action || secondaryAction);
   return (
     <div
@@ -69,6 +74,26 @@ export function ContactSearchToast({ kind, title, description, action, secondary
         <p data-contact-search-toast-description="" className="whitespace-pre-line text-muted-foreground">
           {description}
         </p>
+        {hint ? (
+          <p data-contact-search-toast-hint="" className="text-muted-foreground">
+            {hint.text}
+            {hint.link ? (
+              <>
+                {' '}
+                <button
+                  type="button"
+                  className="rounded-sm font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/40"
+                  onClick={() => {
+                    hint.link?.onClick();
+                    onDismiss();
+                  }}
+                >
+                  {hint.link.label}
+                </button>
+              </>
+            ) : null}
+          </p>
+        ) : null}
         {hasActions ? (
           <div data-contact-search-toast-actions="" className="mt-2 flex flex-wrap items-center gap-2">
             {action ? (

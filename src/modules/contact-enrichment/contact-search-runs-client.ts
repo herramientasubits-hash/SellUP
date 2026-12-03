@@ -16,6 +16,7 @@ import { toast } from 'sonner';
 import { ContactSearchToast } from '@/components/contact-enrichment/contact-search-toast';
 import { CONTACTS_CANDIDATES_ROUTE } from '@/config/navigation';
 import { requestAccountContactsReview } from '@/modules/accounts/account-contacts-review-link';
+import { requestAccountEdit } from '@/modules/accounts/account-edit-request-link';
 import {
   CONTACT_SEARCH_FALLBACK_PROGRESS,
   CONTACT_SEARCH_PROGRESS_POLL_MS,
@@ -84,6 +85,27 @@ export function contactSearchNoticeActions(notice: Pick<ContactSearchNotice, 're
 }
 
 /**
+ * Ficha de empresa (02-12) — la línea final del aviso. «Agregar» abre «Editar empresa» con el
+ * foco en lo que falta (en la ficha o página abiertas; si no, navega a la página).
+ */
+export function contactSearchNoticeHint(notice: Pick<ContactSearchNotice, 'profileHint'>) {
+  const hint = notice.profileHint;
+  if (!hint) return undefined;
+  const field = hint.editField;
+  return {
+    text: hint.text,
+    ...(field
+      ? {
+          link: {
+            label: 'Agregar',
+            onClick: () => requestAccountEdit(hint.accountId, field, (href) => window.location.assign(href)),
+          },
+        }
+      : {}),
+  };
+}
+
+/**
  * Muestra el aviso de una búsqueda (o de un lote) terminada. Bryan 01-12: en dos bloques
  * (texto a lo ancho y botones debajo) con `toast.custom`, porque en la fila única de Sonner
  * dos botones dejaban el texto en una columna de ~40 px. Los demás avisos no cambian.
@@ -101,6 +123,7 @@ export function showContactSearchNotice(notice: ContactSearchNotice, duration = 
         description: notice.description,
         action,
         secondaryAction: cancel,
+        hint: contactSearchNoticeHint(notice),
         onDismiss: () => toast.dismiss(id),
       }),
     { duration },
@@ -109,7 +132,11 @@ export function showContactSearchNotice(notice: ContactSearchNotice, duration = 
 
 function announce(run: ContactSearchRun) {
   // Las de un lote salen en el Centro de procesos; el aviso es uno solo, al final del lote.
-  if (!run.quiet) showContactSearchNotice(buildContactSearchNotice(run));
+  // Con la línea de completar datos dura más: hay que leerla y hacer clic.
+  if (!run.quiet) {
+    const notice = buildContactSearchNotice(run);
+    showContactSearchNotice(notice, notice.profileHint ? 20000 : 10000);
+  }
   window.dispatchEvent(new window.CustomEvent(CONTACT_SEARCH_SETTLED_EVENT, { detail: { runId: run.id, accountId: run.accountId } }));
 }
 

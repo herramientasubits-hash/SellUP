@@ -63,6 +63,8 @@ export interface Account {
   // approved prospect candidate. Optional: absent until migration 096 is applied
   // (getAccountById reads `select('*')`, so the key is simply missing before then).
   linkedin_url?: string | null;
+  /** Migración 171 — dominios secundarios (copia de HubSpot y los que agrega el usuario). */
+  additional_domains?: string[] | null;
   metadata: Record<string, unknown>;
   notes: string | null;
   created_at: string;
@@ -74,6 +76,11 @@ export interface Account {
 export interface AccountWithOwner extends Account {
   owner: { id: string; full_name: string | null; email: string } | null;
   created_by_user: { id: string; full_name: string | null } | null;
+  /**
+   * ¿Quien la ve puede editarla? (propuesta 02-12: admin todas; líder/manager las de su equipo;
+   * BD y Growth las propias, sólo por responsable). Lo exige también el servidor al guardar.
+   */
+  can_edit?: boolean;
 }
 
 export interface AccountAuditEntry {
@@ -157,7 +164,32 @@ export interface UpdateAccountInput {
   pipeline_substatus?: string;
   notes?: string;
   metadata?: Record<string, unknown>;
+  /** Página de LinkedIn de la empresa (ya normalizada); `null` la deja vacía. */
+  linkedin_url?: string | null;
+  /** Lista completa de dominios secundarios a guardar. */
+  additional_domains?: string[];
 }
+
+/** Lo que guarda «Editar empresa» (ficha de empresa, propuesta 02-12). */
+export interface AccountProfileEditInput extends Omit<UpdateAccountInput, 'linkedin_url' | 'additional_domains' | 'metadata' | 'pipeline_status' | 'pipeline_substatus'> {
+  /** Lo que escribió el usuario; se valida que sea `linkedin.com/company/…`. */
+  linkedin_url?: string;
+  /** Dominios NUEVOS que escribió el usuario (los que ya tenía no se quitan). */
+  new_additional_domains?: string[];
+}
+
+export interface AccountProfileEditContext {
+  canEdit: boolean;
+  /**
+   * Qué datos ya tienen valor en HubSpot (esos cambios quedan sólo en SellUp). `null` si la
+   * empresa no está en HubSpot o no se pudo leer.
+   */
+  hubspotFilled: { company_size: boolean; industry: boolean; country: boolean } | null;
+}
+
+export type AccountProfileEditResult =
+  | { success: true; notices: string[] }
+  | { success: false; error: string };
 
 export interface InternalUserOption {
   id: string;
