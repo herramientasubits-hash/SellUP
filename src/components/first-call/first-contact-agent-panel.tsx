@@ -206,8 +206,13 @@ export function FirstContactAgentPanel(props: FirstContactAgentPanelProps) {
   // Segundos desde que empezó a trabajar (como el loader del Agente 1).
   const runStartedAt = activeRun?.startedAtMs ?? null;
   const [elapsed, setElapsed] = React.useState(0);
+  // Sólo el panel ABIERTO lleva el reloj y pregunta el avance (Prod 03-12, Coca-Cola
+  // FEMSA Guatemala): cada «Preparar» de la cuadrícula monta su propio panel oculto y,
+  // con una preparación en curso, ~25 paneles cerrados preguntaban cada 2,5 s (unas 600
+  // consultas por minuto). El final de la corrida llega igual por el registro compartido.
+  const watching = working && open;
   React.useEffect(() => {
-    if (!working) return;
+    if (!watching) return;
     const startedAt = runStartedAt ?? Date.now();
     const tick = () => setElapsed(Math.max(0, Math.floor((Date.now() - startedAt) / 1000)));
     tick();
@@ -216,10 +221,10 @@ export function FirstContactAgentPanel(props: FirstContactAgentPanelProps) {
       window.clearInterval(timer);
       setElapsed(0);
     };
-  }, [working, runStartedAt]);
+  }, [watching, runStartedAt]);
 
   React.useEffect(() => {
-    if (!working) return;
+    if (!watching) return;
     let cancelled = false;
     const timer = window.setInterval(async () => {
       try {
@@ -234,7 +239,7 @@ export function FirstContactAgentPanel(props: FirstContactAgentPanelProps) {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [working, accountId]);
+  }, [watching, accountId]);
 
   // La corrida lanzada desde este panel. Si quedó desligada, su final llega por el
   // registro (el Centro de procesos la cierra cuando aparecen sus preparaciones).
