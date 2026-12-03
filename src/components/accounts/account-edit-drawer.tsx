@@ -255,7 +255,8 @@ export function AccountEditDrawer({
         tax_identifier: form.tax_identifier || undefined,
         tax_identifier_type: (form.tax_identifier_type as TaxIdentifierType) || undefined,
         owner_id: form.owner_id || undefined,
-        notes: form.notes || undefined,
+        // Propuesta 03-12: vacío BORRA las notas (antes `|| undefined` no dejaba quitarlas).
+        notes: form.notes,
         linkedin_url: linkedin,
         new_additional_domains: domainsToAdd,
       });

@@ -49,7 +49,9 @@ const MIGRATION_REL = 'supabase/migrations/096_add_accounts_linkedin_url.sql';
 const HELPER_REL = 'src/modules/prospect-batches/account-linkedin.ts';
 const ACTIONS_REL = 'src/modules/prospect-batches/actions.ts';
 const ACCOUNT_TYPES_REL = 'src/modules/accounts/types.ts';
+// Propuesta 03-12: la página y la ficha pintan LinkedIn con la misma pieza compartida.
 const ACCOUNT_PAGE_REL = 'src/app/(sellup)/accounts/[accountId]/page.tsx';
+const ACCOUNT_KEY_FACTS_REL = 'src/components/accounts/account-profile/account-key-facts.tsx';
 
 // ── Migration 096: additive only ───────────────────────────────
 
@@ -205,22 +207,28 @@ describe('Q3F-5BB.7E — Account type', () => {
 
 describe('Q3F-5BB.7E — account detail UI', () => {
   const page = readRepo(ACCOUNT_PAGE_REL);
+  const keyFacts = readRepo(ACCOUNT_KEY_FACTS_REL);
 
-  it('renders a LinkedIn row guarded by account.linkedin_url (hidden when absent)', () => {
-    assert.ok(page.includes('account.linkedin_url &&'));
-    assert.ok(page.includes('label="LinkedIn"'));
+  it('the page renders the shared key facts (LinkedIn lives there)', () => {
+    assert.ok(page.includes('<AccountKeyFacts'));
+  });
+
+  it('renders a LinkedIn row: link when present, «Agregar» (with edit permission) when absent', () => {
+    assert.ok(keyFacts.includes('account.linkedin_url ?'));
+    assert.ok(keyFacts.includes('label="LinkedIn"'));
+    assert.ok(keyFacts.includes("addLink('linkedin')"));
   });
 
   it('opens the LinkedIn link safely (target=_blank + rel noopener noreferrer)', () => {
-    const idx = page.indexOf('account.linkedin_url &&');
-    const region = page.slice(idx, idx + 500);
+    const idx = keyFacts.indexOf('account.linkedin_url ?');
+    const region = keyFacts.slice(idx, idx + 500);
     assert.ok(region.includes('href={account.linkedin_url}'));
     assert.ok(region.includes('target="_blank"'));
     assert.ok(region.includes('rel="noopener noreferrer"'));
   });
 
-  it('leaves the existing website row untouched', () => {
-    assert.ok(page.includes('account.website &&'));
-    assert.ok(page.includes('label="Sitio web"'));
+  it('keeps the website row', () => {
+    assert.ok(keyFacts.includes('account.website ?'));
+    assert.ok(keyFacts.includes('label="Sitio web"'));
   });
 });
