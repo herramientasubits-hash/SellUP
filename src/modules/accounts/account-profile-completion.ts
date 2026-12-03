@@ -223,7 +223,33 @@ const HUBSPOT_INDUSTRY_TO_MACRO: Readonly<Record<string, string>> = {
   COSMETICS: 'Consumo Masivo', WINE_AND_SPIRITS: 'Consumo Masivo',
   GOVERNMENT_ADMINISTRATION: 'Gobierno', GOVERNMENT_RELATIONS: 'Gobierno', PUBLIC_POLICY: 'Gobierno',
   FARMING: 'Agroindustria', AGRICULTURE: 'Agroindustria', FISHERIES: 'Agroindustria', RANCHING: 'Agroindustria',
+  // El portal usa `FISHERY` (no `FISHERIES`) y tiene una opción propia «Agroindustry».
+  FISHERY: 'Agroindustria', AGROINDUSTRY: 'Agroindustria',
 };
+
+/**
+ * Bryan 02-12 — Macro industria → `industry` estándar de HubSpot, para llenar `industry` cuando
+ * está vacío. Una opción representativa por macro (valores verificados contra el portal el
+ * 02-12). «Compañía de Servicios» no tiene una equivalente clara: no se escribe.
+ */
+const MACRO_TO_HUBSPOT_INDUSTRY: Readonly<Record<string, string>> = {
+  Agroindustria: 'Agroindustry',
+  'Consumo Masivo': 'CONSUMER_GOODS',
+  'Gas / Petróleo / Energía / Minería / Medio Ambiente': 'OIL_ENERGY',
+  Gobierno: 'GOVERNMENT_ADMINISTRATION',
+  'Industria / Manufactura / Químicos / Automotor': 'MECHANICAL_OR_INDUSTRIAL_ENGINEERING',
+  'Propiedad & Construcción': 'CONSTRUCTION',
+  Retail: 'RETAIL',
+  'Salud & Farmacéuticos': 'HOSPITAL_HEALTH_CARE',
+  'Seguros y Servicios Financieros': 'FINANCIAL_SERVICES',
+  Tecnología: 'INFORMATION_TECHNOLOGY_AND_SERVICES',
+  'Transporte & Logística': 'LOGISTICS_AND_SUPPLY_CHAIN',
+};
+
+export function hubSpotIndustryForMacro(macro: string | null | undefined): string | null {
+  if (isBlank(macro)) return null;
+  return MACRO_TO_HUBSPOT_INDUSTRY[(macro as string).trim()] ?? null;
+}
 
 export function macroIndustryFromHubSpotIndustry(value: string | null | undefined): string | null {
   if (isBlank(value)) return null;
