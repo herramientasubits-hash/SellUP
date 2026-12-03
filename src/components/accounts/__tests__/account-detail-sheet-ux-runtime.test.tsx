@@ -90,13 +90,17 @@ const ACCOUNT = {
   pipeline_status: 'ready_for_research',
   created_at: '2026-01-10T15:00:00.000Z',
   hubspot_company_id: null,
-  notes: null,
+  notes: null as string | null,
   metadata: {},
   owner: { id: 'u1', full_name: 'Ana Ruiz', email: 'ana@sellup.co' },
+  can_edit: false,
 };
 
 let accountToReturn: typeof ACCOUNT | null = ACCOUNT;
 let loads = 0;
+// Propuesta 03-12 — notas en línea: lo que recibe la acción y lo que responde.
+let notesCalls: Array<{ accountId: string; notes: string }> = [];
+let notesResult: { success: true; notes: string | null } | { success: false; error: string } | null = null;
 mock.module('@/modules/accounts/actions', {
   namedExports: {
     getAccountById: async () => {
@@ -107,6 +111,10 @@ mock.module('@/modules/accounts/actions', {
     getActiveUsers: async () => [],
     updateAccount: async () => ({ success: true }),
     archiveAccount: async () => ({ success: true }),
+    saveAccountNotes: async (accountId: string, notes: string) => {
+      notesCalls.push({ accountId, notes });
+      return notesResult ?? { success: true, notes: notes.trim() || null };
+    },
   },
 });
 mock.module('@/modules/contacts/actions', {
@@ -156,6 +164,8 @@ before(async () => {
 beforeEach(() => {
   accountToReturn = ACCOUNT;
   loads = 0;
+  notesCalls = [];
+  notesResult = null;
   firstCallState = { enabled: false, brief: null, packs: [] };
 });
 afterEach(() => cleanup());
@@ -211,10 +221,98 @@ describe('Detalle de empresa — cabecera y resumen', () => {
     assert.equal(screen.queryByText('Owner'), null);
   });
 
-  it('sin notas dice cómo añadirlas', async () => {
+  // Propuesta 03-12: sin permiso no hay controles ni la frase que mandaba al menú.
+  it('sin notas y sin permiso: «Sin notas todavía.» y ningún control de edición', async () => {
     renderSheet();
 
-    assert.ok(await screen.findByText(/Sin notas todavía\. Añádelas con «Editar empresa»/));
+    const notes = await screen.findByTestId('account-notes');
+    assert.ok(within(notes).getByText('Sin notas todavía.'));
+    assert.equal(screen.queryByText(/Añádelas con «Editar empresa»/), null);
+    assert.equal(screen.queryByRole('button', { name: 'Editar notas' }), null);
+    assert.equal(screen.queryByRole('button', { name: 'Agregar nota' }), null);
+    assert.equal(screen.queryByRole('button', { name: 'Editar empresa' }), null);
+    assert.equal(screen.queryAllByTestId('account-add-value').length, 0);
+  });
+});
+
+describe('Detalle de empresa — notas en línea (propuesta 03-12)', () => {
+  it('«Agregar nota» abre el área de texto y Guardar la deja escrita', async () => {
+    accountToReturn = { ...ACCOUNT, can_edit: true };
+    renderSheet();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Agregar nota' }));
+    const textarea = screen.getByRole('textbox', { name: 'Notas de la empresa' });
+    fireEvent.change(textarea, { target: { value: '  Llamar en enero  ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+
+    await waitFor(() => assert.ok(screen.getByText('Llamar en enero')));
+    assert.deepEqual(notesCalls, [{ accountId: 'acc-1', notes: '  Llamar en enero  ' }]);
+    assert.equal(screen.queryByRole('textbox', { name: 'Notas de la empresa' }), null);
+  });
+
+  it('el lápiz edita las notas existentes; vaciarlas y guardar las borra', async () => {
+    accountToReturn = { ...ACCOUNT, can_edit: true, notes: 'Cliente piloto' };
+    renderSheet();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Editar notas' }));
+    const textarea = screen.getByRole('textbox', { name: 'Notas de la empresa' }) as HTMLTextAreaElement;
+    assert.equal(textarea.value, 'Cliente piloto');
+    fireEvent.change(textarea, { target: { value: '' } });
+    fireEvent.keyDown(textarea, { key: 'Enter', ctrlKey: true });
+
+    await waitFor(() => assert.ok(screen.getByText('Sin notas todavía.')));
+    assert.deepEqual(notesCalls, [{ accountId: 'acc-1', notes: '' }]);
+  });
+
+  it('Esc cancela sin guardar', async () => {
+    accountToReturn = { ...ACCOUNT, can_edit: true, notes: 'Cliente piloto' };
+    renderSheet();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Editar notas' }));
+    const textarea = screen.getByRole('textbox', { name: 'Notas de la empresa' });
+    fireEvent.change(textarea, { target: { value: 'otra cosa' } });
+    fireEvent.keyDown(textarea, { key: 'Escape' });
+
+    assert.ok(screen.getByText('Cliente piloto'));
+    assert.equal(notesCalls.length, 0);
+  });
+
+  it('si falla, se queda editando con el mensaje', async () => {
+    accountToReturn = { ...ACCOUNT, can_edit: true };
+    notesResult = { success: false, error: 'Solo puede editar esta empresa su responsable, su líder o un administrador.' };
+    renderSheet();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Agregar nota' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Notas de la empresa' }), { target: { value: 'x' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+
+    assert.match((await screen.findByRole('alert')).textContent ?? '', /Solo puede editar/);
+    assert.ok(screen.getByRole('textbox', { name: 'Notas de la empresa' }));
+  });
+
+  it('con cambios sin guardar, cambiar de pestaña pide confirmar', async () => {
+    accountToReturn = { ...ACCOUNT, can_edit: true, notes: 'Cliente piloto' };
+    renderSheet();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Editar notas' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Notas de la empresa' }), { target: { value: 'a medias' } });
+    fireEvent.click(screen.getByRole('tab', { name: /Actividad/ }));
+
+    assert.ok(await screen.findByText('¿Descartar las notas sin guardar?'));
+    // Tras el diálogo el resto queda inerte (oculto a lectores), pero sigue en Resumen, editando.
+    const textarea = screen.getByRole('textbox', { name: 'Notas de la empresa', hidden: true }) as HTMLTextAreaElement;
+    assert.equal(textarea.value, 'a medias');
+  });
+
+  it('con permiso: lápiz en «Datos de la empresa» y «Agregar» en lo vacío', async () => {
+    accountToReturn = { ...ACCOUNT, can_edit: true };
+    renderSheet();
+
+    assert.ok(await screen.findByRole('button', { name: 'Editar empresa' }));
+    assert.ok(screen.getByRole('button', { name: 'Agregar LinkedIn' }));
+    assert.ok(screen.getByRole('button', { name: 'Agregar otros dominios' }));
+    assert.ok(screen.getByRole('button', { name: 'Agregar ID fiscal' }));
+    assert.ok(screen.getByRole('button', { name: 'Agregar tamaño' }));
   });
 });
 
