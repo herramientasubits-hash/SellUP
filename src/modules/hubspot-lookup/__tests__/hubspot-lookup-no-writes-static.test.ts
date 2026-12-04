@@ -26,6 +26,12 @@ const LOOKUP_FILES = [
   'src/modules/hubspot-lookup/presence.server.ts',
   'src/modules/hubspot-lookup/client.ts',
   'src/app/api/hubspot-lookup/route.ts',
+  // Pedido de la dueña 04-12: transcripción, audio y «Resumir con IA» de las llamadas.
+  'src/app/api/hubspot-lookup/call-summary/route.ts',
+  'src/modules/hubspot-lookup/call-summary.server.ts',
+  'src/modules/hubspot-lookup/call-summary-core.ts',
+  'src/components/hubspot/hubspot-call-transcript.tsx',
+  'src/components/hubspot/hubspot-call-summary.tsx',
 ];
 
 const HUBSPOT_WRITERS = [
@@ -55,6 +61,31 @@ describe('consulta de HubSpot: 0 escrituras en HubSpot', () => {
     for (const target of posts) {
       assert.match(target, /\/search'|batch\/read/, `POST inesperado a ${target}`);
     }
+  });
+
+  it('la transcripción sólo se lee (GET) por la ruta de transcripciones de HubSpot', () => {
+    const source = read('src/server/integrations/hubspot-lookup/hubspot-lookup.server.ts');
+    assert.match(source, /HUBSPOT_TRANSCRIPTS_PATH = '\/crm\/extensions\/calling\/2026-09\/transcripts'/);
+    assert.match(source, /hubspotGet\(token, `\$\{HUBSPOT_TRANSCRIPTS_PATH\}\//);
+    assert.doesNotMatch(source, /hubspotPost\([^)]*TRANSCRIPTS/);
+  });
+
+  it('«Resumir con IA»: primero lo guardado, luego presupuesto y recién ahí Claude; el gasto va a «Uso de IA»', () => {
+    const source = read('src/modules/hubspot-lookup/call-summary.server.ts');
+    const body = source.slice(source.indexOf('export async function summarizeHubSpotCall'));
+    const stored = body.indexOf('readStoredSummary(');
+    const quota = body.indexOf('checkProviderQuotaAvailable(');
+    const claude = body.indexOf('runSummary(');
+    assert.ok(stored > -1 && quota > stored && claude > quota, 'orden: guardado → presupuesto → Claude');
+    assert.match(body, /if \(!quota\.allowed\) return \{ status: 'no_budget' \}/);
+    assert.match(source, /logProviderUsage\(\{/);
+    assert.match(source, /operation_key: CALL_SUMMARY_OPERATION_KEY/);
+    assert.match(source, /triggered_by: triggeredBy/);
+    // Generar gasta: sólo por POST; el GET sólo lee lo guardado.
+    const route = read('src/app/api/hubspot-lookup/call-summary/route.ts');
+    assert.match(route, /export async function GET[\s\S]*getHubSpotCallSummary/);
+    assert.match(route, /export async function POST[\s\S]*summarizeHubSpotCall/);
+    assert.match(route, /resolveActiveInternalUserId/);
   });
 
   it('traer a SellUp no agenda el completado de perfil (escritura en HubSpot + Claude)', () => {

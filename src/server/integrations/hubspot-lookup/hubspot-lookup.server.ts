@@ -19,6 +19,7 @@ import {
   isHubSpotObjectId,
   mapHubSpotActivity,
   mapHubSpotCompany,
+  mapHubSpotTranscript,
   mapHubSpotContact,
   mergeLookupHits,
   ownerDisplayName,
@@ -27,6 +28,7 @@ import {
   type HubSpotActivityKind,
   type HubSpotCompanyView,
   type HubSpotContactView,
+  type HubSpotCallTranscriptRaw,
 } from './hubspot-lookup-core';
 import {
   buildPropertySections,
@@ -499,4 +501,28 @@ export async function readHubSpotRecordProperties(
   }
   propertyValuesCache.set(cacheKey, { sections, at: Date.now() });
   return sections;
+}
+
+// ── Transcripción de una llamada ────────────────────────────────────────────────────────
+
+/** Versión de la API de transcripciones de HubSpot (extensiones de llamadas). */
+const HUBSPOT_TRANSCRIPTS_PATH = '/crm/extensions/calling/2026-09/transcripts';
+
+/**
+ * Pedido de la dueña 04-12: leer en SellUp la transcripción de una llamada (no ir a HubSpot).
+ * La llamada guarda el ID en `hs_call_transcription_id`. Sólo lectura.
+ */
+export async function readHubSpotCallTranscript(callId: string): Promise<HubSpotCallTranscriptRaw> {
+  const token = await requireToken();
+  const call = await readJson<RawObject>(
+    await hubspotGet(token, `/crm/v3/objects/calls/${encodeURIComponent(callId)}?properties=hs_call_transcription_id`),
+    'llamada',
+  );
+  const transcriptId = call.properties?.hs_call_transcription_id?.trim();
+  if (!transcriptId || !/^\d+$/.test(transcriptId)) return { status: 'none' };
+  const res = await hubspotGet(token, `${HUBSPOT_TRANSCRIPTS_PATH}/${encodeURIComponent(transcriptId)}`);
+  if (res.status === 403) return { status: 'missing_scope' };
+  if (res.status === 404) return { status: 'none' };
+  const utterances = mapHubSpotTranscript(await readJson<unknown>(res, 'transcripción'));
+  return utterances.length === 0 ? { status: 'none' } : { status: 'ok', utterances };
 }

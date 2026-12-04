@@ -6,12 +6,14 @@
 import type {
   HubSpotAccountContactsResult,
   HubSpotActivityLookupResult,
+  HubSpotCallTranscriptResult,
   HubSpotCompanyFamilyResult,
   HubSpotCompanyLookupResult,
   HubSpotContactLookupResult,
   HubSpotPropertiesLookupResult,
   HubSpotSearchResult,
 } from './types';
+import type { CallSummaryResult } from './call-summary-core';
 
 const UNAVAILABLE = { status: 'unavailable', reason: 'unavailable' } as const;
 
@@ -47,6 +49,27 @@ export function fetchHubSpotContact(id: string, signal?: AbortSignal) {
 
 export function fetchHubSpotActivity(kind: 'company' | 'contact', id: string, signal?: AbortSignal) {
   return getLookup<HubSpotActivityLookupResult>({ op: 'activity', kind, id }, signal);
+}
+
+/** Pedido de la dueña 04-12 — la transcripción de una llamada, para leerla en SellUp. */
+export function fetchHubSpotCallTranscript(callId: string, signal?: AbortSignal) {
+  return getLookup<HubSpotCallTranscriptResult>({ op: 'call-transcript', id: callId }, signal);
+}
+
+/** «Resumir con IA»: leer el guardado (GET, no gasta) o generarlo (POST, gasta). */
+export async function fetchCallSummary(callId: string, generate: boolean, signal?: AbortSignal): Promise<CallSummaryResult> {
+  try {
+    const res = await fetch(`/api/hubspot-lookup/call-summary?${new URLSearchParams({ id: callId }).toString()}`, {
+      method: generate ? 'POST' : 'GET',
+      cache: 'no-store',
+      signal,
+    });
+    if (!res.ok) return { status: 'unavailable' };
+    return (await res.json()) as CallSummaryResult;
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') throw error;
+    return { status: 'unavailable' };
+  }
 }
 
 export function fetchHubSpotAccountContacts(accountId: string, signal?: AbortSignal) {
