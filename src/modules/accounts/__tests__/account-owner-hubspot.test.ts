@@ -59,8 +59,10 @@ describe('sincronización con HubSpot (código)', () => {
   it('guarda de dónde salió el responsable sólo cuando esta sincronización lo eligió', () => {
     assert.match(source, /ownerSource \? \{ owner_origin: \{ source: ownerSource, decided_at: input\.nowIso \} \} : \{\}/);
   });
-  it('no agrega cambios de responsable (mismos owner_id que antes de este cambio)', () => {
-    assert.equal(source.match(/owner_id:/g)?.length, 3);
+  it('sólo agrega UN cambio de responsable: el de la actividad reciente, detrás de su bandera', () => {
+    // Feedback 04-12: el responsable sigue la actividad de los últimos 90 días (ENABLE_ACCOUNT_OWNER_FROM_ACTIVITY).
+    assert.equal(source.match(/owner_id:/g)?.length, 4);
+    assert.match(source, /ownerChange\.change && isAccountOwnerFromActivityEnabled\(\) \? ownerChange\.ownerId : null/);
   });
 });
 

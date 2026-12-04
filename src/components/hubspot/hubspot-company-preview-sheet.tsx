@@ -45,7 +45,6 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { Spinner } from '@/components/feedback/spinner';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Timeline } from '@/components/data-display';
-import { RumboIcon } from '@/components/chat/chat-mark';
 import { RUMBO_ACTION_LABELS } from '@/components/ai/rumbo-labels';
 import { hubspotCompanyUrl } from '@/components/contact-enrichment/hubspot-company-url';
 import type { ContactEnrichmentInitialCompany } from '@/components/contact-enrichment/contact-enrichment-drawer';
@@ -59,6 +58,8 @@ import { FIRST_CALL_TAB_ID } from '@/modules/speech/first-call-links';
 import { HubSpotActivitySection, HubSpotActivityTimelineItem, useHubSpotActivity } from './hubspot-activity';
 import { HubSpotContactsSection } from './hubspot-contacts-section';
 import { HubSpotPropertiesDisclosure } from './hubspot-properties-section';
+import { HubSpotCompanyFamilySection } from './hubspot-company-family-section';
+import { RumboSearchMenu } from '@/components/ai/rumbo-search-menu';
 
 
 type PendingAction = 'import' | 'enrich' | 'first-contact' | null;
@@ -77,6 +78,8 @@ interface HubSpotCompanyPreviewSheetProps {
   firstContactAvailable: boolean;
   /** Bryan 01-12 — Rumbo abierto a la derecha: la vista previa se corre y sigue usable. */
   agentPanelOpen?: boolean;
+  /** Abrir otra empresa de HubSpot (del árbol) en esta misma vista previa. */
+  onOpenHubSpotCompany?: (hubspotCompanyId: string) => void;
 }
 
 
@@ -89,6 +92,7 @@ export function HubSpotCompanyPreviewSheet({
   onRequestFirstContact,
   firstContactAvailable,
   agentPanelOpen = false,
+  onOpenHubSpotCompany,
 }: HubSpotCompanyPreviewSheetProps) {
   useExclusivePanel('detail', open, onClose);
   const router = useRouter();
@@ -236,23 +240,20 @@ export function HubSpotCompanyPreviewSheet({
               </Button>
             )}
             {canWork && (
-              <>
-                <Button type="button" size="sm" variant="outline" disabled={busy} onClick={handleImport}>
-                  {pending === 'import' ? <Spinner size="xs" decorative /> : <Download className="h-4 w-4" />}
-                  Traer a SellUp
-                </Button>
-                <Button type="button" size="sm" variant={firstContactAvailable ? 'ai-outline' : 'ai'} disabled={busy} onClick={handleEnrich}>
-                  {pending === 'enrich' ? <Spinner size="xs" decorative /> : <RumboIcon />}
-                  {RUMBO_ACTION_LABELS.findContacts}
-                </Button>
-                {firstContactAvailable && (
-                  <Button type="button" size="sm" variant="ai" disabled={busy} onClick={handleFirstContact}>
-                    {pending === 'first-contact' ? <Spinner size="xs" decorative /> : <RumboIcon />}
-                    {RUMBO_ACTION_LABELS.prepareFirstContact}
-                  </Button>
-                )}
-              </>
+              <Button type="button" size="sm" variant="outline" disabled={busy} onClick={handleImport}>
+                {pending === 'import' ? <Spinner size="xs" decorative /> : <Download className="h-4 w-4" />}
+                Traer a SellUp
+              </Button>
             )}
+            {/* Feedback 04-12: un solo «Buscar con Rumbo IA». Contactos y primer contacto
+                traen la empresa primero (sólo si se puede trabajar); árbol, competidores y
+                proveedores valen aunque la lleve otra persona. */}
+            <RumboSearchMenu
+              company={{ name: company.name, domain: company.domain, countryCode: null, accountId: visibleAccountId }}
+              onFindContacts={canWork ? handleEnrich : null}
+              onFirstContact={canWork && firstContactAvailable ? handleFirstContact : null}
+              busy={busy}
+            />
           </div>
         ) : undefined
       }
@@ -401,7 +402,11 @@ export function HubSpotCompanyPreviewSheet({
             </TabsContent>
 
             <TabsContent value="asociaciones">
-              <NeedsSellUp icon={GitBranch} what="buscar su árbol (grupo, filiales y otros países)" actionLabel="Traer a SellUp" onAction={canWork ? handleImport : undefined} busy={busy} />
+              <HubSpotCompanyFamilySection
+                hubspotCompanyId={company.id}
+                root={{ name: company.name, domain: company.domain, accountId: visibleAccountId }}
+                onOpenHubSpotCompany={onOpenHubSpotCompany}
+              />
             </TabsContent>
           </Tabs>
         </div>
@@ -420,7 +425,7 @@ function PreviewNotice({ otherOwnerName }: { otherOwnerName: string | null }) {
         </p>
         <p className="text-xs text-muted-foreground">
           {otherOwnerName
-            ? 'Puedes ver sus datos, contactos y actividad. Para trabajarla, pide que te la asignen.'
+            ? 'Puedes ver sus datos, contactos, actividad y árbol. Para trabajarla, pide que te la asignen. Sí puedes buscar con Rumbo su árbol, competidores o proveedores: otras empresas que sí puedes tomar.'
             : 'Puedes ver sus datos, contactos y actividad. Al traerla, buscar contactos o preparar el primer contacto, se crea en SellUp vinculada a HubSpot.'}
         </p>
       </div>

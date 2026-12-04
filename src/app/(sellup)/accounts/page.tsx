@@ -89,7 +89,7 @@ export default async function AccountsPage({ searchParams }: PageProps) {
 async function AccountsPanel() {
   // El agente «Generar con IA» es el mismo asistente de «Por revisar», resuelto
   // por la misma carga de servidor y en paralelo con los datos de la pestaña.
-  const [accounts, users, scopeFilterOptions, generateAgent, currentUser, enrichBulkCheck, hubspotPortalId] = await Promise.all([
+  const [accounts, users, scopeFilterOptions, generateAgent, currentUser, enrichBulkCheck, hubspotPortalId, importCheck] = await Promise.all([
     getAccountsList(),
     getActiveUsers(),
     getCommercialScopeFilterOptions(),
@@ -98,6 +98,7 @@ async function AccountsPanel() {
     checkCapability('enriquecerMasivo'),
     // Para abrir la empresa en HubSpot desde la tabla (como en Contactos).
     getHubSpotPortalId(),
+    checkCapability('importarArchivos'),
   ]);
   const canEnrichBulk = enrichBulkCheck.ok;
   // El siguiente paso de cada empresa (contactos, Agente 2 y Agente 3), en lotes.
@@ -118,7 +119,7 @@ async function AccountsPanel() {
         title={EMPRESAS_VIEW_TITLES.empresas}
         description={EMPRESAS_TAB_DESCRIPTIONS.empresas}
         actions={
-          <AccountsScreenActions users={users} currentUserId={currentUserId} generateAgent={generateAgent} firstCallEnabled={isAgent3FirstCallEnabled()} />
+          <AccountsScreenActions users={users} currentUserId={currentUserId} generateAgent={generateAgent} firstCallEnabled={isAgent3FirstCallEnabled()} canImport={importCheck.ok} />
         }
       >
         <AccountsDataTableClient

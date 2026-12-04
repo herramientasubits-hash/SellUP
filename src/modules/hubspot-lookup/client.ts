@@ -6,6 +6,7 @@
 import type {
   HubSpotAccountContactsResult,
   HubSpotActivityLookupResult,
+  HubSpotCompanyFamilyResult,
   HubSpotCompanyLookupResult,
   HubSpotContactLookupResult,
   HubSpotPropertiesLookupResult,
@@ -34,6 +35,10 @@ export function fetchHubSpotSearch(q: string, signal?: AbortSignal) {
 
 export function fetchHubSpotCompany(id: string, signal?: AbortSignal) {
   return getLookup<HubSpotCompanyLookupResult>({ op: 'company', id }, signal);
+}
+
+export function fetchHubSpotCompanyFamily(id: string, signal?: AbortSignal) {
+  return getLookup<HubSpotCompanyFamilyResult>({ op: 'company-family', id }, signal);
 }
 
 export function fetchHubSpotContact(id: string, signal?: AbortSignal) {

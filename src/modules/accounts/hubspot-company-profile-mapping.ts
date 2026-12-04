@@ -200,7 +200,7 @@ export function buildAccountFillPatch(
   return patch;
 }
 
-export type AccountOwnerSource = 'hubspot_owner' | 'searcher';
+export type AccountOwnerSource = 'hubspot_owner' | 'searcher' | 'recent_activity';
 
 export interface AccountOwnerDecision {
   ownerId: string | null;

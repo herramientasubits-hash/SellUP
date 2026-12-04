@@ -15,9 +15,9 @@ export function AccountOwnerHubSpotNotice({ ownerId, metadata }: AccountOwnerHub
   if (!notice) return null;
   const copy = ownerVsHubSpotCopy(notice);
   return (
-    <Alert variant="warning">
+    <Alert variant={notice.kind === 'activity_owner' ? 'info' : 'warning'}>
       <AlertTitle className="text-sm">{copy.title}</AlertTitle>
-      <AlertDescription className="text-xs leading-relaxed text-warning">
+      <AlertDescription className={notice.kind === 'activity_owner' ? 'text-xs leading-relaxed' : 'text-xs leading-relaxed text-warning'}>
         {copy.description} Visto en HubSpot el {formatAppDate(notice.readAt)}.
       </AlertDescription>
     </Alert>

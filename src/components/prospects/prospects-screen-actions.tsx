@@ -1,12 +1,12 @@
 'use client';
 
 import * as React from 'react';
-import { Upload } from '@/icons';
 
 import { RailScreenActions, type RailActionSpec } from '@/components/action-rail';
 import { ImportCandidatesDrawer } from '@/components/prospect-batches/import-candidates-drawer';
 import { useGenerateProspectsAgentAction, type GenerateProspectsAgent } from './generate-prospects-agent';
 import { ControlledPanelSlot } from './controlled-panel-slot';
+import { buildImportFileAction } from './import-file-action';
 
 type ProspectsScreenActionsProps = Partial<GenerateProspectsAgent> & {
   /**
@@ -45,15 +45,7 @@ export function ProspectsScreenActions({
   const actions = React.useMemo<RailActionSpec[]>(
     () =>
       canProspectBulk
-        ? [
-            {
-              id: 'import',
-              label: 'Importar archivo',
-              icon: <Upload aria-hidden="true" />,
-              scope: ['screen'],
-              onSelect: () => setOpenPanel('import'),
-            },
-          ]
+        ? [buildImportFileAction(() => setOpenPanel('import'))]
         : [],
     [canProspectBulk],
   );

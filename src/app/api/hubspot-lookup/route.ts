@@ -3,6 +3,7 @@ import { resolveActiveInternalUserId } from '@/server/agents/first-call/request-
 import {
   lookupHubSpotActivity,
   lookupHubSpotCompany,
+  lookupHubSpotCompanyFamily,
   lookupHubSpotContact,
   lookupHubSpotContactsForAccount,
   lookupHubSpotPortal,
@@ -18,6 +19,7 @@ import {
  *
  * GET ?op=search&q=…            → empresas y contactos de HubSpot con lo escrito.
  * GET ?op=company&id=<companyId>  → ficha de consulta de la empresa y sus contactos.
+ * GET ?op=company-family&id=<companyId> → matriz y filiales de la empresa en HubSpot.
  * GET ?op=contact&id=<contactId>  → ficha de consulta del contacto y su empresa.
  * GET ?op=activity&kind=company|contact&id=… → su actividad en HubSpot.
  * GET ?op=properties&kind=company|contact&id=… → todos sus datos en HubSpot, por grupos.
@@ -41,6 +43,8 @@ export async function GET(request: NextRequest) {
       return NextResponse.json(await lookupHubSpotSearch(params.get('q')), { headers: NO_STORE });
     case 'company':
       return NextResponse.json(await lookupHubSpotCompany(params.get('id')), { headers: NO_STORE });
+    case 'company-family':
+      return NextResponse.json(await lookupHubSpotCompanyFamily(params.get('id')), { headers: NO_STORE });
     case 'contact':
       return NextResponse.json(await lookupHubSpotContact(params.get('id')), { headers: NO_STORE });
     case 'activity':

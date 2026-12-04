@@ -438,6 +438,19 @@ async function readHubSpotOwnerEmail(token: string, ownerId: string): Promise<st
 }
 
 /**
+ * Correo de un dueño de HubSpot por su ID (regla de actividad 04-12). Solo lectura; `null`
+ * si HubSpot no está conectado, no responde o el dueño no existe.
+ */
+export async function getHubSpotOwnerEmailById(ownerId: string): Promise<string | null> {
+  const id = ownerId.trim();
+  if (!/^\d+$/.test(id)) return null;
+  if (!(await isHubSpotConnected())) return null;
+  const token = await getHubSpotToken();
+  if (!token) return null;
+  return readHubSpotOwnerEmail(token, id);
+}
+
+/**
  * Lee la ficha de una empresa de HubSpot con las propiedades que SellUp copia
  * (`HUBSPOT_COMPANY_PROFILE_PROPERTIES`). Solo lectura: nunca escribe en HubSpot.
  */

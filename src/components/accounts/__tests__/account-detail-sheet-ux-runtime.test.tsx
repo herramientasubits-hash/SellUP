@@ -191,7 +191,7 @@ describe('Detalle de empresa — cabecera y resumen', () => {
     render(<AccountDetailSheet accountId="acc-1" open onClose={() => assert.fail('no se cierra')} agentPanelOpen />);
     const dialog = await screen.findByRole('dialog');
     await within(dialog).findByRole('heading', { name: 'Acme' });
-    assert.ok(screen.getByRole('button', { name: 'Buscar contactos con Rumbo IA' }));
+    assert.ok(screen.getByRole('button', { name: 'Buscar con Rumbo IA' }));
   });
 
   it('la cabecera lleva el nombre y el estado', async () => {
@@ -319,11 +319,12 @@ describe('Detalle de empresa — notas en línea (propuesta 03-12)', () => {
 });
 
 describe('Detalle de empresa — pie', () => {
-  it('lo secundario a la izquierda y «Buscar contactos» a la derecha, como primaria', async () => {
+  // Feedback 04-12: un solo botón «Buscar con Rumbo IA» con todo lo que Rumbo puede buscar.
+  it('lo secundario a la izquierda y «Buscar con Rumbo IA» a la derecha, como primaria', async () => {
     const requested: unknown[] = [];
     renderSheet((company) => requested.push(company));
 
-    const primary = await screen.findByRole('button', { name: 'Buscar contactos con Rumbo IA' });
+    const primary = await screen.findByRole('button', { name: 'Buscar con Rumbo IA' });
     const more = screen.getByRole('button', { name: 'Más acciones de la empresa' });
     assert.equal(primary.getAttribute('data-variant'), 'ai');
     assert.ok(
@@ -332,6 +333,7 @@ describe('Detalle de empresa — pie', () => {
     );
 
     fireEvent.click(primary);
+    fireEvent.click(await screen.findByRole('menuitem', { name: /^Buscar contactos/ }));
     assert.equal(requested.length, 1);
   });
 
@@ -351,26 +353,26 @@ describe('Detalle de empresa — Agente 3 (primera llamada)', () => {
     assert.equal(screen.queryByRole('button', { name: 'Preparar primer contacto con Rumbo IA' }), null);
   });
 
-  // Bryan 01-12: el orden de la edición en Paint, igual que la página: «⋯» · Preparar · Buscar.
-  it('con la bandera encendida el pie va «⋯» · «Preparar primer contacto» (principal) · «Buscar contactos» (secundaria)', async () => {
+  // Feedback 04-12: «⋯» · «Buscar con Rumbo IA» (principal), y dentro del menú «Preparar primer contacto».
+  it('con la bandera encendida el pie va «⋯» · «Buscar con Rumbo IA», con «Preparar primer contacto» en el menú', async () => {
     firstCallState = { enabled: true, brief: null, packs: [] };
     renderSheet();
 
-    const prepare = await screen.findByRole('button', { name: 'Preparar primer contacto con Rumbo IA' });
-    const search = screen.getByRole('button', { name: 'Buscar contactos con Rumbo IA' });
-    assert.ok(prepare.compareDocumentPosition(search) & window.Node.DOCUMENT_POSITION_FOLLOWING);
-    assert.equal(prepare.getAttribute('data-variant'), 'ai');
-    assert.equal(search.getAttribute('data-variant'), 'ai-outline');
+    const search = await screen.findByRole('button', { name: 'Buscar con Rumbo IA' });
+    assert.equal(search.getAttribute('data-variant'), 'ai');
     const more = screen.getByRole('button', { name: 'Más acciones de la empresa' });
-    assert.ok(more.compareDocumentPosition(prepare) & window.Node.DOCUMENT_POSITION_FOLLOWING);
-    // Las tres en el mismo grupo, alineado a la derecha.
+    assert.ok(more.compareDocumentPosition(search) & window.Node.DOCUMENT_POSITION_FOLLOWING);
+    // En el mismo grupo, alineado a la derecha.
     const group = screen.getByTestId('account-sheet-actions');
-    assert.ok(group.contains(more) && group.contains(prepare) && group.contains(search));
+    assert.ok(group.contains(more) && group.contains(search));
     assert.match(group.className, /ml-auto/);
     // Una sola pestaña para la investigación y las preparaciones.
     assert.ok(screen.getByRole('tab', { name: /Primer contacto/ }));
     assert.equal(screen.queryByRole('tab', { name: /Inteligencia/ }), null);
     assert.equal(screen.queryByRole('tab', { name: /Primera llamada/ }), null);
+    fireEvent.click(search);
+    assert.ok(await screen.findByRole('menuitem', { name: /^Preparar primer contacto/ }));
+    assert.ok(screen.getByRole('menuitem', { name: /^Buscar contactos/ }));
   });
 
   it('con preparaciones hechas, el botón dice «Nueva preparación»', async () => {
@@ -381,8 +383,9 @@ describe('Detalle de empresa — Agente 3 (primera llamada)', () => {
     };
     renderSheet();
 
-    assert.ok(await screen.findByRole('button', { name: 'Nueva preparación con Rumbo IA' }));
-    assert.equal(screen.queryByRole('button', { name: 'Preparar primer contacto con Rumbo IA' }), null);
+    fireEvent.click(await screen.findByRole('button', { name: 'Buscar con Rumbo IA' }));
+    assert.ok(await screen.findByRole('menuitem', { name: /^Nueva preparación/ }));
+    assert.equal(screen.queryByRole('menuitem', { name: /^Preparar primer contacto/ }), null);
   });
 
   it('una empresa archivada no ofrece preparar el primer contacto', async () => {

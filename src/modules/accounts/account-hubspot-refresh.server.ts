@@ -1,8 +1,11 @@
 // Bryan 02-12 — Completar la empresa con su ficha de HubSpot al consultarla (E/S).
 //
 // Sólo lectura de HubSpot. En SellUp sólo llena lo VACÍO (`buildAccountFillPatch`): nunca pisa
-// un dato, no toca el responsable ni los otros dominios. Lee HubSpot como mucho una vez cada
-// 10 minutos por empresa (`metadata.hubspot_profile_sync.synced_at`).
+// un dato ni los otros dominios. Lee HubSpot como mucho una vez cada 10 minutos por empresa
+// (`metadata.hubspot_profile_sync.synced_at`).
+//
+// Regla comercial 04-12: guarda quién trabajó la empresa en los últimos 3 meses y, SÓLO con
+// `ENABLE_ACCOUNT_OWNER_FROM_ACTIVITY` encendida, le pasa el responsable a esa persona.
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { buildAccountFillPatch } from './hubspot-company-profile-mapping';
@@ -12,6 +15,9 @@ import {
   type AccountProfileSnapshot,
 } from './hubspot-company-profile-sync.server';
 import { isHubSpotProfileSyncStale } from './account-hubspot-refresh';
+import { loadHubSpotActivityOwner } from './account-owner-recent-activity.server';
+import { decideActivityOwnerChange } from './account-owner-recent-activity';
+import { isAccountOwnerFromActivityEnabled } from '@/lib/feature-flags.server';
 
 export interface AccountHubSpotRefreshResult {
   /** Columnas de SellUp que se llenaron con HubSpot. Vacío = nada cambió. */
@@ -39,6 +45,15 @@ export async function refreshAccountFromHubSpotIfStale(
   if (load.status !== 'found') return { filled: [], status: 'unavailable' };
   const patch = buildAccountFillPatch(account, load.mapping.fields);
   const filled = Object.keys(patch);
+  // Regla comercial 04-12: quién trabajó la empresa en los últimos 3 meses. Se guarda siempre
+  // (la ficha lo avisa); el responsable sólo cambia con la bandera encendida.
+  const activityOwner = await loadHubSpotActivityOwner(admin, input.hubspotCompanyId, input.nowIso);
+  const ownerChange = decideActivityOwnerChange({
+    currentOwnerId: account.owner_id,
+    activity: activityOwner ? { hubspotOwnerId: activityOwner.hubspot_owner_id, count: activityOwner.count, total: activityOwner.total, lastActivityAt: activityOwner.last_activity_at } : null,
+    activityOwnerUserId: activityOwner?.sellup_user_id ?? null,
+  });
+  const newOwnerId = ownerChange.change && isAccountOwnerFromActivityEnabled() ? ownerChange.ownerId : null;
   const previous =
     account.metadata?.hubspot_profile_sync && typeof account.metadata.hubspot_profile_sync === 'object'
       ? (account.metadata.hubspot_profile_sync as Record<string, unknown>)
@@ -48,8 +63,13 @@ export async function refreshAccountFromHubSpotIfStale(
     .from('accounts')
     .update({
       ...patch,
+      ...(newOwnerId ? { owner_id: newOwnerId } : {}),
       metadata: {
         ...(account.metadata ?? {}),
+        hubspot_activity_owner: activityOwner,
+        ...(newOwnerId
+          ? { owner_origin: { source: 'recent_activity', decided_at: input.nowIso, previous_owner_id: account.owner_id } }
+          : {}),
         hubspot_profile_sync: {
           ...previous,
           synced_at: input.nowIso,
@@ -68,5 +88,8 @@ export async function refreshAccountFromHubSpotIfStale(
     });
     return { filled: [], status: 'unavailable' };
   }
-  return { filled, status: filled.length > 0 ? 'filled' : 'unchanged' };
+  if (newOwnerId) {
+    console.info('[account-hubspot-refresh] responsable por actividad reciente', { accountId: input.accountId, from: account.owner_id, to: newOwnerId });
+  }
+  return { filled, status: filled.length > 0 || newOwnerId ? 'filled' : 'unchanged' };
 }

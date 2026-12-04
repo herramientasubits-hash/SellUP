@@ -385,7 +385,19 @@ export const HUBSPOT_ACTIVITY_OBJECTS: ReadonlyArray<{
   {
     kind: 'call',
     objectType: 'calls',
-    properties: ['hs_timestamp', 'hs_call_title', 'hs_call_body', 'hs_call_direction', 'hs_call_duration', 'hs_call_status', 'hubspot_owner_id'],
+    // Feedback 04-12: también el resumen (IA de HubSpot), la grabación y si tiene transcripción.
+    properties: [
+      'hs_timestamp',
+      'hs_call_title',
+      'hs_call_body',
+      'hs_call_direction',
+      'hs_call_duration',
+      'hs_call_status',
+      'hs_call_summary',
+      'hs_call_recording_url',
+      'hs_call_has_transcript',
+      'hubspot_owner_id',
+    ],
   },
   {
     kind: 'meeting',
@@ -419,6 +431,28 @@ export interface HubSpotActivityItem {
   details: string[];
   occurredAt: string | null;
   ownerId: string | null;
+  /** Sólo llamadas (feedback 04-12): lo que HubSpot tenga de la llamada. */
+  call?: HubSpotCallDetail;
+}
+
+export interface HubSpotCallDetail {
+  /** Resumen de la llamada (el de HubSpot, si lo hay). */
+  summary: string | null;
+  /** Grabación (sólo enlace; se abre en HubSpot / el proveedor de llamadas). */
+  recordingUrl: string | null;
+  /** HubSpot tiene la transcripción (se ve en HubSpot). */
+  hasTranscript: boolean;
+}
+
+function httpsUrl(value: string | null | undefined): string | null {
+  const v = clean(value);
+  if (!v) return null;
+  try {
+    const url = new URL(v);
+    return url.protocol === 'https:' ? url.toString() : null;
+  } catch {
+    return null;
+  }
 }
 
 const HTML_ENTITIES: Readonly<Record<string, string>> = {
@@ -517,6 +551,11 @@ export function mapHubSpotActivity(
         details: compact([CALL_DIRECTION[clean(p.hs_call_direction)?.toUpperCase() ?? ''], durationLabel(p.hs_call_duration)]),
         occurredAt: clean(p.hs_timestamp),
         ownerId,
+        call: {
+          summary: htmlToPlainText(p.hs_call_summary),
+          recordingUrl: httpsUrl(p.hs_call_recording_url),
+          hasTranscript: clean(p.hs_call_has_transcript)?.toLowerCase() === 'true',
+        },
       };
     case 'meeting':
       return {

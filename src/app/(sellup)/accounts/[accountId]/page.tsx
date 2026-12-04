@@ -39,7 +39,7 @@ import {
 } from '@/modules/accounts/types';
 import { AccountDetailActions } from '@/components/accounts/account-detail-actions';
 import { parseAccountEditParam } from '@/modules/accounts/account-edit-request-link';
-import { AccountEnrichContactsButton } from '@/components/accounts/account-enrich-contacts-button';
+import { AccountRumboActions } from '@/components/accounts/account-rumbo-actions';
 import { AccountPageBackLink, AccountPageRumboSync } from '@/components/accounts/account-page-rumbo-sync';
 import { ViewCompanyInHubSpotButton } from '@/components/hubspot/view-in-hubspot-button';
 import { RollbackBanner } from '@/components/accounts/rollback-banner';
@@ -47,7 +47,6 @@ import { readPendingHubSpotMatch } from '@/modules/accounts/hubspot-company-reso
 import { HubSpotCompanyMatchReviewBanner } from '@/components/accounts/hubspot-company-match-review-banner';
 import { resolveHubSpotPresentation } from '@/modules/accounts/hubspot-company-sync-presentation';
 import { getFirstCallState } from '@/modules/speech/actions';
-import { FirstCallLauncher } from '@/components/first-call/first-call-launcher';
 import { FirstCallTab } from '@/components/first-call/first-call-tab';
 // Funciones puras desde sus módulos: esta página corre en el servidor y no puede llamar
 // funciones de un archivo 'use client' (Prod 19-10: «Attempted to call
@@ -154,15 +153,6 @@ export default async function AccountDetailPage({ params, searchParams }: Accoun
   // Desde la ficha de un contacto («Preparar primer contacto») llega ya elegido.
   const preselectedContactId =
     typeof contacto === 'string' && firstCallContacts.some((c) => c.id === contacto) ? contacto : null;
-  const firstCallLauncher = firstCallEnabled ? (
-    <FirstCallLauncher
-      accountId={account.id}
-      accountName={account.name}
-      contacts={firstCallContacts}
-      hasFreshBrief={isBriefFreshNow(firstCall.brief)}
-      defaultContactId={preselectedContactId}
-    />
-  ) : null;
   // La pestaña «Agentes» cuenta también lo que el Agente 3 investigó y preparó.
   const agent3RunsCount = buildFirstCallEvents(firstCall.brief, firstCall.packs).filter((e) => e.kind === 'run').length;
   const activePacks = currentPacks(firstCall.packs).length;
@@ -213,10 +203,10 @@ export default async function AccountDetailPage({ params, searchParams }: Accoun
                 // Ficha de empresa (02-12): «Agregar» del aviso de una búsqueda llega con `?editar=`.
                 initialEditField={parseAccountEditParam(editar)}
               />
-              {firstCallLauncher}
-              <AccountEnrichContactsButton
-                variant={firstCallLauncher ? 'outline' : 'default'}
-                preloadedCompany={{
+              {/* Feedback 04-12: un solo «Buscar con Rumbo IA» con contactos, primer contacto,
+                  árbol, competidores y proveedores, y el estado de lo que corre. */}
+              <AccountRumboActions
+                company={{
                   name: account.name,
                   domain: account.domain,
                   country: account.country,
@@ -224,7 +214,11 @@ export default async function AccountDetailPage({ params, searchParams }: Accoun
                   sellupAccountId: account.id,
                   hubspotCompanyId: account.hubspot_company_id,
                 }}
-                disabled={account.pipeline_status === 'archived'}
+                archived={isArchived}
+                firstCallEnabled={firstCallEnabled}
+                contacts={firstCallContacts}
+                hasFreshBrief={isBriefFreshNow(firstCall.brief)}
+                defaultContactId={preselectedContactId}
               />
             </>
           }

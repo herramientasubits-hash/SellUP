@@ -3,6 +3,7 @@
 import { useProgressiveReveal } from './use-progressive-reveal';
 import * as React from 'react';
 import { resolveCompetitorReferenceAction } from '@/modules/prospect-batches/competitor-search/actions';
+import type { AgentChatReferencePrefill } from '@/modules/prospect-batches/agent-runs/agent-chat-events';
 import { LATAM_COUNTRIES } from '@/modules/prospect-batches/types';
 import { validateExploratorySearch } from '@/modules/industry-catalog/action';
 import { detectIncompatibleSubindustries } from '@/modules/industry-catalog/catalog-utils';
@@ -141,8 +142,9 @@ type ProspectChatWizardProps = {
    * «Buscar competidores» desde una cuenta: la conversación arranca en
    * «Competidores de una empresa» con esta cuenta como referencia (una vez).
    */
-  initialCompetitorAccountId?: string | null;
-  onCompetitorPrefillConsumed?: () => void;
+  /** Competidores o proveedores con la referencia ya elegida (cuenta o nombre; feedback 04-12). */
+  initialReferencePrefill?: AgentChatReferencePrefill | null;
+  onReferencePrefillConsumed?: () => void;
   catalog: ActiveIndustryCatalog;
   onClose: () => void;
   executionEnabled?: boolean;
@@ -221,8 +223,8 @@ export function ProspectChatWizard({
   ref,
   onRestartAvailabilityChange,
   onRunningChange,
-  initialCompetitorAccountId = null,
-  onCompetitorPrefillConsumed,
+  initialReferencePrefill = null,
+  onReferencePrefillConsumed,
 }: ProspectChatWizardProps) {
   const [state, dispatch] = React.useReducer(
     prospectWizardReducer,
@@ -403,20 +405,34 @@ export function ProspectChatWizard({
     dispatch({ type: 'START' });
   }, [state.currentStep, dispatch]);
 
-  // «Buscar competidores» desde Cuentas: elige el modo y arma la ficha de la cuenta.
-  const competitorPrefillRef = React.useRef(initialCompetitorAccountId);
+  // «Buscar competidores / proveedores» desde una ficha: elige el modo y arma la referencia.
+  // Competidores: la ficha de la cuenta (si está en su alcance) o la del nombre (empresa de
+  // HubSpot, aunque la lleve otra persona). Proveedores: la empresa de referencia por nombre.
+  const referencePrefillRef = React.useRef(initialReferencePrefill);
   React.useEffect(() => {
-    const accountId = competitorPrefillRef.current;
-    if (!accountId || state.currentStep !== 'search_type') return;
-    competitorPrefillRef.current = null;
-    onCompetitorPrefillConsumed?.();
+    const prefill = referencePrefillRef.current;
+    if (!prefill || state.currentStep !== 'search_type') return;
+    referencePrefillRef.current = null;
+    onReferencePrefillConsumed?.();
+    if (prefill.mode === 'suppliers') {
+      if (!supplierSearchEnabled || !prefill.name) return;
+      dispatch({ type: 'SELECT_SEARCH_MODE', mode: 'suppliers' });
+      dispatch({ type: 'SET_REFERENCE_COMPANY', value: prefill.name, ...(prefill.countryCode ? { suggestedCountryCode: prefill.countryCode } : {}) });
+      return;
+    }
     dispatch({ type: 'SELECT_SEARCH_MODE', mode: 'competitors' });
-    void resolveCompetitorReferenceAction({ accountId })
-      .then((result) => {
-        if (result.ok) dispatch({ type: 'REFERENCE_RESOLVED', reference: result.reference });
+    const request = prefill.accountId ? { accountId: prefill.accountId } : { query: prefill.name ?? '' };
+    void resolveCompetitorReferenceAction(request)
+      .then(async (result) => {
+        if (result.ok) return dispatch({ type: 'REFERENCE_RESOLVED', reference: result.reference });
+        // La cuenta es de otra persona: se busca igual por su nombre (no se toma esa empresa).
+        if (prefill.accountId && prefill.name) {
+          const byName = await resolveCompetitorReferenceAction({ query: prefill.name });
+          if (byName.ok) dispatch({ type: 'REFERENCE_RESOLVED', reference: byName.reference });
+        }
       })
       .catch(() => undefined);
-  }, [state.currentStep, dispatch, onCompetitorPrefillConsumed]);
+  }, [state.currentStep, dispatch, onReferencePrefillConsumed, supplierSearchEnabled]);
 
   // ── Autoscroll on step change ─────────────────────────────────────────────
 
