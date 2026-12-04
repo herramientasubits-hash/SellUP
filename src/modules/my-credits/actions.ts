@@ -7,10 +7,16 @@
  * 🔴 SIN PARÁMETROS a propósito. Es una server action: cualquiera con sesión puede
  * invocarla desde el navegador. Si recibiera un `userId`, cualquiera leería el consumo
  * de otra persona (el mismo agujero que cerró SETTINGS-PROVIDERS-ADMIN-GUARD-1). La
- * identidad sale SIEMPRE de la sesión, y con «Ver como otro rol» sigue siendo la real.
+ * identidad sale SIEMPRE de la sesión.
+ *
+ * «Ver como…» (sólo la persona autorizada, validado en el servidor por
+ * readRolePreview contra la identidad real): muestra lo que vería la persona
+ * previsualizada — su gasto y el cupo de su grupo —, no el de quien mira. Es sólo
+ * lectura y la cookie no puede elegir a nadie si quien la manda no está autorizado.
  */
 
 import { getCurrentActiveUser, isCurrentUserAdmin } from '@/modules/access/actions';
+import { readRolePreview } from '@/modules/access/role-preview.server';
 import { ACCOUNT_QUOTA_PROVIDERS, getAccountQuota, type AccountQuotaProvider } from './account-quota.server';
 import { fetchAllPages } from '@/lib/supabase/paginated-read';
 import { checkBudget } from '@/modules/budgets/budget-resolution';
@@ -38,6 +44,9 @@ function toNumber(value: unknown): number | null {
 export async function getMyCreditUsage(): Promise<MyCreditsResult | null> {
   const me = await getCurrentActiveUser();
   if (!me) return null;
+  const preview = await readRolePreview();
+  // De quién son los números: la persona previsualizada o quien está conectado.
+  const subjectId = preview && preview.realUserId === me.id ? preview.asUser.id : me.id;
 
   const admin = getAdminClient();
   const month = getPeriodBounds('monthly');
@@ -51,7 +60,7 @@ export async function getMyCreditUsage(): Promise<MyCreditsResult | null> {
       admin
         .from('provider_usage_logs')
         .select('provider_key, credits_used, estimated_cost_usd')
-        .eq('triggered_by', me.id)
+        .eq('triggered_by', subjectId)
         .gte('created_at', monthStart)
         .lt('created_at', monthEnd)
         .order('created_at', { ascending: true })
@@ -81,7 +90,7 @@ export async function getMyCreditUsage(): Promise<MyCreditsResult | null> {
   const inputs = await Promise.all(
     providerKeys.map(async (providerKey): Promise<MyCreditsProviderInput | null> => {
       try {
-        const check = await checkBudget(providerKey, me.id);
+        const check = await checkBudget(providerKey, subjectId);
         const rule = check.matchedRule;
         const shared = rule !== null && rule.scopeType !== 'user';
 
@@ -89,7 +98,7 @@ export async function getMyCreditUsage(): Promise<MyCreditsResult | null> {
         let own = sumOwnUsage(ownByProvider.get(providerKey) ?? []);
         if (shared && rule && rule.periodType !== 'monthly' && rule.periodType !== 'custom') {
           own = sumOwnUsage(
-            await getConsumptionForUser(admin, providerKey, me.id, check.periodStart, check.periodEnd),
+            await getConsumptionForUser(admin, providerKey, subjectId, check.periodStart, check.periodEnd),
           );
         }
 
