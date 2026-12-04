@@ -146,6 +146,10 @@ describe('MyCreditsPanel', () => {
     const skeleton = screen.getByRole('list', { name: 'Cargando tus créditos' });
     assert.equal(skeleton.getAttribute('aria-busy'), 'true');
     assert.equal(skeleton.querySelectorAll('li').length, 3);
+    // Visible dentro del menú también en oscuro (--popover = --muted ahí).
+    for (const bone of skeleton.querySelectorAll('[data-slot="skeleton"]')) {
+      assert.match(bone.className, /bg-foreground\/10/);
+    }
     release(result([row()]));
     assert.ok(await screen.findByText('38 de 100'));
     assert.equal(screen.queryByRole('list', { name: 'Cargando tus créditos' }), null);
