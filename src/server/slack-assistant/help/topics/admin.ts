@@ -50,13 +50,15 @@ export const ADMIN_TOPICS: readonly HelpTopic[] = [
     roles: 'todos',
     ruta: '/credit-approvals',
     contenido: [
-      '*Cómo se pide:* no hay botón; cuando una búsqueda choca con una regla “requiere aprobación”, SellUp abre la solicitud solo y te dice a quién se la pidió.',
+      '*Cómo se pide:* cuando una búsqueda choca con una regla “requiere aprobación”, SellUp abre la solicitud solo y te dice a quién se la pidió. Si ya te quedaste sin créditos, en «Mis créditos» (menú de la marca “SellUp”) la fila de esa fuente dice «Pedir más créditos» y te lleva a ver lo que pediste.',
       '*Cómo se aprueba:* quien aprueba la recibe en la campanita y por Slack, con botones para dar los créditos o rechazar ahí mismo. En SellUp está en «Solicitudes de créditos» (desde el aviso, «Ver solicitud»).',
       'Los créditos aprobados son sólo para esa persona y ese periodo. Nadie aprueba su propia solicitud; si dos deciden a la vez, vale la primera.',
     ].join('\n'),
     etiquetas: [
       { texto: 'Solicitudes de créditos', archivo: 'src/app/(sellup)/credit-approvals/page.tsx' },
       { texto: 'Ver solicitud', archivo: 'src/modules/budgets/approval-requests.server.ts' },
+      { texto: 'Mis créditos', archivo: 'src/components/layout/my-credits-panel.tsx' },
+      { texto: 'Pedir más créditos', archivo: 'src/components/layout/my-credits-panel.tsx' },
     ],
   },
   {
@@ -106,9 +108,9 @@ export const ADMIN_TOPICS: readonly HelpTopic[] = [
     contenido: [
       '*Consultar* (con los permisos de tu rol): tu resumen, empresas y su ficha completa (por nombre, NIT, dominio o ID), contactos, prospectos por revisar o descartados, búsquedas, uso de IA y, si eres administrador, usuarios, catálogos y presupuesto.',
       '*Acciones con botón de confirmar:* aprobar, descartar (con motivo) o asignar prospectos y empresas; mandarle a alguien de tu equipo un recordatorio de lo que tiene por revisar.',
-      '*Avisos que te llegan por aquí:* cuando te asignan empresas, cuando termina una búsqueda tuya, solicitudes y respuestas de créditos y, a administradores, alertas de consumo.',
+      '*Avisos que te llegan por aquí:* cuando te asignan empresas, cuando termina una búsqueda tuya (también la búsqueda extendida de un correo o teléfono), solicitudes y respuestas de créditos, aprobaciones de descuentos del cotizador, el boletín de tu equipo o tuyo y, a administradores, alertas de consumo. Cada quien elige qué le llega en «Mis avisos de Slack».',
       '*Cómo:* escríbeme por mensaje directo o menciónanos en un canal. Recuerdo la conversación de las últimas horas.',
     ].join('\n'),
-    etiquetas: [],
+    etiquetas: [{ texto: 'Mis avisos de Slack', archivo: 'src/app/(sellup)/settings/my-notifications/page.tsx' }],
   },
 ];
