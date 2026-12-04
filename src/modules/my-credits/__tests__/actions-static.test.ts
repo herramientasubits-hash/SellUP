@@ -26,8 +26,13 @@ describe('getMyCreditUsage — candados', () => {
 
   it('la identidad sale de la sesión activa', () => {
     assert.match(SRC, /getCurrentActiveUser\(\)/);
-    assert.match(SRC, /checkBudget\(providerKey, me\.id\)/);
-    assert.match(SRC, /\.eq\('triggered_by', me\.id\)/);
+    assert.match(SRC, /checkBudget\(providerKey, subjectId\)/);
+    assert.match(SRC, /\.eq\('triggered_by', subjectId\)/);
+  });
+
+  it('«Ver como…» sólo cambia de persona con la vista previa validada en el servidor', () => {
+    assert.match(SRC, /const preview = await readRolePreview\(\);/);
+    assert.match(SRC, /const subjectId = preview && preview\.realUserId === me\.id \? preview\.asUser\.id : me\.id;/);
   });
 
   it('muestra solo lo gastado: no suma lo reservado por revelados en curso', () => {
