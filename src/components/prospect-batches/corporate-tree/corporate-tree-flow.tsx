@@ -25,6 +25,13 @@ import {
   getAgentRunsStore,
 } from '@/modules/prospect-batches/agent-runs/agent-runs-client';
 import { waitForTreeRunResult } from '@/modules/prospect-batches/corporate-tree/corporate-tree-run-recovery';
+import {
+  corporateTreeHubSpotHitDetail,
+  corporateTreeLookupQuery,
+  corporateTreeRootFromHubSpot,
+} from '@/modules/prospect-batches/corporate-tree/corporate-tree-root-lookup';
+import { fetchHubSpotSearch } from '@/modules/hubspot-lookup/client';
+import type { HubSpotCompanyHit } from '@/modules/hubspot-lookup/types';
 import { openAgentRun } from '@/components/prospect-batches/agent-runs-tray/agent-run-opener';
 import {
   corporateTreePendingSummary,
@@ -51,7 +58,7 @@ import {
  * shell, así que sigue si se cierra el panel y aparece en el Centro de procesos.
  */
 
-type Step = 'company' | 'branches' | 'countries' | 'confirm' | 'running' | 'done' | 'failed';
+type Step = 'company' | 'pick' | 'branches' | 'countries' | 'confirm' | 'running' | 'done' | 'failed';
 
 /** `inReview`: las que quedaron en «Por revisar»; `null` = no se sabe (respuesta recuperada). */
 type Outcome = {
@@ -94,6 +101,21 @@ const COUNTRY_OPTIONS: readonly ChatQuestionOptionDetail[] = LATAM_COUNTRIES.map
 }));
 
 const ALL_COUNTRY_CODES = LATAM_COUNTRIES.map((c) => c.code);
+
+/** Opción «ninguna de éstas»: el árbol se busca sólo con el nombre escrito. */
+const PICK_BY_NAME = '__by_name__';
+const PICK_RETYPE = '__retype__';
+
+/**
+ * «¿Es esta empresa?»: lo escrito buscado en HubSpot (sólo lectura). `loading` mientras
+ * responde; `ok` con las fichas encontradas; `unavailable` si HubSpot no respondió.
+ */
+type RootLookup = {
+  typed: string;
+  identifierOnly: boolean;
+  status: 'loading' | 'ok' | 'unavailable';
+  companies: HubSpotCompanyHit[];
+};
 
 const CONFIRM_OPTIONS: readonly ChatQuestionOptionDetail[] = [
   {
@@ -143,6 +165,9 @@ export function CorporateTreeFlow({ initialRoot = null, onBack, onOpenBatch, onC
   const [step, setStep] = React.useState<Step>(initialRoot ? 'branches' : 'company');
   const [nameDraft, setNameDraft] = React.useState('');
   const [nameError, setNameError] = React.useState<string | null>(null);
+  const [lookup, setLookup] = React.useState<RootLookup | null>(null);
+  const lookupAbort = React.useRef<AbortController | null>(null);
+  React.useEffect(() => () => lookupAbort.current?.abort(), []);
   const [branches, setBranches] = React.useState<CorporateTreeBranch[]>([...CORPORATE_TREE_BRANCHES]);
   const [countryCodes, setCountryCodes] = React.useState<string[]>(ALL_COUNTRY_CODES);
   const [answered, setAnswered] = React.useState<{ branches: boolean; countries: boolean }>({ branches: false, countries: false });
@@ -163,9 +188,26 @@ export function CorporateTreeFlow({ initialRoot = null, onBack, onOpenBatch, onC
     const list: ChatMessage[] = [
       agent('tree-intro', 'Busco la familia de una empresa: su grupo y matriz, sus filiales y dónde opera en otros países. Lo que encuentre llega a «Por revisar», agrupado por rama.'),
     ];
-    if (!initialRoot || step === 'company') list.push(agent('tree-company-q', '¿De qué empresa quieres ver el árbol? Escribe su nombre.'));
-    if (root) list.push(user('tree-company-a', root.name));
-    if (root && step !== 'company') {
+    if (!initialRoot || step === 'company') list.push(agent('tree-company-q', '¿De qué empresa quieres ver el árbol? Escribe su nombre, su web o su ID de HubSpot: la busco en HubSpot para confirmarla.'));
+    if (lookup) {
+      list.push(user('tree-company-a', lookup.typed));
+      list.push(
+        agent(
+          'tree-pick-q',
+          lookup.status === 'loading'
+            ? 'Lo busco en HubSpot para confirmar la empresa…'
+            : lookup.status === 'unavailable'
+              ? 'No pude consultar HubSpot ahora.'
+              : lookup.companies.length > 0
+                ? '¿Es alguna de estas empresas de HubSpot?'
+                : 'No la encontré en HubSpot.',
+        ),
+      );
+      if (root && step !== 'pick') list.push(user('tree-pick-a', root.name));
+    } else if (root) {
+      list.push(user('tree-company-a', root.name));
+    }
+    if (root && step !== 'company' && step !== 'pick') {
       list.push(agent('tree-branches-q', '¿Qué ramas busco?'));
       if (answered.branches) list.push(user('tree-branches-a', branches.map((b) => CORPORATE_TREE_RELATION_LABELS[b]).join(', ')));
     }
@@ -186,18 +228,62 @@ export function CorporateTreeFlow({ initialRoot = null, onBack, onOpenBatch, onC
       );
     }
     return list;
-  }, [initialRoot, root, step, answered, branches, countryCodes, outcome]);
+  }, [initialRoot, root, lookup, step, answered, branches, countryCodes, outcome]);
 
+  /**
+   * Lo escrito (nombre, ID de HubSpot, web o enlace de LinkedIn) se busca primero en HubSpot
+   * y la persona confirma la empresa (dueña 04-12). Sólo lectura: no escribe en HubSpot.
+   */
   function submitName(text: string) {
-    const name = text.trim();
-    if (name.length < CORPORATE_TREE_LIMITS.rootNameMinChars) {
+    const typed = text.trim();
+    const parsed = corporateTreeLookupQuery(typed);
+    if (!parsed || typed.length < CORPORATE_TREE_LIMITS.rootNameMinChars) {
       setNameError('Escribe el nombre de la empresa.');
       return;
     }
     setNameError(null);
     setNameDraft('');
-    setRoot({ name: name.slice(0, CORPORATE_TREE_LIMITS.rootNameMaxChars) });
+    setRoot(null);
+    lookupAbort.current?.abort();
+    const controller = new AbortController();
+    lookupAbort.current = controller;
+    setLookup({ typed, identifierOnly: parsed.identifierOnly, status: 'loading', companies: [] });
+    setStep('pick');
+    fetchHubSpotSearch(parsed.query, controller.signal)
+      .then((result) => {
+        if (controller.signal.aborted || !mounted.current) return;
+        setLookup((prev) =>
+          prev && prev.typed === typed
+            ? result.status === 'ok'
+              ? { ...prev, status: 'ok', companies: result.companies }
+              : { ...prev, status: 'unavailable' }
+            : prev,
+        );
+      })
+      .catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === 'AbortError') return;
+        if (mounted.current) setLookup((prev) => (prev && prev.typed === typed ? { ...prev, status: 'unavailable' } : prev));
+      });
+  }
+
+  function pickRoot(value: string) {
+    if (!lookup) return;
+    if (value === PICK_RETYPE) {
+      backToCompany();
+      return;
+    }
+    const hit = lookup.companies.find((c) => c.id === value);
+    const next = hit ? corporateTreeRootFromHubSpot(hit) : value === PICK_BY_NAME && !lookup.identifierOnly ? { name: lookup.typed } : null;
+    if (!next) return;
+    setRoot({ ...next, name: next.name.slice(0, CORPORATE_TREE_LIMITS.rootNameMaxChars) });
     setStep('branches');
+  }
+
+  function backToCompany() {
+    lookupAbort.current?.abort();
+    setLookup(null);
+    setRoot(null);
+    setStep('company');
   }
 
   /**
@@ -304,6 +390,8 @@ export function CorporateTreeFlow({ initialRoot = null, onBack, onOpenBatch, onC
   }
 
   function restart() {
+    lookupAbort.current?.abort();
+    setLookup(null);
     setRoot(null);
     setAnswered({ branches: false, countries: false });
     setBranches([...CORPORATE_TREE_BRANCHES]);
@@ -315,6 +403,41 @@ export function CorporateTreeFlow({ initialRoot = null, onBack, onOpenBatch, onC
 
   const question = (() => {
     switch (step) {
+      case 'pick': {
+        if (!lookup || lookup.status === 'loading') return null;
+        const options: ChatQuestionOptionDetail[] = [
+          ...lookup.companies.map((hit) => ({ value: hit.id, label: hit.name, description: corporateTreeHubSpotHitDetail(hit) })),
+          ...(lookup.identifierOnly
+            ? []
+            : [
+                {
+                  value: PICK_BY_NAME,
+                  label: lookup.companies.length > 0 ? 'Ninguna: buscar sólo por el nombre' : `Buscar «${lookup.typed}» sólo por el nombre`,
+                  description: 'El árbol parte del nombre escrito; la web y el país se buscan solos.',
+                },
+              ]),
+          { value: PICK_RETYPE, label: 'Escribir otra empresa' },
+        ];
+        return (
+          <ChatQuestionPanel
+            aria-label="Confirmar la empresa en HubSpot"
+            title={lookup.companies.length > 0 ? '¿Es esta empresa?' : 'No la encontré en HubSpot'}
+            description={
+              lookup.status === 'unavailable'
+                ? 'HubSpot no respondió. Puedes buscar sólo por el nombre o intentarlo de nuevo.'
+                : lookup.companies.length > 0
+                  ? 'Elige la ficha de HubSpot: el árbol parte de su web y su país.'
+                  : lookup.identifierOnly
+                    ? 'Escribe el nombre de la empresa, su web o su ID de HubSpot.'
+                    : undefined
+            }
+            titleRef={titleRef}
+            options={options}
+            onBack={backToCompany}
+            onAnswer={pickRoot}
+          />
+        );
+      }
       case 'branches':
         return (
           <ChatQuestionPanel
@@ -326,7 +449,7 @@ export function CorporateTreeFlow({ initialRoot = null, onBack, onOpenBatch, onC
             options={BRANCH_OPTIONS}
             selected={branches}
             // Con empresa ya dada desde fuera no hay pregunta anterior en este flujo.
-            onBack={initialRoot ? null : () => setStep('company')}
+            onBack={initialRoot ? null : lookup ? () => setStep('pick') : backToCompany}
             onSelectionChange={(values) => setBranches(values.filter(isCorporateTreeBranch))}
             onSubmitSelection={(values) => {
               const picked = values.filter(isCorporateTreeBranch);
@@ -383,7 +506,7 @@ export function CorporateTreeFlow({ initialRoot = null, onBack, onOpenBatch, onC
     { id: 'countries', label: 'Países' },
     { id: 'review', label: 'Revisión', ...(step === 'failed' ? { status: 'error' as const } : {}) },
   ];
-  const stepIndex: Record<Step, number> = { company: 0, branches: 1, countries: 2, confirm: 3, running: 3, failed: 3, done: 4 };
+  const stepIndex: Record<Step, number> = { company: 0, pick: 0, branches: 1, countries: 2, confirm: 3, running: 3, failed: 3, done: 4 };
   const stepperCurrent = stepIndex[step] + (onBack ? 1 : 0);
   const running = step === 'running' && run !== null;
 
@@ -460,7 +583,7 @@ export function CorporateTreeFlow({ initialRoot = null, onBack, onOpenBatch, onC
             value={nameDraft}
             onChange={setNameDraft}
             onSend={(text) => submitName(text)}
-            placeholder="Nombre de la empresa, p. ej. Grupo Éxito"
+            placeholder="Nombre, web o ID de HubSpot, p. ej. Grupo Éxito"
           />
         </div>
       )}
