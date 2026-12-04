@@ -10,7 +10,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { useSidebar } from "@/components/layout/sidebar-context";
 import { SidebarIconRail } from "@/components/layout/sidebar-icon-rail";
 import { PersonalizationMenu } from "@/components/layout/personalization-menu";
-import { MyCreditsPanel } from "@/components/layout/my-credits-panel";
+import { MyCreditsPanel, prefetchMyCredits } from "@/components/layout/my-credits-panel";
 import { DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { ExtendedSearchMenuItem } from "@/components/contact-enrichment/extended-search/extended-search-menu-item";
 import { WorkspaceMenu } from "@/components/layout/workspace-menu";
@@ -309,9 +309,11 @@ export function AppSidebar({ className, navAccess, forceExpanded = false, onNavi
   const setSectionOpen = (id: string, open: boolean) =>
     setOpenSections((sections) => ({ ...sections, [id]: open }));
 
-  const workspaceMenu = (trigger: React.ReactElement, side: "bottom" | "right") => (
+  // Pasar el puntero o el foco por la marca ya pide «Mis créditos»: al abrir el
+  // menú los números llegan antes (o ya están).
+  const workspaceMenu = (trigger: React.ReactElement<React.ComponentProps<"button">>, side: "bottom" | "right") => (
     <WorkspaceMenu
-      trigger={trigger}
+      trigger={React.cloneElement(trigger, { onPointerEnter: prefetchMyCredits, onFocus: prefetchMyCredits })}
       side={side}
       productName={PRODUCT_NAME}
       tagline={PRODUCT_TAGLINE}
