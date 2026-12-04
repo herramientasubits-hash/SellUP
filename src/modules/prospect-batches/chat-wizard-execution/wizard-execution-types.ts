@@ -280,6 +280,11 @@ export type WizardExecutionActionResult =
        * AGENT1-CORPORATE-TREE-3 — sólo el árbol: lo que no entró a «Por revisar» y
        * por qué (sin web, esperando el rescate; o sólo con la web del grupo).
        */
+      /**
+       * A1-NAME-SEARCH-2 — sólo «Empresas por nombre»: las que no se buscaron porque ya
+       * estaban en SellUp o HubSpot, y las que Rumbo no encontró en la web.
+       */
+      nameSearch?: { alreadyKnown: string[]; notFound: string[] };
       corporateTree?: {
         waitingWebsite: number;
         groupReferences: number;

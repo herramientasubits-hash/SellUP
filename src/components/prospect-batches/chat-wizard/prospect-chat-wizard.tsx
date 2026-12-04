@@ -43,6 +43,7 @@ import { Stepper, type StepperStep } from '@/components/navigation/stepper';
 import { getWizardProgressSteps } from '@/modules/prospect-batches/chat-wizard/wizard-selectors';
 import { WizardMessageList } from './wizard-message-list';
 import { CorporateTreeFlow } from '@/components/prospect-batches/corporate-tree/corporate-tree-flow';
+import { NameSearchFlow } from '@/components/prospect-batches/name-search/name-search-flow';
 import { WizardActiveStep, WIZARD_QUESTION_STEPS } from './wizard-active-step';
 import { SubmittingPanel } from './wizard-execution-panels';
 import {
@@ -1046,6 +1047,18 @@ export function ProspectChatWizard({
   if (state.currentStep === 'corporate_tree') {
     return (
       <CorporateTreeFlow
+        onBack={() => dispatch({ type: 'GO_BACK' })}
+        onOpenBatch={onClose}
+        onClose={onClose}
+        onRunningChange={onRunningChange}
+      />
+    );
+  }
+
+  // A1-NAME-SEARCH-2 — «Empresas por nombre», con su conversación como el árbol.
+  if (state.currentStep === 'name_search') {
+    return (
+      <NameSearchFlow
         onBack={() => dispatch({ type: 'GO_BACK' })}
         onOpenBatch={onClose}
         onClose={onClose}

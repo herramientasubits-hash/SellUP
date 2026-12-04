@@ -39,6 +39,9 @@ export const RUN_PROGRESS_STAGES = [
   'competitor_apollo',
   // AGENT1-SUPPLIER-AUDIT-NOW-1 — «Proveedores»: compras públicas de la entidad.
   'supplier_public',
+  // A1-NAME-SEARCH-2 — «Empresas por nombre».
+  'name_search_web',
+  'name_search_checking',
   'reviewing',
 ] as const;
 
@@ -64,6 +67,8 @@ export const RUN_PROGRESS_LABELS: Readonly<Record<RunProgressStage, string>> = {
   competitor_round_2: 'Las primeras ya estaban en HubSpot: Rumbo busca competidoras menos conocidas',
   competitor_apollo: 'Faltan competidoras: buscando en la fuente principal y Rumbo elige las que compiten',
   supplier_public: 'Revisando las compras públicas: quién le vende a la entidad',
+  name_search_web: 'Rumbo busca cada empresa en la web: su sitio, su país y su industria',
+  name_search_checking: 'Revisando HubSpot, duplicados y número fiscal de cada empresa',
   reviewing: 'Revisando lo encontrado',
 };
 
@@ -94,6 +99,8 @@ export const RUN_PROGRESS_PERCENT: Readonly<Record<Exclude<RunProgressStage, 're
   competitor_round_2: 65,
   competitor_apollo: 85,
   supplier_public: 15,
+  name_search_web: 20,
+  name_search_checking: 70,
 };
 
 /** El avance tras ver `stage`: nunca retrocede (una etapa saltada no resta). */
