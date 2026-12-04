@@ -7,8 +7,10 @@ import {
   type CorporateTreeBatchCandidateRef,
   type CorporateTreeSelf,
   type CorporateTreeAssociationsResponse,
+  type CorporateTreeView,
   type CorporateTreeRelationshipRecord,
 } from '@/modules/prospect-batches/corporate-tree/corporate-tree-associations';
+import { loadCorporateTreeHubSpotFamily } from '@/modules/prospect-batches/corporate-tree/corporate-tree-hubspot-family.server';
 
 /**
  * Agente 1 · Búsqueda en árbol — las asociaciones de UNA empresa para su ficha
@@ -22,22 +24,27 @@ const NO_STORE = { 'Cache-Control': 'no-store' };
 const COLUMNS =
   'batch_id, root_name, root_candidate_id, root_account_id, related_candidate_id, related_name, related_country_code, relation_type, relation_detail, evidence_url, matched_hubspot_company_id, created_at';
 
-const UNAVAILABLE: CorporateTreeAssociationsResponse = { available: false, trees: [] };
 
 /** Cómo encontrar los árboles de una ficha de «Por revisar» o de una cuenta. */
-type SelfLookup = { filter: string; self: CorporateTreeSelf; fallbackBatchId: string | null };
+type SelfLookup = { filter: string; self: CorporateTreeSelf; fallbackBatchId: string | null; hubspotCompanyId: string | null };
 
 async function resolveSelf(
   supabase: Awaited<ReturnType<typeof createClient>>,
   ref: { candidateId: string | null; accountId: string | null },
 ): Promise<SelfLookup | null> {
   if (ref.candidateId) {
-    const { data } = await supabase.from('prospect_candidates').select('batch_id').eq('id', ref.candidateId).maybeSingle();
+    const { data } = await supabase
+      .from('prospect_candidates')
+      .select('batch_id, matched_hubspot_company_id')
+      .eq('id', ref.candidateId)
+      .maybeSingle();
     return {
       filter: `related_candidate_id.eq.${ref.candidateId},root_candidate_id.eq.${ref.candidateId}`,
       self: { candidateIds: new Set([ref.candidateId]) },
       // La empresa pudo entrar después, con el rescate: su asociación está en su lote, sin id.
       fallbackBatchId: (data?.batch_id as string | undefined) ?? null,
+      // Si ya está en HubSpot, la pestaña trae también las asociadas de su ficha.
+      hubspotCompanyId: String(data?.matched_hubspot_company_id ?? '').replace(/\D/g, '') || null,
     };
   }
   if (!ref.accountId) return null;
@@ -55,6 +62,7 @@ async function resolveSelf(
     filter: parts.join(','),
     self: { candidateIds, hubspotCompanyId: hubspotId, accountId: ref.accountId },
     fallbackBatchId: null,
+    hubspotCompanyId: hubspotId,
   };
 }
 
@@ -91,21 +99,30 @@ export async function GET(request: NextRequest) {
   const lookup = await resolveSelf(supabase, ref);
   if (!lookup) return NextResponse.json({ available: true, trees: [] } satisfies CorporateTreeAssociationsResponse, { headers: NO_STORE });
 
+  // Las asociadas en HubSpot (sólo lectura) van en paralelo con los árboles de SellUp.
+  const [trees, hubspot] = await Promise.all([loadTrees(supabase, lookup), loadCorporateTreeHubSpotFamily(lookup.hubspotCompanyId)]);
+  const response: CorporateTreeAssociationsResponse = trees ? { available: true, trees, hubspot } : { available: false, trees: [], hubspot };
+  return NextResponse.json(response, { headers: NO_STORE });
+}
+
+/** Los árboles buscados en SellUp donde aparece la empresa; `null` = la tabla no se pudo leer. */
+async function loadTrees(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  lookup: SelfLookup,
+): Promise<CorporateTreeView[] | null> {
   const own = await supabase.from('agent1_company_relationships').select('batch_id').or(lookup.filter).limit(MAX_ROWS);
-  if (own.error) return NextResponse.json(UNAVAILABLE, { headers: NO_STORE });
+  if (own.error) return null;
 
   let batchIds = [...new Set((own.data ?? []).map((r) => r.batch_id as string))];
   if (batchIds.length === 0 && lookup.fallbackBatchId) batchIds = [lookup.fallbackBatchId];
-  if (batchIds.length === 0) {
-    return NextResponse.json({ available: true, trees: [] } satisfies CorporateTreeAssociationsResponse, { headers: NO_STORE });
-  }
+  if (batchIds.length === 0) return [];
 
   const all = await supabase
     .from('agent1_company_relationships')
     .select(COLUMNS)
     .in('batch_id', batchIds)
     .limit(MAX_ROWS);
-  if (all.error) return NextResponse.json(UNAVAILABLE, { headers: NO_STORE });
+  if (all.error) return null;
 
   const batchCandidates = await supabase
     .from('prospect_candidates')
@@ -122,9 +139,5 @@ export async function GET(request: NextRequest) {
     for (const row of data ?? []) statusById.set(row.id as string, row.status as string);
   }
 
-  const response: CorporateTreeAssociationsResponse = {
-    available: true,
-    trees: buildCorporateTreeViews(records, lookup.self, statusById),
-  };
-  return NextResponse.json(response, { headers: NO_STORE });
+  return buildCorporateTreeViews(records, lookup.self, statusById);
 }

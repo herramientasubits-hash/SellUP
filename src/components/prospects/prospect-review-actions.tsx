@@ -57,6 +57,8 @@ import { openAccountHref } from '@/components/accounts/open-account-link';
 import { CheckCircle2, XCircle, Copy, Sparkles, Clock, ChevronDown, Loader2, UserPlus } from "@/icons";
 import { NEEDS_ASSIGNEE_MESSAGE } from '@/modules/access/capabilities';
 import { toast } from 'sonner';
+import { friendlyApprovalBlockMessage } from '@/modules/prospect-batches/structured-approval-gate';
+import { APPROVE_BLOCK_MESSAGES } from '@/modules/prospect-batches/types';
 import { Button } from '@/components/ui/button';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Field, FieldLabel } from '@/components/forms/field';
@@ -282,8 +284,12 @@ export function ProspectReviewActions({
         }
         router.refresh();
       } else {
+        // Un bloqueo conocido (liquidación, duplicado…) se dice tal cual; un fallo
+        // técnico se queda en el texto genérico.
         toast.error(
-          APPROVE_ERROR_MESSAGES[result.reason] ?? APPROVE_ERROR_MESSAGES.unexpected_error,
+          friendlyApprovalBlockMessage(result.message, APPROVE_BLOCK_MESSAGES) ??
+            APPROVE_ERROR_MESSAGES[result.reason] ??
+            APPROVE_ERROR_MESSAGES.unexpected_error,
         );
       }
     } catch {

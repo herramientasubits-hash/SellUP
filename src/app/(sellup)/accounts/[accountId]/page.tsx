@@ -65,8 +65,6 @@ import { AccountPageNotesCard } from '@/components/accounts/account-profile/acco
 import { AccountPageRecentActivity } from '@/components/accounts/account-profile/account-recent-activity';
 import { AccountLegalValidation } from '@/components/accounts/account-profile/account-legal-validation';
 import { AccountPageTabs } from '@/components/accounts/account-profile/account-page-tabs';
-import { CandidateCorporateTreeTab } from '@/components/prospect-batches/corporate-tree/candidate-corporate-tree-tab';
-import { HubSpotCompanyFamilySection } from '@/components/hubspot/hubspot-company-family-section';
 import {
   AccountHubSpotActivity,
   AccountHubSpotContacts,
@@ -165,8 +163,8 @@ export default async function AccountDetailPage({ params, searchParams }: Accoun
     { id: FIRST_CALL_TAB_ID, label: 'Primer contacto', count: activePacks },
     { id: 'actividad', label: 'Actividad' },
     { id: 'agentes', label: 'Rumbo', count: contactEnrichmentRuns.length + agent3RunsCount },
-    // Propuesta 03-12: como en la ficha. «Comentarios» la agrega `AccountPageTabs` si la 168 está.
-    { id: 'asociaciones', label: 'Árbol' },
+    // Propuesta 03-12: como en la ficha. «Comentarios» y «Árbol» los agrega `AccountPageTabs`
+    // («Árbol» sólo si hay empresas relacionadas, dueña 04-12).
   ];
 
   return (
@@ -264,6 +262,7 @@ export default async function AccountDetailPage({ params, searchParams }: Accoun
         />
 
         <AccountPageTabs
+          accountId={account.id}
           tabs={tabs}
           initialTab={normalizeAccountTab(typeof tab === 'string' ? tab : undefined)}
         >
@@ -392,17 +391,6 @@ export default async function AccountDetailPage({ params, searchParams }: Accoun
             <FirstCallActivity state={firstCall} kind="runs" />
           </TabsContent>
 
-          {/* ── Árbol (AGENT1-CORPORATE-TREE-4): grupo, filiales y otros países ── */}
-          <TabsContent value="asociaciones" className="space-y-6">
-            <CandidateCorporateTreeTab key={account.id} accountId={account.id} />
-            {/* Feedback 04-12: también el árbol que ya está en HubSpot (matriz y filiales). */}
-            {hubspotCompanyId && (
-              <HubSpotCompanyFamilySection
-                hubspotCompanyId={hubspotCompanyId}
-                root={{ name: account.name, domain: account.domain, countryCode: account.country_code, accountId: account.id }}
-              />
-            )}
-          </TabsContent>
         </AccountPageTabs>
       </div>
     </AccountCommentsProvider>

@@ -157,10 +157,12 @@ describe('Página de empresa (estático)', () => {
     }
   });
 
-  it('pestañas Árbol y Comentarios (ésta sólo con la 168)', () => {
-    assert.match(page, /\{ id: 'asociaciones', label: 'Árbol' \}/);
-    assert.match(page, /<CandidateCorporateTreeTab key=\{account\.id\} accountId=\{account\.id\} \/>/);
-    assert.match(tabs, /available\s*\?\s*\[\.\.\.tabs, \{ id: ACCOUNT_COMMENTS_TAB_ID, label: 'Comentarios', count: comments\?\.openAlertCount/);
+  it('pestañas Árbol (sólo si hay empresas relacionadas, dueña 04-12) y Comentarios (sólo con la 168)', () => {
+    assert.match(page, /<AccountPageTabs\s+accountId=\{account\.id\}/);
+    assert.match(tabs, /useCorporateTreeTab\(\{ accountId \}\)/);
+    assert.match(tabs, /treeVisible \? \[\{ id: ACCOUNT_TREE_TAB_ID, label: 'Árbol' \}\]/);
+    assert.match(tabs, /<CorporateTreeTabContent state=\{corporateTree\.state\} \/>/);
+    assert.match(tabs, /available \? \[\{ id: ACCOUNT_COMMENTS_TAB_ID, label: 'Comentarios', count: comments\?\.openAlertCount/);
     assert.match(tabs, /<RecordCommentsPanel target="account"/);
   });
 

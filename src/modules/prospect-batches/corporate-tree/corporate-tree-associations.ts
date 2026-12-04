@@ -10,6 +10,7 @@ import {
   normalizeTreeName,
   type CorporateTreeRelation,
 } from './corporate-tree-types';
+import type { CorporateTreeHubSpotFamily } from './corporate-tree-hubspot-family';
 
 export type CorporateTreeRelationshipRecord = {
   batch_id: string;
@@ -56,9 +57,9 @@ export type CorporateTreeView = {
 };
 
 export type CorporateTreeAssociationsResponse =
-  | { available: true; trees: CorporateTreeView[] }
+  | { available: true; trees: CorporateTreeView[]; hubspot?: CorporateTreeHubSpotFamily }
   /** La tabla no está (migración 148 sin aplicar) o no se pudo leer. */
-  | { available: false; trees: [] };
+  | { available: false; trees: []; hubspot?: CorporateTreeHubSpotFamily };
 
 /** Una empresa del lote del árbol, para vincularla con su asociación. */
 export type CorporateTreeBatchCandidateRef = {

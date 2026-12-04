@@ -27,7 +27,7 @@ import { getAccountById, getAccountAudit, getActiveUsers, refreshAccountFromHubS
 import { getContactsByAccount, getContactsSummary } from '@/modules/contacts/actions';
 import { getContactEnrichmentRunsByAccountId } from '@/modules/contact-enrichment/account-run-history-actions';
 import { AccountAgentsRunHistory } from '@/components/contact-enrichment/account-agents-run-history';
-import { CandidateCorporateTreeTab } from '@/components/prospect-batches/corporate-tree/candidate-corporate-tree-tab';
+import { CorporateTreeTabContent, useCorporateTreeTab } from '@/components/prospect-batches/corporate-tree/candidate-corporate-tree-tab';
 import type { AccountContactEnrichmentRun } from '@/modules/contact-enrichment/account-run-history-types';
 import {
   PIPELINE_STATUS_LABELS,
@@ -42,7 +42,6 @@ import type { Contact, ContactsSummary } from '@/modules/contacts/types';
 import { AccountDetailActions } from './account-detail-actions';
 import { AccountOwnerHubSpotNotice } from './account-owner-hubspot-notice';
 import { AccountRumboActions } from './account-rumbo-actions';
-import { HubSpotCompanyFamilySection } from '@/components/hubspot/hubspot-company-family-section';
 import type { ContactEnrichmentInitialCompany } from '@/components/contact-enrichment/contact-enrichment-drawer';
 import { ContactsTab } from '@/components/contacts/contacts-tab';
 import { ContactDetailSheet } from '@/components/contacts/contact-detail-sheet';
@@ -179,6 +178,8 @@ export function AccountDetailSheet({
   // Comentarios: complementarios. Sin la 168 aplicada, `available` es falso y
   // el panel queda como antes.
   const comments = useRecordComments('account', open ? accountId : null);
+  // «Árbol» sólo si hay empresas relacionadas (búsquedas en árbol o asociadas en HubSpot).
+  const corporateTree = useCorporateTreeTab({ accountId: open ? accountId : null });
   const [commentPreset, setCommentPreset] = React.useState<CommentComposerPreset | null>(null);
   const openComments = React.useCallback(
     (fieldKey: RecordCommentFieldKey, fieldValue?: string | null) => {
@@ -417,7 +418,9 @@ export function AccountDetailSheet({
                     <TabsTrigger value={FIRST_CALL_TAB_ID}><PhoneCall className="h-4 w-4" /> Primer contacto</TabsTrigger>
                     <TabsTrigger value="actividad"><Activity className="h-4 w-4" /> Actividad</TabsTrigger>
                     <TabsTrigger value="agentes"><Rumbo className="h-4 w-4" /> Rumbo</TabsTrigger>
-                    <TabsTrigger value="asociaciones"><GitBranch className="h-4 w-4" /> Árbol</TabsTrigger>
+                    {corporateTree.visible && (
+                      <TabsTrigger value="asociaciones"><GitBranch className="h-4 w-4" /> Árbol</TabsTrigger>
+                    )}
                     {comments.available && (
                       <TabsTrigger value={COMMENTS_TAB_ID}>
                         <MessageSquare className="h-4 w-4" /> Comentarios
@@ -580,15 +583,8 @@ export function AccountDetailSheet({
                   </TabsContent>
 
                   {/* AGENT1-CORPORATE-TREE-4 — su árbol: grupo, filiales y otros países. */}
-                  <TabsContent value="asociaciones" className="space-y-6">
-                    <CandidateCorporateTreeTab key={data.account.id} accountId={data.account.id} />
-                    {/* Feedback 04-12: también el árbol que ya está en HubSpot (matriz y filiales). */}
-                    {/^\d{1,20}$/.test(data.account.hubspot_company_id ?? '') && (
-                      <HubSpotCompanyFamilySection
-                        hubspotCompanyId={data.account.hubspot_company_id}
-                        root={{ name: data.account.name, domain: data.account.domain, countryCode: data.account.country_code, accountId: data.account.id }}
-                      />
-                    )}
+                  <TabsContent value="asociaciones">
+                    <CorporateTreeTabContent state={corporateTree.state} />
                   </TabsContent>
 
                   {/* Comentarios y alertas (168): de la empresa y de sus contactos */}
