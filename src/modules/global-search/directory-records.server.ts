@@ -19,7 +19,6 @@ import {
   accountOrFilter,
   contactMatchRank,
   contactOrFilter,
-  otherOwnerNote,
   rankMatches,
   type DirectoryAccountRow,
   type DirectoryContactRow,
@@ -76,9 +75,10 @@ export async function accountDirectoryHits(query: string, rawQuery: string = que
         kind: 'account' as const,
         id: row.id,
         title: row.name,
-        meta: [...meta, otherOwnerNote(row.owner_id ? names.get(row.owner_id) : null)],
+        meta,
         keywords: compact([row.domain]),
         locked: true,
+        lockedOwnerName: row.owner_id ? names.get(row.owner_id) ?? null : null,
       };
     }
     return {
@@ -114,9 +114,10 @@ export async function contactDirectoryHits(query: string, rawQuery: string = que
         kind: 'contact' as const,
         id: row.id,
         title: row.full_name,
-        meta: compact([account?.name, otherOwnerNote(account?.owner_id ? names.get(account.owner_id) : null)]),
+        meta: compact([account?.name]),
         keywords: [],
         locked: true,
+        lockedOwnerName: account?.owner_id ? names.get(account.owner_id) ?? null : null,
       };
     }
     return {

@@ -11,7 +11,6 @@ import {
   accountOrFilter,
   contactMatchRank,
   contactOrFilter,
-  otherOwnerNote,
   rankMatches,
   type DirectoryAccountRow,
   type DirectoryContactRow,
@@ -147,10 +146,5 @@ describe('orden y aviso', () => {
   it('lo más seguro primero y tope', () => {
     const ranked = rankMatches(['nombre', 'id', 'nada', 'nit'], (r) => ({ id: 0, nit: 1, nombre: 3 } as Record<string, 0 | 1 | 3>)[r] ?? null, 2);
     assert.deepEqual(ranked, ['id', 'nit']);
-  });
-
-  it('lo que lleva otra persona dice quién', () => {
-    assert.equal(otherOwnerNote('Carla Pía'), 'En SellUp la lleva Carla Pía');
-    assert.equal(otherOwnerNote(null), 'En SellUp la lleva otra persona');
   });
 });

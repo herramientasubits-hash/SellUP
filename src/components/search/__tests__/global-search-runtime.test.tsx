@@ -153,6 +153,31 @@ describe('GlobalSearch — registros', () => {
     await waitFor(() => assert.equal(screen.queryByRole('dialog'), null));
   });
 
+  // Vendedores 04-12 (Grupo Mariposa): lo de otro vendedor se lee normal y dice de quién es.
+  it('lo que lleva otra persona dice por qué no se abre, y no se abre', async () => {
+    open({
+      loadObjects: async () => [
+        {
+          id: 'account-m1',
+          title: 'Grupo Mariposa',
+          meta: ['Alimentos'],
+          group: 'Empresas',
+          disabled: true,
+          lockedReason: 'No puedes verla porque es de Rosario Díaz',
+        },
+      ],
+    });
+    type('mariposa');
+    const row = await screen.findByRole('option', { name: /Grupo Mariposa/ });
+    assert.ok(within(row).getByText('No puedes verla porque es de Rosario Díaz'));
+    assert.equal(within(row).queryByText('Abrir'), null);
+    assert.equal(row.getAttribute('data-locked'), 'true');
+    assert.match(row.className, /data-\[disabled=true\]:opacity-100/);
+    fireEvent.click(row);
+    assert.deepEqual(pushed, []);
+    assert.ok(screen.getByRole('dialog'));
+  });
+
   it('mientras llegan, avisa de que está buscando', async () => {
     let release: (items: SearchObjectItem[]) => void = () => {};
     const pending = () => new Promise<SearchObjectItem[]>((resolve) => { release = resolve; });

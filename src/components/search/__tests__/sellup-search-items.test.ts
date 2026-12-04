@@ -6,7 +6,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { SELLUP_RECORD_GROUPS, isSameListView, sellUpRecordTarget, sellUpSearchItems } from '../sellup-search-items';
+import { SELLUP_RECORD_GROUPS, isSameListView, lockedRecordReason, sellUpRecordTarget, sellUpSearchItems } from '../sellup-search-items';
 import { normalizeRecordsQuery, foldedIncludes } from '@/modules/global-search/types';
 import {
   CANDIDATE_REVIEW_OPEN_EVENT,
@@ -111,9 +111,9 @@ describe('empresas y contactos de SellUp en la búsqueda general', () => {
     assert.deepEqual(opened, ['account:acc-1']);
   });
 
-  it('lo que lleva otra persona se ve, sin enlace', () => {
+  it('lo que lleva otra persona se ve, sin enlace, y dice por qué', () => {
     const item = itemFor(
-      { kind: 'contact', id: 'c-1', title: 'Ana', meta: ['Sportium', 'En SellUp la lleva Carla'], keywords: [], locked: true },
+      { kind: 'contact', id: 'c-1', title: 'Ana', meta: ['Sportium'], keywords: [], locked: true, lockedOwnerName: 'Carla Pía' },
       () => assert.fail('no se abre'),
       () => assert.fail('no se abre'),
     );
@@ -121,6 +121,25 @@ describe('empresas y contactos de SellUp en la búsqueda general', () => {
     assert.equal(item.disabled, true);
     assert.equal(item.href, undefined);
     assert.equal(item.onSelect, undefined);
-    assert.equal(item.actionLabel, 'Sin acceso');
+    assert.equal(item.lockedReason, 'No puedes verlo porque su empresa es de Carla Pía');
+  });
+
+  // Vendedores 04-12 (Grupo Mariposa): no gris y mudo, sino «no puedes verla porque es de …».
+  it('una empresa de otro vendedor dice de quién es', () => {
+    const item = itemFor(
+      { kind: 'account', id: 'acc-9', title: 'Grupo Mariposa', meta: ['Alimentos', 'GT'], keywords: [], locked: true, lockedOwnerName: 'Rosario Díaz' },
+      () => assert.fail('no se abre'),
+      () => assert.fail('no se abre'),
+    );
+    assert.equal(item.group, 'Empresas');
+    assert.equal(item.disabled, true);
+    assert.equal(item.lockedReason, 'No puedes verla porque es de Rosario Díaz');
+    assert.deepEqual(item.meta, ['Alimentos', 'GT']);
+  });
+
+  it('sin nombre del responsable dice «otra persona»', () => {
+    assert.equal(lockedRecordReason('account', null), 'No puedes verla porque es de otra persona');
+    assert.equal(lockedRecordReason('account', '  '), 'No puedes verla porque es de otra persona');
+    assert.equal(lockedRecordReason('contact', undefined), 'No puedes verlo porque su empresa es de otra persona');
   });
 });

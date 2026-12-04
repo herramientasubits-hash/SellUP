@@ -98,8 +98,15 @@ function groupOf(hit: SellUpRecordHit): string {
 
 const ICON = { account: Building2, contact: UserIcon, prospect: Building2, discarded_company: Building2, search: Search, contact_candidate: UserIcon } as const;
 
-/** Lo que no se puede abrir (lo lleva alguien fuera del alcance): se ve, sin enlace. */
-const LOCKED_ACTION_LABEL = 'Sin acceso';
+/**
+ * Lo que no se puede abrir porque lo lleva alguien fuera del alcance (vendedores 04-12,
+ * caso Grupo Mariposa: «que diga no puedes verlo porque es de …», no gris y mudo).
+ */
+export function lockedRecordReason(kind: SellUpRecordHit['kind'], ownerName: string | null | undefined): string {
+  const owner = ownerName?.trim() || 'otra persona';
+  if (kind === 'contact') return `No puedes verlo porque su empresa es de ${owner}`;
+  return `No puedes verla porque es de ${owner}`;
+}
 
 export function sellUpSearchItem(hit: SellUpRecordHit, open: OpenSellUpRecord, openDrawer?: OpenSellUpDrawer): SearchObjectItem {
   // Mismo `id` que las empresas y contactos ya cargados: no salen dos veces.
@@ -111,7 +118,7 @@ export function sellUpSearchItem(hit: SellUpRecordHit, open: OpenSellUpRecord, o
     icon: ICON[hit.kind],
     group: groupOf(hit),
   };
-  if (hit.locked) return { ...base, disabled: true, actionLabel: LOCKED_ACTION_LABEL };
+  if (hit.locked) return { ...base, disabled: true, lockedReason: lockedRecordReason(hit.kind, hit.lockedOwnerName) };
   const target = sellUpRecordTarget(hit);
   // Una empresa o un contacto se abre en su ficha lateral (dueña 17-11), no en su página.
   const drawerKind = hit.kind === 'account' || hit.kind === 'contact' ? hit.kind : null;
