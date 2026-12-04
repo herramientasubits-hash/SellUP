@@ -86,7 +86,8 @@ const columnListSchema = z.array(z.string().max(IMPORT_FIELD_MAX_LENGTH.short)).
 const countSchema = z.number().int().min(0).max(100_000);
 
 export const importBatchInputSchema = z.object({
-  import_type: z.enum(['paste', 'csv', 'xlsx']),
+  // A1-NAME-SEARCH-1 — `name_search`: empresas que Rumbo identificó por su nombre.
+  import_type: z.enum(['paste', 'csv', 'xlsx', 'name_search']),
   candidates: z
     .array(importCandidateSchema)
     .min(1, 'No hay filas para importar.')

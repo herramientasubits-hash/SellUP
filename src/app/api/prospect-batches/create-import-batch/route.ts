@@ -60,6 +60,11 @@ import {
   type ImportCandidateInsertRow,
 } from '@/server/prospect-batches/import-candidate-bulk-insert';
 import { checkCapability } from '@/modules/access/capabilities.server';
+import {
+  NAME_SEARCH_ORIGIN,
+  NAME_SEARCH_SOURCE_LABEL,
+  buildNameSearchBatchName,
+} from '@/modules/prospect-batches/name-search/name-search';
 
 // AGENT1-AUDIT-WS5-IMPORT-DEADLINE-1 — 500 filas (inserción + validación con
 // búsqueda de NIT y HubSpot + rescate en `after()`) no caben en el límite por
@@ -396,16 +401,24 @@ export async function POST(request: NextRequest) {
     // AGENT1-CUT4-B1 § 8 — la metadata y el nombre del lote se nombran para poder
     // ALIMENTAR al clasificador canónico con la forma real del lote. Su contenido
     // no cambia: son exactamente las mismas claves y los mismos valores.
-    const batchName = `Importación externa · ${dateLabel}`;
+    // A1-NAME-SEARCH-1 — «Empresas por nombre» (Rumbo) entra por este MISMO camino;
+    // sólo cambian el nombre y la etiqueta del lote.
+    const isNameSearch = input.import_type === 'name_search';
+    const batchName = isNameSearch
+      ? buildNameSearchBatchName(input.candidates.map((c) => c.company_name), dateLabel)
+      : `Importación externa · ${dateLabel}`;
     const batchMetadata = {
       import_type: input.import_type,
+      ...(isNameSearch
+        ? { search_origin: NAME_SEARCH_ORIGIN, searched_names: input.candidates.map((c) => c.company_name) }
+        : {}),
       imported_rows_count: input.total_rows,
       valid_rows_count: input.valid_rows,
       invalid_rows_count: input.invalid_rows,
       warning_rows_count: input.warning_rows,
       recognized_columns: input.recognized_columns,
       unrecognized_columns: input.unrecognized_columns,
-      source_label: 'Importación externa',
+      source_label: isNameSearch ? NAME_SEARCH_SOURCE_LABEL : 'Importación externa',
       created_from_external_research: true,
       enrichment_auto_run: false,
       hubspot_sync_on_import: false,
@@ -422,7 +435,9 @@ export async function POST(request: NextRequest) {
       .from('prospect_batches')
       .insert({
         name: batchName,
-        description: 'Candidatos cargados manualmente o desde archivo externo.',
+        description: isNameSearch
+          ? 'Empresas que Rumbo buscó por su nombre.'
+          : 'Candidatos cargados manualmente o desde archivo externo.',
         country: batchCountry,
         country_code: batchCountryCode,
         industry: batchIndustry,
