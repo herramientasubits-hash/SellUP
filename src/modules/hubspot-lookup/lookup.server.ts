@@ -26,6 +26,7 @@ import {
   readHubSpotActivity,
   readHubSpotCompany,
   readHubSpotCompanyContacts,
+  readHubSpotCompanyFamily,
   readHubSpotContact,
   readHubSpotRecordProperties,
   resolveHubSpotOwnerNames,
@@ -37,6 +38,7 @@ import type {
   HubSpotActivityLookupResult,
   HubSpotCompanyHit,
   HubSpotCompanyLookupResult,
+  HubSpotCompanyFamilyResult,
   HubSpotContactHit,
   HubSpotContactLookupResult,
   HubSpotLookupUnavailable,
@@ -133,6 +135,26 @@ export async function lookupHubSpotCompany(hubspotCompanyId: unknown): Promise<H
     return { status: 'ok', company: hit, contacts: contactList, portalId };
   } catch (error) {
     return lookupUnavailable(error, 'empresa');
+  }
+}
+
+/** Feedback 04-12 — matriz y filiales de la empresa en HubSpot (pestaña «Árbol»). */
+export async function lookupHubSpotCompanyFamily(hubspotCompanyId: unknown): Promise<HubSpotCompanyFamilyResult> {
+  if (!isHubSpotObjectId(hubspotCompanyId)) return { status: 'not_found' };
+  try {
+    const family = await readHubSpotCompanyFamily(hubspotCompanyId);
+    if (!family) return { status: 'not_found' };
+    const all = [...(family.parent ? [family.parent] : []), ...family.children];
+    const [hits, portalId] = await Promise.all([companyHits(all), portalIdOrNull()]);
+    const byId = new Map(hits.map((hit) => [hit.id, hit]));
+    return {
+      status: 'ok',
+      parent: family.parent ? byId.get(family.parent.id) ?? null : null,
+      children: family.children.map((c) => byId.get(c.id)).filter((h): h is HubSpotCompanyHit => !!h),
+      portalId,
+    };
+  } catch (error) {
+    return lookupUnavailable(error, 'familia de la empresa');
   }
 }
 

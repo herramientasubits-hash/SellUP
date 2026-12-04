@@ -65,7 +65,7 @@ export function CandidateCorporateTreeTab({ candidateId, accountId }: { candidat
   if (state.data.trees.length === 0) {
     return (
       <p className="text-sm text-muted-foreground">
-        Esta empresa todavía no tiene empresas asociadas. Para buscarlas, usa «Buscar en árbol» en el menú de su fila.
+        Rumbo todavía no buscó el árbol de esta empresa. Para buscarlo, usa «Buscar con Rumbo IA» → «Buscar su árbol».
       </p>
     );
   }

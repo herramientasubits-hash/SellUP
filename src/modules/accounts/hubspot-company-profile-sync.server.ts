@@ -20,6 +20,9 @@ import {
 } from './hubspot-company-profile-mapping';
 import { buildHubSpotOwnerSnapshot } from './account-owner-hubspot';
 import { safeAccountDomain, sameDomainList } from './account-domain-filter';
+import { loadHubSpotActivityOwner } from './account-owner-recent-activity.server';
+import { decideActivityOwnerChange } from './account-owner-recent-activity';
+import { isAccountOwnerFromActivityEnabled } from '@/lib/feature-flags.server';
 
 export type HubSpotAccountProfileLoad =
   | { status: 'found'; mapping: HubSpotCompanyProfileMapping; hubspotOwnerUserId: string | null }
@@ -168,10 +171,27 @@ export async function syncAccountFromHubSpotProfile(
     ? await loadHubSpotAccountProfile(admin, input.hubspotCompanyId)
     : null;
   const profile = load?.status === 'found' ? load : null;
-  const { patch, ownerSource } = buildAccountProfileUpdate(account, profile, input.searcherUserId, {
+  const decided = buildAccountProfileUpdate(account, profile, input.searcherUserId, {
     ownerIsProvisional: input.ownerIsProvisional === true,
     ignoreHubSpotOwner: input.ignoreHubSpotOwner === true,
   });
+  // Regla comercial 04-12: quien trabajó la empresa en HubSpot en los últimos 3 meses manda
+  // sobre el dueño que figura allí. Se guarda siempre; sólo cambia el responsable con la
+  // bandera. Una empresa LIBRE tomada (`ignoreHubSpotOwner`) queda con quien la tomó.
+  const activityOwner =
+    profile && input.hubspotCompanyId && input.ignoreHubSpotOwner !== true
+      ? await loadHubSpotActivityOwner(admin, input.hubspotCompanyId, input.nowIso)
+      : null;
+  const ownerChange = decideActivityOwnerChange({
+    currentOwnerId: decided.patch.owner_id ?? account.owner_id,
+    activity: activityOwner
+      ? { hubspotOwnerId: activityOwner.hubspot_owner_id, count: activityOwner.count, total: activityOwner.total, lastActivityAt: activityOwner.last_activity_at }
+      : null,
+    activityOwnerUserId: activityOwner?.sellup_user_id ?? null,
+  });
+  const byActivity = ownerChange.change && isAccountOwnerFromActivityEnabled() ? ownerChange.ownerId : null;
+  const patch = byActivity ? { ...decided.patch, owner_id: byActivity } : decided.patch;
+  const ownerSource: AccountOwnerSource | null = byActivity ? 'recent_activity' : decided.ownerSource;
   const columns = Object.keys(patch);
 
   // ACCOUNT-OWNER-HUBSPOT-NOTICE-1 — con la ficha de HubSpot leída se guarda quién es el dueño
@@ -206,6 +226,7 @@ export async function syncAccountFromHubSpotProfile(
           owner_source: ownerSource,
         },
         ...(hubspotOwner ? { hubspot_owner: hubspotOwner } : {}),
+        ...(activityOwner ? { hubspot_activity_owner: activityOwner } : {}),
         // De dónde salió el responsable: sólo cuando esta sincronización lo eligió.
         ...(ownerSource ? { owner_origin: { source: ownerSource, decided_at: input.nowIso } } : {}),
       },

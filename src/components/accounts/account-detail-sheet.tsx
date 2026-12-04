@@ -41,12 +41,12 @@ import {
 import type { Contact, ContactsSummary } from '@/modules/contacts/types';
 import { AccountDetailActions } from './account-detail-actions';
 import { AccountOwnerHubSpotNotice } from './account-owner-hubspot-notice';
-import { AccountEnrichContactsButton } from './account-enrich-contacts-button';
+import { AccountRumboActions } from './account-rumbo-actions';
+import { HubSpotCompanyFamilySection } from '@/components/hubspot/hubspot-company-family-section';
 import type { ContactEnrichmentInitialCompany } from '@/components/contact-enrichment/contact-enrichment-drawer';
 import { ContactsTab } from '@/components/contacts/contacts-tab';
 import { ContactDetailSheet } from '@/components/contacts/contact-detail-sheet';
 import { getFirstCallState, type FirstCallState } from '@/modules/speech/actions';
-import { FirstCallLauncher } from '@/components/first-call/first-call-launcher';
 import { FIRST_CONTACT_RUN_SETTLED_EVENT } from '@/modules/speech/first-contact-runs-client';
 import { FirstCallTab, hasFreshBrief, toFirstCallContactOptions } from '@/components/first-call/first-call-tab';
 import type { FirstContactLaunchRequest } from '@/components/first-call/first-call-launcher';
@@ -360,21 +360,10 @@ export function AccountDetailSheet({
                 archived={Boolean(data.account.archived_at)}
                 canEdit={canEdit}
               />
-              {firstCallOffered && (
-                <FirstCallLauncher
-                  accountId={data.account.id}
-                  accountName={data.account.name}
-                  contacts={toFirstCallContactOptions(data.contacts)}
-                  hasFreshBrief={data.freshBrief}
-                  prepared={data.firstCall.packs.some((p) => p.status !== 'failed' && p.status !== 'discarded')}
-                  onDone={() => afterFirstCall(data.account.id, true)}
-                  onViewResult={() => setTab(FIRST_CALL_TAB_ID)}
-                  onRequestOpen={onRequestFirstContact}
-                />
-              )}
-              <AccountEnrichContactsButton
-                variant={firstCallOffered ? 'outline' : 'default'}
-                preloadedCompany={{
+              {/* Feedback 04-12: un solo «Buscar con Rumbo IA» (contactos, primer contacto,
+                  árbol, competidores, proveedores) con el estado de lo que corre. */}
+              <AccountRumboActions
+                company={{
                   name: data.account.name,
                   domain: data.account.domain,
                   country: data.account.country,
@@ -382,8 +371,15 @@ export function AccountDetailSheet({
                   sellupAccountId: data.account.id,
                   hubspotCompanyId: data.account.hubspot_company_id,
                 }}
-                disabled={data.account.pipeline_status === 'archived'}
-                onRequestOpen={onRequestEnrich}
+                archived={data.account.pipeline_status === 'archived'}
+                firstCallEnabled={firstCallOffered}
+                contacts={toFirstCallContactOptions(data.contacts)}
+                hasFreshBrief={data.freshBrief}
+                prepared={data.firstCall.packs.some((p) => p.status !== 'failed' && p.status !== 'discarded')}
+                onFirstCallDone={() => afterFirstCall(data.account.id, true)}
+                onViewFirstCallResult={() => setTab(FIRST_CALL_TAB_ID)}
+                onRequestEnrich={onRequestEnrich}
+                onRequestFirstContact={onRequestFirstContact}
               />
             </div>
           ) : undefined
@@ -584,8 +580,15 @@ export function AccountDetailSheet({
                   </TabsContent>
 
                   {/* AGENT1-CORPORATE-TREE-4 — su árbol: grupo, filiales y otros países. */}
-                  <TabsContent value="asociaciones">
+                  <TabsContent value="asociaciones" className="space-y-6">
                     <CandidateCorporateTreeTab key={data.account.id} accountId={data.account.id} />
+                    {/* Feedback 04-12: también el árbol que ya está en HubSpot (matriz y filiales). */}
+                    {/^\d{1,20}$/.test(data.account.hubspot_company_id ?? '') && (
+                      <HubSpotCompanyFamilySection
+                        hubspotCompanyId={data.account.hubspot_company_id}
+                        root={{ name: data.account.name, domain: data.account.domain, countryCode: data.account.country_code, accountId: data.account.id }}
+                      />
+                    )}
                   </TabsContent>
 
                   {/* Comentarios y alertas (168): de la empresa y de sus contactos */}

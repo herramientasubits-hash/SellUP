@@ -15,6 +15,9 @@ import {
   AGENT_CHAT_RUNS_VIEW,
   AGENT_CHAT_VIEW_PARAM,
   type AgentChatOpenCompetitorsDetail,
+  type AgentChatReferencePrefill,
+  normalizeReferencePrefill,
+  readReferencePrefillParams,
   type AgentChatOpenRunsDetail,
 } from '@/modules/prospect-batches/agent-runs/agent-chat-events';
 import { Tabs, TabsBadge, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -357,7 +360,8 @@ export function GenerateAIBatchDrawer({ experience = 'unavailable', unavailableK
   // que ESTE chat tiene en vuelo; `viewRunId`, la que se abrió desde el centro.
   const [wizardKey, setWizardKey] = React.useState(0);
   // «Buscar competidores» desde una cuenta: la conversación nueva arranca con ella.
-  const [competitorPrefillAccountId, setCompetitorPrefillAccountId] = React.useState<string | null>(null);
+  // Feedback 04-12: también proveedores, y también por nombre (empresa de HubSpot).
+  const [referencePrefill, setReferencePrefill] = React.useState<AgentChatReferencePrefill | null>(null);
   const [wizardRunId, setWizardRunId] = React.useState<string | null>(null);
   const [viewRunId, setViewRunId] = React.useState<string | null>(null);
   // La búsqueda que quedó en segundo plano al pulsar «+»: se avisa arriba del chat nuevo.
@@ -424,10 +428,11 @@ export function GenerateAIBatchDrawer({ experience = 'unavailable', unavailableK
     if (!isChatWizard) return undefined;
     const onOpenCompetitors = (event: Event) => {
       const detail = (event as CustomEvent<AgentChatOpenCompetitorsDetail>).detail;
-      if (!detail?.accountId) return;
+      const prefill = normalizeReferencePrefill(detail?.prefill ?? { mode: 'competitors', accountId: detail?.accountId });
+      if (!detail || !prefill) return;
       detail.handled = true;
       setChatView('chat');
-      setCompetitorPrefillAccountId(detail.accountId);
+      setReferencePrefill(prefill);
       setWizardKey((key) => key + 1);
       requestOpen();
     };
@@ -445,6 +450,20 @@ export function GenerateAIBatchDrawer({ experience = 'unavailable', unavailableK
     window.history.replaceState(window.history.state, '', url.toString());
     // eslint-disable-next-line react-hooks/set-state-in-effect -- abrir una vez al llegar con el parámetro
     setChatView('runs');
+    requestOpen();
+  }, [isChatWizard, requestOpen]);
+
+  // Llegada con una búsqueda armada (`?rumboBuscar=competitors|suppliers&…`, desde una
+  // ficha que no tiene el asistente montado): conversación nueva con esa referencia.
+  React.useEffect(() => {
+    if (!isChatWizard) return;
+    const { prefill, rest } = readReferencePrefillParams(window.location.search);
+    if (!prefill) return;
+    window.history.replaceState(window.history.state, '', `${window.location.pathname}${rest}`);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- abrir una vez al llegar con el parámetro
+    setChatView('chat');
+    setReferencePrefill(prefill);
+    setWizardKey((key) => key + 1);
     requestOpen();
   }, [isChatWizard, requestOpen]);
 
@@ -781,8 +800,8 @@ export function GenerateAIBatchDrawer({ experience = 'unavailable', unavailableK
             <ProspectChatWizard
               key={wizardKey}
               ref={wizardRef}
-              initialCompetitorAccountId={competitorPrefillAccountId}
-              onCompetitorPrefillConsumed={() => setCompetitorPrefillAccountId(null)}
+              initialReferencePrefill={referencePrefill}
+              onReferencePrefillConsumed={() => setReferencePrefill(null)}
               onRestartAvailabilityChange={setWizardCanRestart}
               onRunningChange={setWizardRunId}
               catalog={catalog}

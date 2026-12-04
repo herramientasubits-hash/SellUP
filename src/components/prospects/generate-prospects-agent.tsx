@@ -7,7 +7,10 @@ import { RUMBO_ACTION_LABELS } from '@/components/ai/rumbo-labels';
 
 import { RailScreenActions, type RailActionSpec } from '@/components/action-rail';
 
+import { ImportCandidatesDrawer } from '@/components/prospect-batches/import-candidates-drawer';
+
 import { ControlledPanelSlot, type ControllablePanelProps } from './controlled-panel-slot';
+import { buildImportFileAction } from './import-file-action';
 
 export type { ControllablePanelProps };
 
@@ -73,14 +76,29 @@ export function useGenerateProspectsAgentAction(isGenerateAvailable: boolean, on
  * el agente de IA («Descartadas»): lo declara a la barra y monta su asistente,
  * controlado desde aquí.
  */
-export function GenerateProspectsAgentActions({ generateDrawer, isGenerateAvailable }: GenerateProspectsAgent) {
-  const [isOpen, setIsOpen] = React.useState(false);
-  const agent = useGenerateProspectsAgentAction(isGenerateAvailable, () => setIsOpen(true));
+/**
+ * Con `canImport` suma «Importar archivo» (siempre a mano, feedback 04-12):
+ * lo usa Descartadas, que no tenía cómo traer un archivo.
+ */
+export function GenerateProspectsAgentActions({
+  generateDrawer,
+  isGenerateAvailable,
+  canImport = false,
+}: GenerateProspectsAgent & { canImport?: boolean }) {
+  const [openPanel, setOpenPanel] = React.useState<'generate' | 'import' | null>(null);
+  const agent = useGenerateProspectsAgentAction(isGenerateAvailable, () => setOpenPanel('generate'));
+  const actions = React.useMemo<readonly RailActionSpec[]>(
+    () => (canImport ? [buildImportFileAction(() => setOpenPanel('import'))] : NO_ACTIONS),
+    [canImport],
+  );
+  const closeIf = (panel: 'generate' | 'import') => (isOpen: boolean) =>
+    setOpenPanel((current) => (isOpen ? panel : current === panel ? null : current));
 
   return (
     <>
-      <RailScreenActions actions={NO_ACTIONS} agent={agent} isBlocked={isOpen} />
-      <ControlledPanelSlot panel={generateDrawer} open={isOpen} onOpenChange={setIsOpen} />
+      <RailScreenActions actions={actions} agent={agent} isBlocked={openPanel !== null} />
+      <ControlledPanelSlot panel={generateDrawer} open={openPanel === 'generate'} onOpenChange={closeIf('generate')} />
+      {canImport && <ImportCandidatesDrawer open={openPanel === 'import'} onOpenChange={closeIf('import')} />}
     </>
   );
 }

@@ -215,6 +215,34 @@ export async function readHubSpotCompanyContacts(companyId: string): Promise<Hub
     .sort((a, b) => a.fullName.localeCompare(b.fullName, 'es'));
 }
 
+/** Tope de empresas de la familia que se leen (matriz + filiales asociadas). */
+const HUBSPOT_FAMILY_LIMIT = 60;
+
+export interface HubSpotCompanyFamily {
+  parent: HubSpotCompanyView | null;
+  children: HubSpotCompanyView[];
+}
+
+/**
+ * Feedback 04-12 — el árbol que ya está en HubSpot: la matriz (`hs_parent_company_id`) y las
+ * empresas asociadas (filiales). Sólo lectura. La matriz no se repite entre las filiales.
+ */
+export async function readHubSpotCompanyFamily(companyId: string): Promise<HubSpotCompanyFamily | null> {
+  const token = await requireToken();
+  const res = await hubspotGet(token, `/crm/v3/objects/companies/${encodeURIComponent(companyId)}?properties=hs_parent_company_id`);
+  if (res.status === 404) return null;
+  const self = await readJson<RawObject>(res, 'empresa');
+  const parentId = String(self.properties?.hs_parent_company_id ?? '').replace(/\D/g, '') || null;
+  const related = await associatedIds(token, 'companies', companyId, 'companies');
+  const ids = [...new Set([...(parentId ? [parentId] : []), ...related])].filter((id) => id !== companyId).slice(0, HUBSPOT_FAMILY_LIMIT);
+  const rows = await batchRead(token, 'companies', ids, HUBSPOT_LOOKUP_COMPANY_PROPERTIES);
+  const views = rows.map((r) => mapHubSpotCompany(r.id, r.properties));
+  return {
+    parent: views.find((v) => v.id === parentId) ?? null,
+    children: views.filter((v) => v.id !== parentId).sort((a, b) => a.name.localeCompare(b.name, 'es')),
+  };
+}
+
 // ── Dueños y etapas (con caché en memoria del servidor) ─────────────────────
 
 type OwnerRecord = { id?: string; userId?: number | string | null; firstName?: string | null; lastName?: string | null; email?: string | null };

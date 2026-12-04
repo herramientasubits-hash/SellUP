@@ -14,6 +14,8 @@ import { ContactsEnrichmentCTA } from '@/components/contact-enrichment/contacts-
 import { AccountsAgentChooser, type AccountsAgentFlow } from './accounts-agent-chooser';
 import { RumboIcon } from '@/components/chat';
 import { RUMBO_ACTION_LABELS } from '@/components/ai/rumbo-labels';
+import { ImportCandidatesDrawer } from '@/components/prospect-batches/import-candidates-drawer';
+import { buildImportFileAction } from '@/components/prospects/import-file-action';
 
 type InternalUserOption = React.ComponentProps<typeof CreateAccountDrawer>['users'][number];
 
@@ -28,9 +30,11 @@ interface AccountsScreenActionsProps {
   generateAgent?: GenerateProspectsAgent | null;
   /** Agente 3 encendido: «Preparar primer contacto» para cualquier empresa (la elige o la crea). */
   firstCallEnabled?: boolean;
+  /** Capacidad `importarArchivos` (servidor): «Importar archivo» siempre a mano (feedback 04-12). */
+  canImport?: boolean;
 }
 
-type OpenPanel = 'create' | 'choose' | 'generate' | 'contacts' | 'first-contact' | null;
+type OpenPanel = 'create' | 'choose' | 'generate' | 'contacts' | 'first-contact' | 'import' | null;
 
 /**
  * Lo que se puede hacer en «Empresas» sin nada marcado: crear una empresa (la
@@ -44,6 +48,7 @@ export function AccountsScreenActions({
   currentUserId = null,
   generateAgent = null,
   firstCallEnabled = false,
+  canImport = false,
 }: AccountsScreenActionsProps) {
   const [openPanel, setOpenPanel] = React.useState<OpenPanel>(null);
 
@@ -57,8 +62,9 @@ export function AccountsScreenActions({
         primary: true,
         onSelect: () => setOpenPanel('create'),
       },
+      ...(canImport ? [buildImportFileAction(() => setOpenPanel('import'))] : []),
     ],
-    [],
+    [canImport],
   );
 
   // El agente de Empresas pregunta primero qué hacer: prospectar, buscar contactos o
@@ -102,6 +108,7 @@ export function AccountsScreenActions({
       {firstCallEnabled && (
         <FirstContactOutsideLauncher open={openPanel === 'first-contact'} onOpenChange={closeIf('first-contact')} onBack={backToChooser} />
       )}
+      {canImport && <ImportCandidatesDrawer open={openPanel === 'import'} onOpenChange={closeIf('import')} />}
       <CreateAccountDrawer
         users={users}
         currentUserId={currentUserId}
