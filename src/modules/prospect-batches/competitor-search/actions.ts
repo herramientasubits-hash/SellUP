@@ -52,6 +52,11 @@ const requestSchema = z
     accountId: z.string().uuid().optional(),
     /** Tras rechazar la ficha: se arma de nuevo, sin la guardada. */
     refresh: z.boolean().optional(),
+    /**
+     * A1-NAME-SEARCH-1 — «Empresas por nombre» usa la MISMA ficha (y la misma caché):
+     * cambian sólo el aviso sin Rumbo y el paso que se registra en Uso de IA.
+     */
+    purpose: z.enum(['competitors', 'name_search']).optional(),
   })
   .strict();
 
@@ -120,11 +125,17 @@ export async function resolveCompetitorReferenceAction(
   const { internalUserId } = await requireActiveUser();
   // Sin «Claude busca empresas» la búsqueda de competidores no puede correr: no se
   // paga la ficha de una referencia que después no se podría usar.
-  if (!isAgent1ClaudeCompanySearchAutoEnabled()) {
-    return { ok: false, message: 'La búsqueda de competidores necesita a Rumbo, que no está activo en este momento.' };
-  }
   const parsed = requestSchema.safeParse(request);
   if (!parsed.success) return { ok: false, message: 'Solicitud inválida.' };
+  const isNameSearch = parsed.data.purpose === 'name_search';
+  if (!isAgent1ClaudeCompanySearchAutoEnabled()) {
+    return {
+      ok: false,
+      message: isNameSearch
+        ? 'La búsqueda por nombre necesita a Rumbo, que no está activo en este momento.'
+        : 'La búsqueda de competidores necesita a Rumbo, que no está activo en este momento.',
+    };
+  }
 
   const account = parsed.data.accountId ? await loadAccount(parsed.data.accountId) : null;
   if (parsed.data.accountId && !account) {
@@ -188,7 +199,7 @@ export async function resolveCompetitorReferenceAction(
       operation_key: REFERENCE_OPERATION_KEY,
       // Reutiliza la operación de «Claude busca empresas»: el paso se declara.
       agent_key: 'agent1',
-      agent_step: 'competidores_referencia',
+      agent_step: isNameSearch ? 'empresa_por_nombre' : 'competidores_referencia',
       model: outcome.usage.model,
       input_tokens: outcome.usage.inputTokens,
       output_tokens: outcome.usage.outputTokens,
@@ -198,7 +209,7 @@ export async function resolveCompetitorReferenceAction(
       error_code: outcome.errorCode ?? undefined,
       duration_ms: Date.now() - startedMs,
       triggered_by: internalUserId,
-      search_mode: 'competitors',
+      search_mode: isNameSearch ? 'name_search' : 'competitors',
       metadata: {
         contract_version: CLAUDE_CLASSIFIER_CONTRACT_VERSION,
         flow: 'competitor_reference',
