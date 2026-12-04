@@ -1,5 +1,6 @@
 'use server';
 
+import { structuredApprovalBlock } from './structured-approval-gate';
 import { listAssignableUsers, loadAssignmentActor, loadAssignmentTarget } from '@/modules/assignment/assignment.server';
 import {
   OUT_OF_SCOPE_MESSAGE,
@@ -1311,7 +1312,7 @@ export async function approveCandidate(
   // ── Guardia server-side: rechaza si duplicate_status bloquea la aprobación ──
   const { data: current } = await supabase
     .from('prospect_candidates')
-    .select('status, record_origin, duplicate_status, review_status')
+    .select('status, record_origin, duplicate_status, review_status, review_flags')
     .eq('id', id)
     .single();
 
@@ -1337,15 +1338,13 @@ export async function approveCandidate(
     }
   }
 
-  // Para candidatos estructurados: exigir review_status = ready_for_approval
+  // Candidatas de fuente pública: aprobar ES la revisión humana (sin «Marcar revisado»).
   const currentReviewStatus = (current as Record<string, unknown> | null)?.review_status as string | null | undefined;
-  if (currentReviewStatus !== null && currentReviewStatus !== undefined) {
-    if (currentReviewStatus !== 'ready_for_approval') {
-      throw new Error(
-        'Este candidato viene de una fuente oficial. Primero debe marcarse como listo para aprobación.'
-      );
-    }
-  }
+  const structuredBlock = structuredApprovalBlock(
+    currentReviewStatus,
+    (current as Record<string, unknown> | null)?.review_flags as string[] | null | undefined,
+  );
+  if (structuredBlock) throw new Error(structuredBlock);
   // ── Fin guardia ───────────────────────────────────────────────────────────
 
   const approveUpdates: Record<string, unknown> = {
@@ -1563,8 +1562,8 @@ export async function markCandidateDuplicateReviewedAction(
       return { ok: false, error: 'Esta acción solo aplica a candidatos de fuentes oficiales estructuradas' };
     }
 
-    if (reviewStatus !== 'ready_for_approval') {
-      return { ok: false, error: 'El candidato debe estar listo para aprobación antes de marcar duplicidad revisada' };
+    if (reviewStatus !== 'ready_for_approval' && reviewStatus !== 'needs_manual_review') {
+      return { ok: false, error: 'El candidato debe estar pendiente de revisión para marcar duplicidad revisada' };
     }
 
     if (candidate.duplicate_status !== 'unchecked') {
@@ -2505,17 +2504,16 @@ export async function approveAndConvertCandidateAction(
     }
   }
 
-  // Para candidatos estructurados: exigir review_status = ready_for_approval (o ya procesado)
+  // Candidatas de fuente pública: aprobar ES la revisión humana (sin «Marcar revisado»).
   const reviewStatus = candidate.review_status ?? null;
-  if (reviewStatus !== null && reviewStatus !== undefined) {
-    if (reviewStatus !== 'ready_for_approval' && reviewStatus !== 'approved' && reviewStatus !== 'synced_to_hubspot') {
-      return {
-        success: false,
-        sellup: { approved: false, account_created: false, status: 'failed' },
-        hubspot: { attempted: false, action: 'failed', error: 'Candidato no listo para aprobación' },
-        message: 'Este candidato viene de una fuente oficial. Primero debe marcarse como listo para aprobación.',
-      };
-    }
+  const structuredBlock = structuredApprovalBlock(reviewStatus, candidate.review_flags as string[] | null);
+  if (structuredBlock) {
+    return {
+      success: false,
+      sellup: { approved: false, account_created: false, status: 'failed' },
+      hubspot: { attempted: false, action: 'failed', error: structuredBlock },
+      message: structuredBlock,
+    };
   }
 
   const nowStr = new Date().toISOString();
@@ -5351,13 +5349,13 @@ export async function getGlobalProspectsKPIs(): Promise<ProspectsKPIs> {
         .in('status', ['needs_review', 'generated', 'normalized']),
     ),
 
-    // 2. Listos para aprobar (status in needs_review, generated, normalized AND (review_status is null or ready_for_approval) AND not blocked by exact duplicate / unchecked / insufficient data)
+    // 2. Listos para aprobar (status in needs_review, generated, normalized AND (review_status is null, ready_for_approval or needs_manual_review) AND not blocked by exact duplicate / unchecked / insufficient data)
     scoped(
       supabase
         .from('prospect_candidates')
         .select('*', { count: 'exact', head: true })
         .in('status', ['needs_review', 'generated', 'normalized'])
-        .or('review_status.is.null,review_status.eq.ready_for_approval')
+        .or('review_status.is.null,review_status.eq.ready_for_approval,review_status.eq.needs_manual_review')
         .in('duplicate_status', ['no_match', 'related_company', 'possible_duplicate']),
     ),
 
