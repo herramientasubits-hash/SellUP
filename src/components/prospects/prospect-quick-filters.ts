@@ -36,7 +36,9 @@ export function buildProspectQuickFilters(
         PENDING_REVIEW_STATUSES.includes(row.status) &&
         (row.review_status === null ||
           row.review_status === undefined ||
-          row.review_status === 'ready_for_approval') &&
+          row.review_status === 'ready_for_approval' ||
+          // Fuente pública: ya no hay «Marcar revisado» (dueña 04-12).
+          row.review_status === 'needs_manual_review') &&
         UNBLOCKED_DUPLICATE_STATUSES.includes(row.duplicate_status),
     },
     {

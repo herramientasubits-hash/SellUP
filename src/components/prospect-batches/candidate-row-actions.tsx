@@ -9,7 +9,6 @@ import {
   GitMerge,
   Loader2,
   ShieldCheck,
-  ClipboardCheck,
   RotateCcw,
   UserPlus,
   Search,
@@ -38,7 +37,6 @@ import { toast } from 'sonner';
 // Marcar duplicado SIEMPRE abren el drawer con la confirmación armada, que llama
 // a los envoltorios seguros de `@/modules/prospect-review`.
 import {
-  markCandidateReadyForApprovalAction,
   markCandidateDuplicateReviewedAction,
   rollbackCandidateAccountConversionAction,
 } from '@/modules/prospect-batches/actions';
@@ -48,6 +46,7 @@ import {
   type ProspectCandidate,
 } from '@/modules/prospect-batches/types';
 import { mensajeDeError } from '@/lib/friendly-error';
+import { structuredApprovalBlock } from '@/modules/prospect-batches/structured-approval-gate';
 
 interface CandidateRowActionsProps {
   candidate: ProspectCandidate;
@@ -103,17 +102,15 @@ export function CandidateRowActions({
   const approveBlockMessage = APPROVE_BLOCK_MESSAGES[candidate.duplicate_status];
   const isDuplicateBlocked = !!approveBlockMessage;
 
-  // Para candidatos estructurados: solo aprobar si review_status = ready_for_approval
-  const approveBlockedNotReady =
-    isStructured && statusAllowsApprove && reviewStatus !== 'ready_for_approval';
-  const canMarkReady =
-    isStructured &&
-    candidate.status === 'needs_review' &&
-    reviewStatus === 'needs_manual_review';
+  // Fuente pública (dueña 04-12): ya no hay «Marcar revisado»; quien aprueba ES la
+  // revisión humana. Sólo frenan la liquidación, la inactividad o un cierre previo.
+  const structuredBlockMessage = statusAllowsApprove
+    ? structuredApprovalBlock(reviewStatus, candidate.review_flags as string[] | null)
+    : null;
 
   const canMarkDuplicateReviewed =
     isStructured &&
-    reviewStatus === 'ready_for_approval' &&
+    (reviewStatus === 'ready_for_approval' || reviewStatus === 'needs_manual_review') &&
     candidate.duplicate_status === 'unchecked';
 
   const canDiscard = !['discarded', 'converted_to_account'].includes(candidate.status);
@@ -145,22 +142,6 @@ export function CandidateRowActions({
       router.refresh();
     } catch (err) {
       toast.error(mensajeDeError(err, 'No se pudo marcar la duplicidad como revisada'));
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  async function handleMarkReady() {
-    setLoading(true);
-    try {
-      const result = await markCandidateReadyForApprovalAction(candidate.id);
-      if (!result.ok) {
-        toast.error(result.error ?? 'Error al marcar como listo');
-        return;
-      }
-      toast.success(`"${candidate.name}" marcado como listo para aprobación`);
-    } catch (err) {
-      toast.error(mensajeDeError(err, 'No se pudo marcar como lista'));
     } finally {
       setLoading(false);
     }
@@ -200,15 +181,7 @@ export function CandidateRowActions({
               )}
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            {/* Marcar revisado — solo candidatos estructurados en needs_manual_review */}
-            {canMarkReady && (
-              <DropdownMenuItem onClick={handleMarkReady}>
-                <ClipboardCheck className="mr-2 h-3.5 w-3.5 text-primary" />
-                Marcar revisado
-              </DropdownMenuItem>
-            )}
-
-            {/* Marcar duplicidad revisada — estructurados en ready_for_approval con duplicate_status=unchecked */}
+            {/* Revisar duplicados — estructurados pendientes con duplicate_status=unchecked */}
             {canMarkDuplicateReviewed && (
               <Tooltip>
                 <TooltipTrigger>
@@ -242,7 +215,7 @@ export function CandidateRowActions({
                     {approveBlockMessage}
                   </TooltipContent>
                 </Tooltip>
-              ) : approveBlockedNotReady ? (
+              ) : structuredBlockMessage ? (
                 <Tooltip>
                   <TooltipTrigger>
                     <div>
@@ -256,7 +229,7 @@ export function CandidateRowActions({
                     </div>
                   </TooltipTrigger>
                   <TooltipContent side="left" className="max-w-60 text-center">
-                    Este candidato viene de una fuente oficial. Primero debe marcarse como listo para aprobación.
+                    {structuredBlockMessage}
                   </TooltipContent>
                 </Tooltip>
               ) : (
