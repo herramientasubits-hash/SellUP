@@ -139,6 +139,27 @@ describe('MyCreditsPanel', () => {
     assert.equal(calls, 2);
   });
 
+  it('mientras carga: esqueleto con forma de filas (anillo + líneas)', async () => {
+    let release: (v: MyCreditsResult) => void = () => {};
+    next = () => new Promise((resolve) => (release = resolve));
+    render(<panel.MyCreditsPanel />);
+    const skeleton = screen.getByRole('list', { name: 'Cargando tus créditos' });
+    assert.equal(skeleton.getAttribute('aria-busy'), 'true');
+    assert.equal(skeleton.querySelectorAll('li').length, 3);
+    release(result([row()]));
+    assert.ok(await screen.findByText('38 de 100'));
+    assert.equal(screen.queryByRole('list', { name: 'Cargando tus créditos' }), null);
+  });
+
+  it('precarga al pasar por la marca: el panel reutiliza esa misma consulta', async () => {
+    next = async () => result([row()]);
+    panel.prefetchMyCredits();
+    panel.prefetchMyCredits();
+    render(<panel.MyCreditsPanel />);
+    assert.ok(await screen.findByText('38 de 100'));
+    assert.equal(calls, 1);
+  });
+
   it('caché de 60 s: volver a abrir no consulta de nuevo', async () => {
     next = async () => result([row()]);
     const first = render(<panel.MyCreditsPanel />);
@@ -155,6 +176,7 @@ describe('«Mis créditos» vive en el menú de SellUp, no en el del avatar', ()
   it('el menú de la marca lo monta primero; el de la cuenta ya no', () => {
     const sidebar = read('src/components/layout/app-sidebar.tsx');
     assert.match(sidebar, /extra=\{\s*<>\s*<MyCreditsPanel \/>/);
+    assert.match(sidebar, /onPointerEnter: prefetchMyCredits, onFocus: prefetchMyCredits/);
     assert.doesNotMatch(read('src/components/layout/app-header.tsx'), /MyCreditsPanel|creditsSlot/);
     assert.doesNotMatch(read('src/components/layout/account-menu.tsx'), /creditsSlot/);
   });

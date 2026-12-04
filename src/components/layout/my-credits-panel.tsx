@@ -14,10 +14,40 @@ import { toneForPercent, type MyCreditsResult, type MyCreditsRow, type MyCredits
 export const MY_CREDITS_CACHE_MS = 60_000;
 
 let cache: { at: number; data: MyCreditsResult } | null = null;
+let inflight: Promise<MyCreditsResult | null> | null = null;
 
 /** Sólo para pruebas. */
 export function resetMyCreditsCache() {
   cache = null;
+  inflight = null;
+}
+
+function freshCache(): MyCreditsResult | null {
+  return cache && Date.now() - cache.at < MY_CREDITS_CACHE_MS ? cache.data : null;
+}
+
+/** Una sola consulta a la vez: la precarga y el panel comparten la misma. */
+function loadMyCredits(): Promise<MyCreditsResult | null> {
+  const hit = freshCache();
+  if (hit) return Promise.resolve(hit);
+  if (!inflight) {
+    inflight = getMyCreditUsage()
+      .then((data) => {
+        if (data) cache = { at: Date.now(), data };
+        return data;
+      })
+      .finally(() => {
+        inflight = null;
+      });
+  }
+  return inflight;
+}
+
+/** Precarga (al pasar por la marca): sin efectos si ya hay datos frescos o en camino. */
+export function prefetchMyCredits(): void {
+  loadMyCredits().catch(() => {
+    // El panel vuelve a intentarlo y enseña el error si sigue fallando.
+  });
 }
 
 const countFormat = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 0 });
@@ -50,9 +80,15 @@ const TONE_TO_STROKE: Record<MyCreditsTone, string> = {
  */
 export function UsageRing({ percent, tone, label }: { percent: number | null; tone: MyCreditsTone; label: string }) {
   const pct = percent === null ? null : Math.max(0, Math.round(percent));
+  // Arranca en cero y se llena hasta su valor al aparecer.
+  const [shown, setShown] = React.useState(false);
+  React.useEffect(() => {
+    const frame = requestAnimationFrame(() => setShown(true));
+    return () => cancelAnimationFrame(frame);
+  }, []);
   const r = 15;
   const c = 2 * Math.PI * r;
-  const arc = pct === null ? 0 : (Math.min(100, pct) / 100) * c;
+  const arc = pct === null || !shown ? 0 : (Math.min(100, pct) / 100) * c;
   return (
     <span
       role="img"
@@ -61,7 +97,7 @@ export function UsageRing({ percent, tone, label }: { percent: number | null; to
     >
       <svg viewBox="0 0 36 36" className="size-11 -rotate-90" aria-hidden>
         <circle cx="18" cy="18" r={r} fill="none" strokeWidth="3" className="stroke-border/60" />
-        {arc > 0 && (
+        {pct !== null && pct > 0 && (
           <circle
             cx="18"
             cy="18"
@@ -70,7 +106,7 @@ export function UsageRing({ percent, tone, label }: { percent: number | null; to
             strokeWidth="3"
             strokeLinecap="round"
             strokeDasharray={`${arc} ${c}`}
-            className={TONE_TO_STROKE[tone]}
+            className={cn(TONE_TO_STROKE[tone], "transition-[stroke-dasharray] duration-700 ease-out motion-reduce:transition-none")}
           />
         )}
       </svg>
@@ -176,6 +212,25 @@ export function MyCreditsList({ data }: { data: MyCreditsResult }) {
   );
 }
 
+const SKELETON_ROWS = 3;
+
+/** Mientras carga: filas con la misma forma (anillo + dos líneas), sin saltos al llegar. */
+export function MyCreditsSkeleton() {
+  return (
+    <ul aria-busy="true" aria-label="Cargando tus créditos" className="flex flex-col gap-0.5">
+      {Array.from({ length: SKELETON_ROWS }, (_, i) => (
+        <li key={i} className="flex items-center gap-2.5 px-2.5 py-2">
+          <Skeleton className="size-11 shrink-0 rounded-full" />
+          <span className="flex min-w-0 flex-1 flex-col gap-1.5">
+            <Skeleton className="h-3.5 w-24" />
+            <Skeleton className="h-3 w-32" />
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /**
  * «Mis créditos · {mes}» dentro del menú de SellUp (la marca). Se monta al abrir
  * el menú y consulta en ese momento; un fallo aquí no tumba el menú.
@@ -183,21 +238,19 @@ export function MyCreditsList({ data }: { data: MyCreditsResult }) {
 export function MyCreditsPanel() {
   const [state, setState] = React.useState<
     { status: "loading" } | { status: "error" } | { status: "ready"; data: MyCreditsResult }
-  >(() =>
-    cache && Date.now() - cache.at < MY_CREDITS_CACHE_MS
-      ? { status: "ready", data: cache.data }
-      : { status: "loading" },
-  );
+  >(() => {
+    const hit = freshCache();
+    return hit ? { status: "ready", data: hit } : { status: "loading" };
+  });
 
   // Sólo pone estado DESPUÉS de la consulta: el «cargando» inicial ya viene del useState.
   const fetchUsage = React.useCallback(async () => {
     try {
-      const data = await getMyCreditUsage();
+      const data = await loadMyCredits();
       if (!data) {
         setState({ status: "error" });
         return;
       }
-      cache = { at: Date.now(), data };
       setState({ status: "ready", data });
     } catch {
       setState({ status: "error" });
@@ -222,12 +275,7 @@ export function MyCreditsPanel() {
     <section aria-label="Mis créditos" className="space-y-1 py-1">
       <p className="px-2.5 text-xs font-semibold text-foreground">{title}</p>
 
-      {state.status === "loading" && (
-        <div className="space-y-2 px-2.5" aria-busy="true">
-          <Skeleton className="h-10 w-full" />
-          <Skeleton className="h-10 w-full" />
-        </div>
-      )}
+      {state.status === "loading" && <MyCreditsSkeleton />}
 
       {state.status === "error" && (
         <div className="flex items-center justify-between gap-2 px-2.5 text-xs text-text-muted">
