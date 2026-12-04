@@ -1,5 +1,3 @@
-import 'server-only';
-
 /**
  * Saldo de la CUENTA de Apollo y de Lusha para «Mis créditos» (sólo admins y
  * sólo en las fuentes donde la persona no tiene cupo propio).
@@ -7,6 +5,9 @@ import 'server-only';
  * Lee los endpoints de saldo de cada proveedor, que no cobran créditos. Es
  * SÓLO lectura: no escribe `tool_catalog` ni ninguna tabla de presupuesto (eso
  * lo hace la sincronización de Integraciones, que no se toca aquí).
+ *
+ * Sólo se importa desde actions.ts ('use server'); no lleva `import 'server-only'`
+ * porque las pruebas de la cabecera cargan esa cadena y el paquete no está instalado.
  *
  * Se guarda 10 minutos en memoria del servidor: abrir y cerrar el menú no
  * vuelve a preguntarle al proveedor.
