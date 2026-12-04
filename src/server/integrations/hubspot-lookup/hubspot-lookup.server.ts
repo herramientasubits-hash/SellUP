@@ -39,6 +39,11 @@ import {
   type HubSpotPropertySection,
 } from './hubspot-properties-core';
 import { parseSearchCriteria } from '@/modules/global-search/search-criteria';
+import {
+  readHubSpotCompanyAssociations,
+  type HubSpotAssociatedCompanyRaw,
+  type HubSpotCompanyAssociationRaw,
+} from '@/modules/prospect-batches/corporate-tree/corporate-tree-hubspot-family';
 
 const HUBSPOT_API = 'https://api.hubapi.com';
 const REQUEST_TIMEOUT_MS = 8_000;
@@ -213,6 +218,55 @@ export async function readHubSpotCompanyContacts(companyId: string): Promise<Hub
   return rows
     .map((r) => mapHubSpotContact(r.id, r.properties))
     .sort((a, b) => a.fullName.localeCompare(b.fullName, 'es'));
+}
+
+/** Lo que se lee de cada empresa asociada (las propiedades de siempre + su matriz). */
+const COMPANY_FAMILY_PROPERTIES = [...HUBSPOT_LOOKUP_COMPANY_PROPERTIES, 'hs_parent_company_id'] as const;
+/** Tope de empresas asociadas que se leen para la pestaña «Árbol». */
+const COMPANY_FAMILY_MAX = 50;
+
+export type HubSpotCompanyFamilyRaw = {
+  selfParentId: string | null;
+  associations: HubSpotCompanyAssociationRaw[];
+  companies: HubSpotAssociatedCompanyRaw[];
+};
+
+/**
+ * Pestaña «Árbol» (dueña 04-12): las empresas asociadas a una empresa en HubSpot — su
+ * matriz, sus filiales y otras con etiqueta. SÓLO LECTURA (una GET y lecturas por lotes).
+ * `null` = la ficha no existe.
+ */
+export async function readHubSpotCompanyFamily(companyId: string): Promise<HubSpotCompanyFamilyRaw | null> {
+  const token = await requireToken();
+  const [selfRes, assocRes] = await Promise.all([
+    hubspotGet(token, `/crm/v3/objects/companies/${encodeURIComponent(companyId)}?properties=hs_parent_company_id`),
+    hubspotGet(token, `/crm/v4/objects/companies/${encodeURIComponent(companyId)}/associations/companies?limit=${HUBSPOT_ASSOCIATIONS_LIMIT}`),
+  ]);
+  if (selfRes.status === 404) return null;
+  const self = await readJson<RawObject>(selfRes, 'empresa');
+  const parent = String(self.properties?.hs_parent_company_id ?? '').trim();
+  const selfParentId = isHubSpotObjectId(parent) ? parent : null;
+  const associations = readHubSpotCompanyAssociations(await readJson(assocRes, 'empresas asociadas'));
+  const ids = [...new Set([...(selfParentId ? [selfParentId] : []), ...associations.map((a) => a.toObjectId)])]
+    .filter((id) => id !== companyId)
+    .slice(0, COMPANY_FAMILY_MAX);
+  const rows = await batchRead(token, 'companies', ids, COMPANY_FAMILY_PROPERTIES);
+  const companies = rows
+    .filter((r) => isHubSpotObjectId(r.id))
+    .map((r) => {
+      const view = mapHubSpotCompany(r.id, r.properties);
+      const rowParent = String(r.properties?.hs_parent_company_id ?? '').trim();
+      return {
+        id: view.id,
+        name: view.name,
+        domain: view.domain,
+        country: view.country,
+        lifecycle: view.lifecycle,
+        ownerId: view.ownerId,
+        parentCompanyId: isHubSpotObjectId(rowParent) ? rowParent : null,
+      };
+    });
+  return { selfParentId, associations, companies };
 }
 
 // ── Dueños y etapas (con caché en memoria del servidor) ─────────────────────

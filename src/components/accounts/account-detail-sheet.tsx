@@ -27,7 +27,7 @@ import { getAccountById, getAccountAudit, getActiveUsers, refreshAccountFromHubS
 import { getContactsByAccount, getContactsSummary } from '@/modules/contacts/actions';
 import { getContactEnrichmentRunsByAccountId } from '@/modules/contact-enrichment/account-run-history-actions';
 import { AccountAgentsRunHistory } from '@/components/contact-enrichment/account-agents-run-history';
-import { CandidateCorporateTreeTab } from '@/components/prospect-batches/corporate-tree/candidate-corporate-tree-tab';
+import { CorporateTreeTabContent, useCorporateTreeTab } from '@/components/prospect-batches/corporate-tree/candidate-corporate-tree-tab';
 import type { AccountContactEnrichmentRun } from '@/modules/contact-enrichment/account-run-history-types';
 import {
   PIPELINE_STATUS_LABELS,
@@ -179,6 +179,8 @@ export function AccountDetailSheet({
   // Comentarios: complementarios. Sin la 168 aplicada, `available` es falso y
   // el panel queda como antes.
   const comments = useRecordComments('account', open ? accountId : null);
+  // «Árbol» sólo si hay empresas relacionadas (búsquedas en árbol o asociadas en HubSpot).
+  const corporateTree = useCorporateTreeTab({ accountId: open ? accountId : null });
   const [commentPreset, setCommentPreset] = React.useState<CommentComposerPreset | null>(null);
   const openComments = React.useCallback(
     (fieldKey: RecordCommentFieldKey, fieldValue?: string | null) => {
@@ -421,7 +423,9 @@ export function AccountDetailSheet({
                     <TabsTrigger value={FIRST_CALL_TAB_ID}><PhoneCall className="h-4 w-4" /> Primer contacto</TabsTrigger>
                     <TabsTrigger value="actividad"><Activity className="h-4 w-4" /> Actividad</TabsTrigger>
                     <TabsTrigger value="agentes"><Rumbo className="h-4 w-4" /> Rumbo</TabsTrigger>
-                    <TabsTrigger value="asociaciones"><GitBranch className="h-4 w-4" /> Árbol</TabsTrigger>
+                    {corporateTree.visible && (
+                      <TabsTrigger value="asociaciones"><GitBranch className="h-4 w-4" /> Árbol</TabsTrigger>
+                    )}
                     {comments.available && (
                       <TabsTrigger value={COMMENTS_TAB_ID}>
                         <MessageSquare className="h-4 w-4" /> Comentarios
@@ -585,7 +589,7 @@ export function AccountDetailSheet({
 
                   {/* AGENT1-CORPORATE-TREE-4 — su árbol: grupo, filiales y otros países. */}
                   <TabsContent value="asociaciones">
-                    <CandidateCorporateTreeTab key={data.account.id} accountId={data.account.id} />
+                    <CorporateTreeTabContent state={corporateTree.state} />
                   </TabsContent>
 
                   {/* Comentarios y alertas (168): de la empresa y de sus contactos */}
