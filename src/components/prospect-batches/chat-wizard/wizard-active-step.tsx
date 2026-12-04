@@ -21,6 +21,7 @@ import { resolveCompetitorReferenceAction } from '@/modules/prospect-batches/com
 import { useCorporateTreeEnabled } from '@/modules/prospect-batches/agent-runs/agent-runs-client';
 import { SupplierReferenceSuggestions, useSupplierReferenceSuggestions } from './supplier-reference-suggestions';
 import { HUBSPOT_ENRICHMENT_OPTION, HubSpotEnrichmentPanel } from './wizard-hubspot-enrichment';
+import { NAME_SEARCH_OPTION, NameSearchPanel } from './wizard-name-search';
 import { FREQUENT_PUBLIC_SUPPLIER_COUNTRY_CODES } from '@/server/prospect-batches/supplier-search/countries/codes';
 
 /** AGENT1-SUPPLIER-FREQUENT-PUBLIC-1 — la opción «sin empresa de referencia» de «Proveedores». */
@@ -102,7 +103,9 @@ function WizardActiveStepBody({
       return null;
 
     case 'search_type':
-      return <SearchTypeStep state={state} dispatch={dispatch} titleRef={stepTitleRef} />;
+      return (
+        <SearchTypeStep state={state} dispatch={dispatch} titleRef={stepTitleRef} industryOptions={industryOptions} />
+      );
 
     case 'reference_company':
       // Proveedores: se escribe el nombre. Competidores: se elige o se escribe y
@@ -219,6 +222,8 @@ function buildSearchTypeOptions(state: ProspectWizardState, corporateTreeEnabled
       description: BULK_SEARCH_OPTION.description,
     });
   }
+  // A1-NAME-SEARCH-1 — «Empresas por nombre», después de las búsquedas por criterios.
+  options.splice(state.bulkSearchEnabled === true ? 2 : 1, 0, { ...NAME_SEARCH_OPTION });
   // HUBSPOT-ENRICHMENT-REQUEST-1 — la última: no busca empresas nuevas, completa una de HubSpot.
   options.push({ ...HUBSPOT_ENRICHMENT_OPTION });
   return options;
@@ -228,16 +233,25 @@ function SearchTypeStep({
   state,
   dispatch,
   titleRef,
+  industryOptions,
 }: {
   state: ProspectWizardState;
   dispatch: React.Dispatch<ProspectWizardAction>;
   titleRef: TitleRef;
+  industryOptions: SearchableSelectOption[];
 }) {
   const corporateTreeEnabled = useCorporateTreeEnabled();
   const [treeUnavailable, setTreeUnavailable] = React.useState(false);
   const comingSoonWarning = state.warnings.find((w) => w.code === 'MODE_COMING_SOON') ?? (treeUnavailable ? true : undefined);
   const definitions = resolveSearchModeDefinitions(state);
   const [enrichingFromHubSpot, setEnrichingFromHubSpot] = React.useState(false);
+  const [searchingByName, setSearchingByName] = React.useState(false);
+
+  if (searchingByName) {
+    return (
+      <NameSearchPanel titleRef={titleRef} industryOptions={industryOptions} onBack={() => setSearchingByName(false)} />
+    );
+  }
 
   if (enrichingFromHubSpot) {
     return <HubSpotEnrichmentPanel titleRef={titleRef} onBack={() => setEnrichingFromHubSpot(false)} />;
@@ -253,6 +267,11 @@ function SearchTypeStep({
       options={buildSearchTypeOptions(state, corporateTreeEnabled)}
       selected={state.bulkIntent === true ? [BULK_SEARCH_OPTION.value] : state.searchMode ? [state.searchMode] : []}
       onAnswer={(mode) => {
+        if (mode === NAME_SEARCH_OPTION.value) {
+          setTreeUnavailable(false);
+          setSearchingByName(true);
+          return;
+        }
         if (mode === HUBSPOT_ENRICHMENT_OPTION.value) {
           setTreeUnavailable(false);
           setEnrichingFromHubSpot(true);
