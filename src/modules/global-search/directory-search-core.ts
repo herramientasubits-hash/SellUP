@@ -165,8 +165,3 @@ export function rankMatches<T>(rows: readonly T[], rankOf: (row: T) => MatchRank
     .slice(0, limit)
     .map((entry) => entry.row);
 }
-
-/** Lo que se dice de un registro que lleva otra persona (y no se puede abrir). */
-export function otherOwnerNote(ownerName: string | null | undefined): string {
-  return ownerName ? `En SellUp la lleva ${ownerName}` : 'En SellUp la lleva otra persona';
-}

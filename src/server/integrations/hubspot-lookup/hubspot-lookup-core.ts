@@ -394,6 +394,7 @@ export const HUBSPOT_ACTIVITY_OBJECTS: ReadonlyArray<{
       'hs_call_duration',
       'hs_call_status',
       'hs_call_summary',
+      'hs_ai_summary',
       'hs_call_recording_url',
       'hs_call_has_transcript',
       'hubspot_owner_id',
@@ -438,9 +439,9 @@ export interface HubSpotActivityItem {
 export interface HubSpotCallDetail {
   /** Resumen de la llamada (el de HubSpot, si lo hay). */
   summary: string | null;
-  /** Grabación (sólo enlace; se abre en HubSpot / el proveedor de llamadas). */
+  /** Grabación: se escucha en la ficha (HubSpot la entrega como un mp3 firmado). */
   recordingUrl: string | null;
-  /** HubSpot tiene la transcripción (se ve en HubSpot). */
+  /** HubSpot tiene la transcripción (se lee en SellUp al pedirla). */
   hasTranscript: boolean;
 }
 
@@ -552,7 +553,8 @@ export function mapHubSpotActivity(
         occurredAt: clean(p.hs_timestamp),
         ownerId,
         call: {
-          summary: htmlToPlainText(p.hs_call_summary),
+          // El de la llamada; si no, el resumen de IA de HubSpot.
+          summary: htmlToPlainText(p.hs_call_summary) ?? htmlToPlainText(p.hs_ai_summary),
           recordingUrl: httpsUrl(p.hs_call_recording_url),
           hasTranscript: clean(p.hs_call_has_transcript)?.toLowerCase() === 'true',
         },
@@ -692,4 +694,61 @@ export function decideSellUpPresence(
   const visible = rows.find(isVisible);
   if (visible) return { status: 'visible', id: visible.id };
   return { status: 'other_owner', ownerName: rows[0].owner_name };
+}
+
+// ── Transcripción de una llamada (pedido de la dueña 04-12: verla en SellUp) ────────────
+
+/** Cuántas intervenciones se traen como máximo (una llamada larga ronda las 300). */
+export const HUBSPOT_TRANSCRIPT_MAX_UTTERANCES = 1_500;
+
+export interface HubSpotTranscriptUtterance {
+  speaker: string;
+  text: string;
+  /** Desde el inicio de la llamada, en milisegundos (`null` si HubSpot no lo da). */
+  startMs: number | null;
+}
+
+export type HubSpotCallTranscriptRaw =
+  | { status: 'ok'; utterances: HubSpotTranscriptUtterance[] }
+  /** La llamada no tiene transcripción (o está vacía). */
+  | { status: 'none' }
+  /** La conexión no tiene el permiso `crm.extensions_calling_transcripts.read`. */
+  | { status: 'missing_scope' };
+
+interface RawTranscriptUtterance {
+  speaker?: { name?: string | null; email?: string | null } | null;
+  text?: string | null;
+  startTimeMillis?: number | string | null;
+}
+
+/**
+ * La transcripción de HubSpot (`/crm/extensions/calling/…/transcripts/{id}`) a texto por
+ * persona: sin vacíos, con nombre del hablante y el minuto desde el inicio. HubSpot a veces
+ * da el tiempo como marca absoluta: entonces se cuenta desde la primera intervención.
+ */
+export function mapHubSpotTranscript(raw: unknown): HubSpotTranscriptUtterance[] {
+  const list = (raw as { transcriptUtterances?: RawTranscriptUtterance[] } | null)?.transcriptUtterances;
+  if (!Array.isArray(list)) return [];
+  const rows = list
+    .map((u) => {
+      const text = clean(u?.text ?? null);
+      if (!text) return null;
+      const start = Number(u?.startTimeMillis);
+      return {
+        speaker: clean(u?.speaker?.name ?? null) ?? clean(u?.speaker?.email ?? null) ?? 'Sin nombre',
+        text,
+        startMs: Number.isFinite(start) && start >= 0 ? start : null,
+      };
+    })
+    .filter((u): u is HubSpotTranscriptUtterance => u !== null)
+    .slice(0, HUBSPOT_TRANSCRIPT_MAX_UTTERANCES);
+  const starts = rows.map((r) => r.startMs).filter((v): v is number => v !== null);
+  // Más de un día en milisegundos: es una marca de tiempo, no un desfase.
+  const base = starts.length > 0 && Math.min(...starts) > 86_400_000 ? Math.min(...starts) : 0;
+  return base === 0 ? rows : rows.map((r) => ({ ...r, startMs: r.startMs === null ? null : r.startMs - base }));
+}
+
+/** La transcripción como texto plano («Nombre: lo que dijo»), para el resumen de IA. */
+export function transcriptPlainText(utterances: readonly HubSpotTranscriptUtterance[]): string {
+  return utterances.map((u) => `${u.speaker}: ${u.text}`).join('\n');
 }

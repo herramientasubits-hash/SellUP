@@ -103,7 +103,7 @@ export const NOVEDADES_EMPRESAS_TOPICS: readonly HelpTopic[] = [
     contenido: [
       '*Dónde:* arriba, «Buscar en todo…» (o ⌘K / Ctrl+K), desde cualquier pantalla.',
       '*Qué busca:* nombre, ID de SellUp o de HubSpot, NIT/RFC, dominio, correo o teléfono (da igual con o sin separadores), en todo SellUp —empresas, contactos, «Empresas por revisar», «Empresas descartadas», «Búsquedas», «Contactos por revisar»— y en HubSpot («En HubSpot»).',
-      '*Abrir:* una empresa o un contacto de SellUp se abre en su ficha lateral. Lo que lleva alguien fuera de tu alcance se ve como «Sin acceso».',
+      '*Abrir:* una empresa o un contacto de SellUp se abre en su ficha lateral. Lo que lleva alguien fuera de tu alcance dice «No puedes verla porque es de» y el nombre de quien la lleva.',
       '*De HubSpot:* «Consultar» abre la misma ficha con los datos de HubSpot. «Traer a SellUp» la crea en SellUp vinculada a HubSpot y a tu nombre (un contacto se trae con su empresa). Si ya estaba, abre la de siempre; si la lleva otra persona, te dice quién para que pidas que te la asignen.',
       '*Archivadas:* salen marcadas como archivadas, para restaurarlas.',
     ].join('\n'),
@@ -116,7 +116,7 @@ export const NOVEDADES_EMPRESAS_TOPICS: readonly HelpTopic[] = [
       { texto: 'Búsquedas', archivo: SEARCH_ITEMS },
       { texto: 'Contactos por revisar', archivo: SEARCH_ITEMS },
       { texto: 'En HubSpot', archivo: HUBSPOT_SEARCH_ITEMS },
-      { texto: 'Sin acceso', archivo: SEARCH_ITEMS },
+      { texto: 'No puedes verla porque es de', archivo: SEARCH_ITEMS },
       { texto: 'Consultar', archivo: HUBSPOT_SEARCH_ITEMS },
       { texto: 'Traer a SellUp', archivo: HUBSPOT_COMPANY_PREVIEW },
     ],

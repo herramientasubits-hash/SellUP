@@ -26,6 +26,8 @@ import { DrawerSection } from '@/components/shared/drawer-section';
 import { Timeline, TimelineItem, type TimelineTone } from '@/components/data-display';
 import { formatInAppZone } from '@/lib/format-date';
 import { fetchHubSpotActivity } from '@/modules/hubspot-lookup/client';
+import { CallRecordingPlayer, CallTranscript } from '@/components/hubspot/hubspot-call-transcript';
+import { CallAiSummary } from '@/components/hubspot/hubspot-call-summary';
 import type { HubSpotActivityEntry, HubSpotActivityKind, HubSpotActivityLookupResult } from '@/modules/hubspot-lookup/types';
 
 export type HubSpotActivityState =
@@ -124,15 +126,24 @@ export function HubSpotActivityTimelineItem({
       description={subtitle}
     >
       {showBody && item.body ? <ActivityBody text={item.body} /> : null}
-      {showBody && call && hasCallExtras ? <CallExtras call={call} hubspotUrl={hubspotUrl} /> : null}
+      {showBody && call && hasCallExtras ? <CallExtras callId={item.id} call={call} hubspotUrl={hubspotUrl} /> : null}
     </TimelineItem>
   );
 }
 
-/** Lo que HubSpot tiene de una llamada además de sus notas: resumen, grabación, transcripción. */
-function CallExtras({ call, hubspotUrl }: { call: NonNullable<HubSpotActivityEntry['call']>; hubspotUrl: string | null }) {
-  const linkClass =
-    'inline-flex items-center gap-1 rounded-sm text-xs text-primary hover:underline focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/40';
+/**
+ * Lo que HubSpot tiene de una llamada además de sus notas: resumen, grabación y transcripción,
+ * todo leído aquí (pedido de la dueña 04-12: «que no lleve a HubSpot, sino aquí en SellUp»).
+ */
+function CallExtras({
+  callId,
+  call,
+  hubspotUrl,
+}: {
+  callId: string;
+  call: NonNullable<HubSpotActivityEntry['call']>;
+  hubspotUrl: string | null;
+}) {
   return (
     <div className="mt-1.5 space-y-1.5">
       {call.summary ? (
@@ -141,20 +152,9 @@ function CallExtras({ call, hubspotUrl }: { call: NonNullable<HubSpotActivityEnt
           <ActivityBody text={call.summary} />
         </div>
       ) : null}
-      {(call.recordingUrl || (call.hasTranscript && hubspotUrl)) && (
-        <div className="flex flex-wrap items-center gap-3">
-          {call.recordingUrl ? (
-            <a href={call.recordingUrl} target="_blank" rel="noopener noreferrer" className={linkClass}>
-              Escuchar grabación <ExternalLink className="h-3 w-3" />
-            </a>
-          ) : null}
-          {call.hasTranscript && hubspotUrl ? (
-            <a href={hubspotUrl} target="_blank" rel="noopener noreferrer" className={linkClass}>
-              Ver transcripción en HubSpot <ExternalLink className="h-3 w-3" />
-            </a>
-          ) : null}
-        </div>
-      )}
+      {call.recordingUrl ? <CallRecordingPlayer url={call.recordingUrl} /> : null}
+      {call.hasTranscript ? <CallTranscript callId={callId} hubspotUrl={hubspotUrl} /> : null}
+      {call.hasTranscript ? <CallAiSummary callId={callId} /> : null}
     </div>
   );
 }

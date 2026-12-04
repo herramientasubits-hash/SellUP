@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { CornerDownLeft, FileText, ListTree, Search, Sparkles, type LucideIcon } from "@/icons";
+import { CornerDownLeft, FileText, ListTree, Lock, Search, Sparkles, type LucideIcon } from "@/icons";
 
 import { cn } from "@/lib/utils";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -37,6 +37,8 @@ export interface SearchObjectItem {
   actionLabel?: string;
   /** Se muestra pero no se abre (p. ej. lo lleva alguien fuera del alcance de quien busca). */
   disabled?: boolean;
+  /** Por qué no se abre, dicho en claro bajo el título («No puedes verla porque es de …»). */
+  lockedReason?: string;
 }
 
 /**
@@ -493,8 +495,9 @@ export function GlobalSearch({
                       icon={item.icon ?? FileText}
                       title={item.title}
                       meta={item.meta}
-                      action={item.actionLabel ?? "Abrir"}
+                      action={item.lockedReason ? undefined : (item.actionLabel ?? "Abrir")}
                       disabled={item.disabled}
+                      lockedReason={item.lockedReason}
                       onSelect={() => openObject(item)}
                     />
                   ))}
@@ -585,6 +588,7 @@ function SearchRow({
   action,
   ariaLabel,
   disabled,
+  lockedReason,
   onSelect,
 }: {
   value: string;
@@ -596,18 +600,24 @@ function SearchRow({
   action?: React.ReactNode;
   ariaLabel?: string;
   disabled?: boolean;
+  /** No se abre y se dice por qué: se lee normal (no gris), con el motivo debajo. */
+  lockedReason?: string;
   onSelect: () => void;
 }) {
   // Etiqueta explícita: los «·» y «›» que separan las partes son decorativos,
   // y sin esto un lector de pantalla leería «AdminUsuarios» todo junto.
-  const label = ariaLabel ?? [...(breadcrumb ?? []), title, ...(meta ?? [])].join(", ");
+  const label = ariaLabel ?? [...(breadcrumb ?? []), title, ...(meta ?? []), ...(lockedReason ? [lockedReason] : [])].join(", ");
   return (
     <CommandItem
       value={value}
       aria-label={label}
       disabled={disabled}
       onSelect={onSelect}
-      className="items-start gap-2.5 px-2.5 py-2 data-[selected=true]:before:absolute data-[selected=true]:before:inset-y-1 data-[selected=true]:before:left-0 data-[selected=true]:before:w-0.5 data-[selected=true]:before:rounded-full data-[selected=true]:before:bg-primary"
+      data-locked={lockedReason ? true : undefined}
+      className={cn(
+        lockedReason && "data-[disabled=true]:opacity-100",
+        "items-start gap-2.5 px-2.5 py-2 data-[selected=true]:before:absolute data-[selected=true]:before:inset-y-1 data-[selected=true]:before:left-0 data-[selected=true]:before:w-0.5 data-[selected=true]:before:rounded-full data-[selected=true]:before:bg-primary",
+      )}
     >
       <Icon className="mt-0.5 size-4 shrink-0 text-text-muted" aria-hidden="true" />
       <span className="min-w-0 flex-1 overflow-hidden">
@@ -632,6 +642,12 @@ function SearchRow({
         </span>
         {description && (
           <span className="mt-0.5 block text-xs leading-snug text-text-muted">{description}</span>
+        )}
+        {lockedReason && (
+          <span className="mt-0.5 flex items-center gap-1 text-xs leading-snug text-muted-foreground">
+            <Lock className="size-3 shrink-0" aria-hidden="true" />
+            {lockedReason}
+          </span>
         )}
       </span>
       {action && (

@@ -22,10 +22,12 @@ export interface SellUpRecordHit {
   /** Sólo candidatos de contacto: en qué cola está. */
   queue?: ContactCandidateQueue;
   /**
-   * Empresa o contacto que lleva alguien fuera del alcance de quien busca: se muestra
-   * («En SellUp la lleva …», en `meta`) pero no se abre.
+   * Empresa o contacto que lleva alguien fuera del alcance de quien busca: se muestra con
+   * «No puedes verla porque es de …» pero no se abre.
    */
   locked?: boolean;
+  /** Sólo si `locked`: quién la lleva en SellUp (`null` si no se sabe). */
+  lockedOwnerName?: string | null;
 }
 
 export interface SellUpRecordsResult {

@@ -2,6 +2,8 @@
 
 import type {
   HubSpotActivityItem,
+  HubSpotCallTranscriptRaw,
+  HubSpotTranscriptUtterance,
   HubSpotActivityKind,
   HubSpotCompanyView,
   HubSpotContactView,
@@ -15,6 +17,7 @@ import type {
 
 export type { HubSpotPropertyEntry, HubSpotPropertySection, HubSpotPropertyValueKind };
 
+export type { HubSpotTranscriptUtterance };
 export type { HubSpotActivityKind, HubSpotCompanyView, HubSpotContactView, SellUpPresence };
 
 /** Por qué no hay datos de HubSpot: no está conectado o no respondió. */
@@ -70,6 +73,8 @@ export type HubSpotActivityEntry = HubSpotActivityItem & { ownerName: string | n
 export type HubSpotActivityLookupResult =
   | { status: 'ok'; items: HubSpotActivityEntry[]; missingKinds: HubSpotActivityKind[] }
   | HubSpotLookupUnavailable;
+
+export type HubSpotCallTranscriptResult = HubSpotCallTranscriptRaw | HubSpotLookupUnavailable;
 
 export type HubSpotPropertiesLookupResult =
   | { status: 'ok'; sections: HubSpotPropertySection[] }
