@@ -45,6 +45,31 @@ export interface MyCreditsProviderInput {
   rule: MyCreditsRuleInput | null;
   /** Lo gastado por la persona misma (en el período de su regla, o en el mes). */
   own: { credits: number; usd: number; rows: number };
+  /**
+   * Saldo de la CUENTA del proveedor (sólo admins y sólo sin regla): lo usado y el
+   * total del ciclo que informa el propio proveedor. null ⇒ no se leyó.
+   */
+  account?: MyCreditsAccount | null;
+}
+
+export interface MyCreditsAccount {
+  used: number;
+  total: number;
+}
+
+/**
+ * Saldo de cuenta desde lo que informa el proveedor: usado + total; si falta el
+ * total pero hay usado y saldo, total = usado + saldo. Sin total ⇒ null.
+ */
+export function toAccount(used: number | null, total: number | null, remaining: number | null): MyCreditsAccount | null {
+  const u = typeof used === 'number' && Number.isFinite(used) ? Math.max(0, used) : null;
+  const r = typeof remaining === 'number' && Number.isFinite(remaining) ? Math.max(0, remaining) : null;
+  let t = typeof total === 'number' && Number.isFinite(total) && total > 0 ? total : null;
+  if (t === null && u !== null && r !== null) t = u + r;
+  if (t === null) return null;
+  if (u !== null) return { used: u, total: t };
+  if (r !== null) return { used: Math.max(0, t - r), total: t };
+  return null;
 }
 
 export interface MyCreditsRow {
@@ -67,6 +92,8 @@ export interface MyCreditsRow {
   periodType: BudgetPeriodType | null;
   /** Lo que se suma a la base: aprobado para la persona y saldo del mes anterior. */
   extras: { grantsForUser: number; carriedIn: number; topUps: number } | null;
+  /** Sin límite propio: el saldo de la cuenta del proveedor, si se pudo leer. */
+  account: MyCreditsAccount | null;
 }
 
 export function toneForPercent(percent: number | null): MyCreditsTone {
@@ -110,11 +137,17 @@ export function buildMyCreditsRow(input: MyCreditsProviderInput): MyCreditsRow |
       onExceed: rule.onExceed,
       periodType: rule.periodType,
       extras: b ? { grantsForUser: safe(b.grantsForUser), carriedIn: safe(b.carriedIn), topUps: safe(b.topUps) } : null,
+      account: null,
     };
   }
 
-  // Sin límite: solo se muestra si la persona gastó algo en la fuente.
-  if (own.rows <= 0) return null;
+  const account =
+    input.account && Number.isFinite(input.account.total) && input.account.total > 0
+      ? { used: safe(input.account.used), total: input.account.total }
+      : null;
+  // Sin límite: solo se muestra si la persona gastó algo en la fuente, o si hay
+  // saldo de cuenta que mostrar.
+  if (own.rows <= 0 && !account) return null;
   const credits = safe(own.credits);
   const usd = safe(own.usd);
   const unit: MyCreditsUnit = credits === 0 && usd > 0 ? 'usd' : 'credits';
@@ -131,6 +164,7 @@ export function buildMyCreditsRow(input: MyCreditsProviderInput): MyCreditsRow |
     onExceed: rule?.onExceed ?? null,
     periodType: rule?.periodType ?? null,
     extras: null,
+    account,
   };
 }
 

@@ -90,7 +90,7 @@ export interface LushaEmailFallbackDeps {
   }) => Promise<LushaContactEnrichResult>;
   logUsage: (input: LogProviderUsageInput) => Promise<unknown>;
   priceEnrich: (credits: number | null) => Promise<LushaRunCostComponentV1>;
-  searchCostComponent: () => LushaRunCostComponentV1;
+  priceSearch: (credits: number | null) => Promise<LushaRunCostComponentV1>;
   maxPerRun?: number;
 }
 
@@ -187,7 +187,7 @@ async function tryOne(
   });
   const searchCredits = typeof search.creditsCharged === 'number' ? search.creditsCharged : null;
   if (searchCredits !== null) summary.search_credits += searchCredits;
-  const searchCost = deps.searchCostComponent();
+  const searchCost = await deps.priceSearch(searchCredits);
   await deps.logUsage({
     agent_run_id: ctx.agentRunId ?? undefined,
     agent_run_step_id: ctx.agentRunStepId ?? undefined,

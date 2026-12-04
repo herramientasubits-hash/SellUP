@@ -3,12 +3,12 @@
 import * as React from "react";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
-import { Progress } from "@/components/ui/progress";
+import { ChevronRight } from "@/icons";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatUSD } from "@/lib/format-money";
 import { formatInAppZone } from "@/lib/format-date";
 import { getMyCreditUsage } from "@/modules/my-credits/actions";
-import type { MyCreditsResult, MyCreditsRow, MyCreditsTone } from "@/modules/my-credits/core";
+import { toneForPercent, type MyCreditsResult, type MyCreditsRow, type MyCreditsTone } from "@/modules/my-credits/core";
 
 /** Mientras la pestaña siga abierta, abrir y cerrar el menú no vuelve a consultar. */
 export const MY_CREDITS_CACHE_MS = 60_000;
@@ -38,70 +38,147 @@ export function myCreditsRenewalLabel(periodEnd: string): string {
   return `${day.replace(".", "")}, ${time}`;
 }
 
-const TONE_TO_COLOR: Record<MyCreditsTone, "primary" | "warning" | "destructive"> = {
-  normal: "primary",
-  warning: "warning",
-  danger: "destructive",
+const TONE_TO_STROKE: Record<MyCreditsTone, string> = {
+  normal: "stroke-primary",
+  warning: "stroke-warning",
+  danger: "stroke-destructive",
 };
 
-function CreditsRow({ row }: { row: MyCreditsRow }) {
-  const amount = (v: number) => formatMyCreditsAmount(row, v);
-  const extras: string[] = [];
-  if (row.extras?.grantsForUser) extras.push(`${amount(row.extras.grantsForUser)} aprobados para ti`);
-  if (row.extras?.carriedIn) extras.push(`${amount(row.extras.carriedIn)} del mes anterior`);
-  if (row.extras?.topUps) extras.push(`${amount(row.extras.topUps)} de recarga`);
-
+/**
+ * Anillo de consumo (port de Thema `workspaceUsage.tsx`): «cuánto llevas de lo
+ * que tienes» se lee de un vistazo. Sin tope, el anillo queda vacío y dice «—».
+ */
+export function UsageRing({ percent, tone, label }: { percent: number | null; tone: MyCreditsTone; label: string }) {
+  const pct = percent === null ? null : Math.max(0, Math.round(percent));
+  const r = 15;
+  const c = 2 * Math.PI * r;
+  const arc = pct === null ? 0 : (Math.min(100, pct) / 100) * c;
   return (
-    <li className="space-y-1" data-provider={row.providerKey}>
-      <div className="flex items-baseline justify-between gap-2 text-xs">
-        <span className="truncate font-medium text-foreground">{row.displayName}</span>
+    <span
+      role="img"
+      aria-label={pct === null ? `${label}: sin límite` : `${label}: ${pct} % usado`}
+      className="relative flex size-11 shrink-0 items-center justify-center"
+    >
+      <svg viewBox="0 0 36 36" className="size-11 -rotate-90" aria-hidden>
+        <circle cx="18" cy="18" r={r} fill="none" strokeWidth="3" className="stroke-border/60" />
+        {arc > 0 && (
+          <circle
+            cx="18"
+            cy="18"
+            r={r}
+            fill="none"
+            strokeWidth="3"
+            strokeLinecap="round"
+            strokeDasharray={`${arc} ${c}`}
+            className={TONE_TO_STROKE[tone]}
+          />
+        )}
+      </svg>
+      <span aria-hidden className="absolute text-xs font-semibold tabular-nums text-foreground">
+        {/* Con tres cifras el «%» ya no cabe en el anillo. */}
+        {pct === null ? "—" : pct >= 100 ? String(pct) : `${pct}%`}
+      </span>
+    </span>
+  );
+}
+
+/** Lo que dice la fila bajo el nombre y el % del anillo. */
+export function describeCreditsRow(row: MyCreditsRow): { detail: string; percent: number | null; tone: MyCreditsTone; note: string | null } {
+  const amount = (v: number) => formatMyCreditsAmount(row, v);
+  if (row.limit !== null) {
+    const extras: string[] = [];
+    if (row.extras?.grantsForUser) extras.push(`${amount(row.extras.grantsForUser)} aprobados para ti`);
+    if (row.extras?.carriedIn) extras.push(`${amount(row.extras.carriedIn)} del mes anterior`);
+    if (row.extras?.topUps) extras.push(`${amount(row.extras.topUps)} de recarga`);
+    const notes: string[] = [];
+    if (row.shared && row.ownUsed !== null) notes.push(`Cupo de equipo · tú usaste ${amount(row.ownUsed)}`);
+    if (extras.length > 0) notes.push(`Incluye ${extras.join(", ")}`);
+    return {
+      detail: `${amount(row.used)} de ${amount(row.limit)}`,
+      percent: row.percent,
+      tone: row.tone,
+      note: notes.length > 0 ? notes.join(" · ") : null,
+    };
+  }
+  if (row.account) {
+    const percent = (row.account.used / row.account.total) * 100;
+    return {
+      detail: `Cuenta: ${countFormat.format(Math.round(row.account.used))} de ${countFormat.format(Math.round(row.account.total))}`,
+      percent,
+      tone: toneForPercent(percent),
+      note: `Tú usaste ${amount(row.used)} este mes`,
+    };
+  }
+  return { detail: `${amount(row.used)} · sin límite`, percent: null, tone: "normal", note: null };
+}
+
+function CreditsRow({ row }: { row: MyCreditsRow }) {
+  const { detail, percent, tone, note } = describeCreditsRow(row);
+  const askMore = row.exhausted && row.onExceed === "require_approval";
+
+  const body = (
+    <>
+      <UsageRing percent={percent} tone={tone} label={row.displayName} />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm font-medium text-foreground">{row.displayName}</span>
         <span
           className={cn(
-            "shrink-0 tabular-nums",
-            row.tone === "danger" ? "font-semibold text-destructive" : "text-text-muted",
+            "block truncate text-xs tabular-nums",
+            tone === "danger" ? "font-semibold text-destructive" : "text-text-muted",
           )}
         >
-          {row.limit === null
-            ? `${amount(row.used)} usados`
-            : `${amount(row.used)} / ${amount(row.limit)}`}
+          {detail}
         </span>
-      </div>
+        {note && <span className="block truncate text-xs text-text-muted">{note}</span>}
+        {row.exhausted &&
+          (askMore ? (
+            <span className="block text-xs font-semibold text-primary">Sin créditos · Pedir más créditos</span>
+          ) : row.onExceed === "block" ? (
+            <span className="block text-xs font-semibold text-destructive">Sin créditos este mes, habla con tu líder</span>
+          ) : (
+            <span className="block text-xs font-semibold text-destructive">Llegaste al límite de este mes</span>
+          ))}
+      </span>
+      {askMore && <ChevronRight aria-hidden className="size-4 shrink-0 text-text-muted" />}
+    </>
+  );
 
-      {row.limit !== null && row.percent !== null && (
-        <div className="flex items-center gap-2">
-          <Progress
-            value={Math.min(100, Math.max(0, row.percent))}
-            color={TONE_TO_COLOR[row.tone]}
-            aria-label={`Consumo de ${row.displayName}: ${Math.round(row.percent)} %`}
-          />
-          <span className="w-9 shrink-0 text-right text-xs tabular-nums text-text-muted">
-            {Math.round(row.percent)} %
-          </span>
-        </div>
+  const className = "flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left";
+  return (
+    <li data-provider={row.providerKey}>
+      {askMore ? (
+        <Link href="/credit-approvals" className={cn(className, "outline-none transition-colors hover:bg-accent focus-visible:bg-accent")}>
+          {body}
+        </Link>
+      ) : (
+        <div className={className}>{body}</div>
       )}
-
-      {row.shared && row.ownUsed !== null && (
-        <p className="text-xs text-text-muted">Cupo de equipo · tú usaste {amount(row.ownUsed)}</p>
-      )}
-      {extras.length > 0 && <p className="text-xs text-text-muted">Incluye {extras.join(", ")}</p>}
-
-      {row.exhausted &&
-        (row.onExceed === "require_approval" ? (
-          <Link href="/credit-approvals" className="text-xs font-semibold text-primary hover:underline">
-            Sin créditos · Pedir más créditos
-          </Link>
-        ) : row.onExceed === "block" ? (
-          <p className="text-xs font-semibold text-destructive">Sin créditos este mes, habla con tu líder</p>
-        ) : (
-          <p className="text-xs font-semibold text-destructive">Llegaste al límite de este mes</p>
-        ))}
     </li>
   );
 }
 
+/** La lista ya cargada (presentacional): filas con anillo, avisos y renovación. */
+export function MyCreditsList({ data }: { data: MyCreditsResult }) {
+  return (
+    <>
+      {data.rows.length === 0 ? (
+        <p className="px-2.5 text-xs text-text-muted">Este mes aún no has usado créditos.</p>
+      ) : (
+        <ul className="flex flex-col gap-0.5">
+          {data.rows.map((row) => (
+            <CreditsRow key={row.providerKey} row={row} />
+          ))}
+        </ul>
+      )}
+      {data.partial && <p className="px-2.5 text-xs text-text-muted">Alguna fuente no se pudo leer; puede faltar consumo.</p>}
+      <p className="px-2.5 text-xs text-text-muted">Se renueva el {myCreditsRenewalLabel(data.periodEnd)}</p>
+    </>
+  );
+}
+
 /**
- * «Mis créditos · {mes}» dentro del menú de cuenta. Se monta al abrir el menú y
- * consulta en ese momento; un fallo aquí nunca impide «Cerrar sesión».
+ * «Mis créditos · {mes}» dentro del menú de SellUp (la marca). Se monta al abrir
+ * el menú y consulta en ese momento; un fallo aquí no tumba el menú.
  */
 export function MyCreditsPanel() {
   const [state, setState] = React.useState<
@@ -142,18 +219,18 @@ export function MyCreditsPanel() {
     state.status === "ready" ? `Mis créditos · ${myCreditsMonthLabel(state.data.periodStart)}` : "Mis créditos";
 
   return (
-    <section aria-label="Mis créditos" className="space-y-2 px-2.5 py-2">
-      <p className="text-xs font-semibold text-foreground">{title}</p>
+    <section aria-label="Mis créditos" className="space-y-1 py-1">
+      <p className="px-2.5 text-xs font-semibold text-foreground">{title}</p>
 
       {state.status === "loading" && (
-        <div className="space-y-2" aria-busy="true">
-          <Skeleton className="h-7 w-full" />
-          <Skeleton className="h-7 w-full" />
+        <div className="space-y-2 px-2.5" aria-busy="true">
+          <Skeleton className="h-10 w-full" />
+          <Skeleton className="h-10 w-full" />
         </div>
       )}
 
       {state.status === "error" && (
-        <div className="flex items-center justify-between gap-2 text-xs text-text-muted">
+        <div className="flex items-center justify-between gap-2 px-2.5 text-xs text-text-muted">
           <span>No pudimos cargar tus créditos.</span>
           <button
             type="button"
@@ -170,23 +247,7 @@ export function MyCreditsPanel() {
         </div>
       )}
 
-      {state.status === "ready" && (
-        <>
-          {state.data.rows.length === 0 ? (
-            <p className="text-xs text-text-muted">Este mes aún no has usado créditos.</p>
-          ) : (
-            <ul className="space-y-3">
-              {state.data.rows.map((row) => (
-                <CreditsRow key={row.providerKey} row={row} />
-              ))}
-            </ul>
-          )}
-          {state.data.partial && (
-            <p className="text-xs text-text-muted">Alguna fuente no se pudo leer; puede faltar consumo.</p>
-          )}
-          <p className="text-xs text-text-muted">Se renueva el {myCreditsRenewalLabel(state.data.periodEnd)}</p>
-        </>
-      )}
+      {state.status === "ready" && <MyCreditsList data={state.data} />}
     </section>
   );
 }

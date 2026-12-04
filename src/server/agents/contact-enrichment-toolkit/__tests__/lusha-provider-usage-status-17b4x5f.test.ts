@@ -191,7 +191,7 @@ describe('lusha-enrichment-runner source — genuine error paths untouched', () 
     assert.match(block, /status:\s*'error',/);
   });
 
-  it('TEST 9: genuine error cost/credit expressions are unchanged (search stays unknown-cost, prospecting keeps its charged credits)', async () => {
+  it('TEST 9: genuine error cost/credit expressions are unchanged (search reuses its priced component, prospecting keeps its charged credits)', async () => {
     const src = await readRunnerSource();
 
     const prospectPathAStart = src.indexOf('// Path A — provider error');
@@ -202,7 +202,7 @@ describe('lusha-enrichment-runner source — genuine error paths untouched', () 
     const searchPathAStart = src.indexOf('// Path A — provider error: real failure, not a no-results case.');
     const searchPathBStart = src.indexOf('// Path B — provider responded OK but found no contacts (not an error).');
     const searchBlock = src.slice(searchPathAStart, searchPathBStart);
-    assert.match(searchBlock, /lushaSearchUnknownCostComponent\(\)/);
+    assert.match(searchBlock, /buildLushaRunCostSummaryFields\(\[searchCostComponent\]\)/);
   });
 });
 

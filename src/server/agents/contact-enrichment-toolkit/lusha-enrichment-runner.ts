@@ -117,8 +117,7 @@ export type LushaRunnerResult = {
 //
 // UNKNOWN COST != FREE COST. Every Lusha operation contributing to a run
 // carries an explicit truth signal. estimated_cost_usd = NULL means unknown
-// cost, never a hidden 0. Search has no authorized pricing mapping (17B.4X.4A
-// contract) and is always unknown. Enrich/prospecting are priced from
+// cost, never a hidden 0. Search, enrich and prospecting are priced from
 // provider_pricing_config (lusha/credit/per_credit) when a credits_used
 // signal and active pricing are both available; otherwise unknown.
 
@@ -228,17 +227,16 @@ export function buildLushaZeroResultProspectingUsageLogInput(params: {
 }
 
 /**
- * Lusha Contact Search has no authorized pricing mapping (17B.4X.4A contract).
- * Always unknown — never priced from credits, regardless of provider response.
+ * Precio de la búsqueda de contactos de Lusha (decisión de la dueña 03-12-2026,
+ * reemplaza el contrato 17B.4X.4A que la dejaba siempre desconocida): créditos que
+ * reportó Lusha × la misma tarifa por crédito del enrich. Sin créditos o sin tarifa
+ * sigue desconocida — nunca un 0 inventado.
  */
-export function lushaSearchUnknownCostComponent(): LushaRunCostComponentV1 {
-  return {
-    operationKey: 'lusha_contact_search',
-    estimatedCostUsd: null,
-    realCostUsd: null,
-    truthSource: 'unknown',
-    costTrace: { truth_source: 'unknown', unknown_reason: 'search_credit_cost_not_mapped' },
-  };
+export function lushaSearchCostComponent(
+  creditsUsed: number | null | undefined,
+  loadPricing: () => Promise<ActiveProviderCreditPricingV1 | null> = loadActiveLushaCreditPricing,
+): Promise<LushaRunCostComponentV1> {
+  return computeLushaCreditCostComponent('lusha_contact_search', creditsUsed, undefined, loadPricing);
 }
 
 export interface LushaRunCostSummaryFieldsV1 {
@@ -2323,10 +2321,10 @@ export async function executeContactEnrichmentLushaRun(
 
   // LUSHA-BILLING-1 — la búsqueda que Lusha respondió bien (con o sin resultados) cobra
   // créditos y hasta ahora no dejaba fila de gasto: solo la dejaba el error. Sin esta fila
-  // esos créditos no restaban del cupo de quien lanzó la búsqueda. El USD sigue
-  // desconocido a propósito (contrato 17B.4X.4A): solo se registran los créditos.
+  // esos créditos no restaban del cupo de quien lanzó la búsqueda. Desde 03-12-2026 lleva
+  // también USD: créditos × tarifa por crédito de Lusha (desconocido si falta algo).
+  const searchCostComponent = await lushaSearchCostComponent(searchResult.creditsCharged);
   if (searchResult.ok) {
-    const searchCostComponent = lushaSearchUnknownCostComponent();
     await logProviderUsage({
       agent_run_id: agentRunId,
       agent_run_step_id: searchStep?.id,
@@ -2375,10 +2373,8 @@ export async function executeContactEnrichmentLushaRun(
       });
     }
 
-    // Search has no authorized pricing mapping (17B.4X.4A contract) —
-    // always unknown, regardless of provider status or credits.
-    const searchErrorCostComponent = lushaSearchUnknownCostComponent();
-    const searchErrorCostFields = buildLushaRunCostSummaryFields([searchErrorCostComponent]);
+    // Search priced from the credits Lusha reported (unknown when it reported none).
+    const searchErrorCostFields = buildLushaRunCostSummaryFields([searchCostComponent]);
 
     // Routing observation (17B.4X.7C.4C): real Lusha search call failed technically.
     const searchErrorRoutingObservation = buildRoutingObservation({
@@ -2446,8 +2442,8 @@ export async function executeContactEnrichmentLushaRun(
       operation_key: 'lusha_contact_search',
       credits_used: undefined,
       results_returned: 0,
-      estimated_cost_usd: searchErrorCostComponent.estimatedCostUsd,
-      real_cost_usd: searchErrorCostComponent.realCostUsd,
+      estimated_cost_usd: searchCostComponent.estimatedCostUsd,
+      real_cost_usd: searchCostComponent.realCostUsd,
       status: 'error',
       triggered_by: triggeredBy,
       error_code: searchResult.status,
@@ -2458,7 +2454,7 @@ export async function executeContactEnrichmentLushaRun(
         http_status: searchResult.httpStatus ?? null,
         request_id: searchResult.requestId ?? null,
         search_status: searchResult.status,
-        cost: searchErrorCostComponent.costTrace,
+        cost: searchCostComponent.costTrace,
         hito: '17B.4U',
       },
     });
@@ -2490,11 +2486,8 @@ export async function executeContactEnrichmentLushaRun(
       });
     }
 
-    // Search has no authorized pricing mapping (17B.4X.4A contract) —
-    // always unknown, even for a successful no-results response.
-    const searchNoResultsCostFields = buildLushaRunCostSummaryFields([
-      lushaSearchUnknownCostComponent(),
-    ]);
+    // Search priced from the credits Lusha reported, even with no results.
+    const searchNoResultsCostFields = buildLushaRunCostSummaryFields([searchCostComponent]);
 
     // Routing observation (17B.4X.7C.4C): Lusha search succeeded with zero results.
     const searchZeroRoutingObservation = buildRoutingObservation({
@@ -2725,17 +2718,15 @@ export async function executeContactEnrichmentLushaRun(
 
   // 9. Log usage
   // Cost truth (17B.4X.5). The enrich batch is priced from totalCreditsUsed.
-  // The preceding search step (Path A/B/C above) is never priced (17B.4X.4A
-  // contract) — its unknown component is carried into the RUN-level truth
-  // below so the run is never labeled 'estimated' while an unpriced search
-  // stage happened, even though the enrich usage row itself can be
-  // individually 'estimated'.
+  // The preceding search step is carried into the RUN-level truth below: when
+  // its credits or pricing are unknown the run stays 'unknown', even though the
+  // enrich usage row itself can be individually 'estimated'.
   const enrichBatchCostComponent = await computeLushaCreditCostComponent(
     'lusha_contact_enrich',
     totalCreditsUsed,
   );
   const runCostFields = buildLushaRunCostSummaryFields([
-    lushaSearchUnknownCostComponent(),
+    searchCostComponent,
     enrichBatchCostComponent,
   ]);
 

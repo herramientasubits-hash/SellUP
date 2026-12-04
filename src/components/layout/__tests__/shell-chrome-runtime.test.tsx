@@ -566,9 +566,10 @@ describe('Menú de la marca (WorkspaceMenu)', () => {
     return { menu, panel };
   }
 
-  it('la anatomía: identidad → Personalización → ajustes agrupados → toda la configuración', async () => {
+  it('la anatomía: identidad → Mis créditos → Personalización → ajustes agrupados → toda la configuración', async () => {
     const menu = await openWorkspaceMenu();
-    assert.match(menu.textContent ?? '', /^SellUpInteligencia comercialPersonalización/);
+    // «Mis créditos» vive en el menú de la marca (dueña 03-12); en la prueba no hay servidor y dice que no cargó.
+    assert.match(menu.textContent ?? '', /^SellUpInteligencia comercialMis créditos.*Personalización/);
     assert.deepEqual(
       within(menu).getAllByRole('menuitem').map((item) => item.textContent),
       ['Equipo', 'Datos e IA', 'Conexiones', 'Toda la configuración'],

@@ -10,7 +10,8 @@
  * identidad sale SIEMPRE de la sesión, y con «Ver como otro rol» sigue siendo la real.
  */
 
-import { getCurrentActiveUser } from '@/modules/access/actions';
+import { getCurrentActiveUser, isCurrentUserAdmin } from '@/modules/access/actions';
+import { ACCOUNT_QUOTA_PROVIDERS, getAccountQuota, type AccountQuotaProvider } from './account-quota.server';
 import { fetchAllPages } from '@/lib/supabase/paginated-read';
 import { checkBudget } from '@/modules/budgets/budget-resolution';
 import { getAdminClient, getAllActiveRules, getConsumptionForUser, getToolCatalog } from '@/modules/budgets/queries';
@@ -43,7 +44,7 @@ export async function getMyCreditUsage(): Promise<MyCreditsResult | null> {
   const monthStart = month.start.toISOString();
   const monthEnd = month.end.toISOString();
 
-  const [rules, catalog, ownRead] = await Promise.all([
+  const [rules, catalog, ownRead, isAdmin] = await Promise.all([
     getAllActiveRules(admin),
     getToolCatalog(admin),
     fetchAllPages<OwnUsageRow>((from, to) =>
@@ -57,6 +58,7 @@ export async function getMyCreditUsage(): Promise<MyCreditsResult | null> {
         .order('id', { ascending: true })
         .range(from, to),
     ),
+    isCurrentUserAdmin().catch(() => false),
   ]);
 
   let partial = Boolean(ownRead.error) || ownRead.truncated;
@@ -71,7 +73,10 @@ export async function getMyCreditUsage(): Promise<MyCreditsResult | null> {
     ownByProvider.set(key, list);
   }
 
-  const providerKeys = [...new Set([...rules.map((r) => r.provider_key), ...ownByProvider.keys()])].filter(Boolean);
+  // Un admin ve siempre Apollo y Lusha (con el saldo de la cuenta si no tiene cupo propio).
+  const providerKeys = [
+    ...new Set([...rules.map((r) => r.provider_key), ...ownByProvider.keys(), ...(isAdmin ? ACCOUNT_QUOTA_PROVIDERS : [])]),
+  ].filter(Boolean);
 
   const inputs = await Promise.all(
     providerKeys.map(async (providerKey): Promise<MyCreditsProviderInput | null> => {
@@ -88,9 +93,17 @@ export async function getMyCreditUsage(): Promise<MyCreditsResult | null> {
           );
         }
 
+        // Sin cupo propio, un admin ve el saldo real de la cuenta del proveedor
+        // (sólo lectura, gratis; no toca el presupuesto).
+        const account =
+          isAdmin && !rule && (ACCOUNT_QUOTA_PROVIDERS as readonly string[]).includes(providerKey)
+            ? await getAccountQuota(providerKey as AccountQuotaProvider)
+            : null;
+
         return {
           providerKey,
           displayName: catalog.get(providerKey) ?? providerKey,
+          account,
           rule: rule
             ? {
                 scope: rule.scopeType,

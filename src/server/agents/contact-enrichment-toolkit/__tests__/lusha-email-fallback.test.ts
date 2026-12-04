@@ -84,12 +84,12 @@ function makeDeps(over: Partial<LushaEmailFallbackDeps> = {}) {
       truthSource: 'estimated',
       costTrace: { truth_source: 'estimated' } as never,
     }),
-    searchCostComponent: () => ({
+    priceSearch: async (credits) => ({
       operationKey: 'lusha_contact_search',
-      estimatedCostUsd: null,
+      estimatedCostUsd: credits === null ? null : credits * 0.1,
       realCostUsd: null,
-      truthSource: 'unknown',
-      costTrace: { truth_source: 'unknown' } as never,
+      truthSource: credits === null ? 'unknown' : 'estimated',
+      costTrace: { truth_source: credits === null ? 'unknown' : 'estimated' } as never,
     }),
     ...over,
   };

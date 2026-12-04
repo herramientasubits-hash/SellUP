@@ -35,4 +35,15 @@ describe('getMyCreditUsage — candados', () => {
     assert.doesNotMatch(SRC, /reservedCredits\s*[+,]/);
     assert.doesNotMatch(SRC, /projectedCredits/);
   });
+
+  it('el saldo de la cuenta del proveedor sólo lo ve un admin sin cupo propio', () => {
+    assert.match(SRC, /isAdmin && !rule && \(ACCOUNT_QUOTA_PROVIDERS as readonly string\[\]\)\.includes\(providerKey\)/);
+  });
+
+  it('leer el saldo de la cuenta NO escribe presupuesto ni tool_catalog', () => {
+    const quota = readFileSync(join(process.cwd(), 'src/modules/my-credits/account-quota.server.ts'), 'utf8');
+    assert.doesNotMatch(quota, /\.from\(|\.update\(|\.insert\(|\.upsert\(|\.rpc\(/);
+    assert.match(quota, /fetchApolloQuota\(\)/);
+    assert.match(quota, /fetchLushaQuota\(\)/);
+  });
 });

@@ -37,7 +37,7 @@ import type { LushaIdentitySearchRunOutcome } from './lusha-identity-resolution-
 
 /**
  * `operation_key` de la búsqueda de identidad. Valor YA existente en el repositorio
- * (lo emite `lushaSearchUnknownCostComponent` del runner de Lusha), reutilizado a
+ * (lo emite el runner de Lusha), reutilizado a
  * propósito: dos nombres para la misma llamada al mismo endpoint harían imposible
  * agregarla.
  */
@@ -57,9 +57,9 @@ export const APOLLO_PHONE_REVEAL_OPERATION_KEY = 'apollo_phone_reveal';
  * cobra 1 crédito por petición a `api_search` incluso sin resultados. Quien liquida
  * ese hueco es la reserva, que lo confirma al tope con `assumed_cap`.
  *
- * `estimated_cost_usd` es `null` EXPLÍCITO —no 0— porque Contact Search no tiene
- * mapeo de precio autorizado en este repositorio (`search_credit_cost_not_mapped`).
- * Un costo desconocido no es un costo de cero.
+ * `estimated_cost_usd` = créditos × tarifa por crédito de Lusha, calculado por quien
+ * llama (`estimatedCostUsd`). Si no se sabe queda `null` EXPLÍCITO —no 0—: un costo
+ * desconocido no es un costo de cero.
  */
 export function buildLushaIdentitySearchUsageLog(args: {
   reservationGroupId: string;
@@ -71,7 +71,13 @@ export function buildLushaIdentitySearchUsageLog(args: {
   resultsReturned: number;
   durationMs: number;
   providerRequestId?: string | null;
+  /** USD estimado (créditos × tarifa). Ausente o null = desconocido. */
+  estimatedCostUsd?: number | null;
 }): LogProviderUsageInput {
+  const estimatedCostUsd =
+    typeof args.estimatedCostUsd === 'number' && Number.isFinite(args.estimatedCostUsd)
+      ? args.estimatedCostUsd
+      : null;
   return {
     provider_key: 'lusha',
     operation_key: LUSHA_IDENTITY_SEARCH_OPERATION_KEY,
@@ -79,7 +85,7 @@ export function buildLushaIdentitySearchUsageLog(args: {
       ? { credits_used: args.creditsCharged }
       : {}),
     results_returned: args.resultsReturned,
-    estimated_cost_usd: null,
+    estimated_cost_usd: estimatedCostUsd,
     real_cost_usd: null,
     status: args.outcome === 'error' ? 'error' : 'success',
     ...(args.triggeredBy ? { triggered_by: args.triggeredBy } : {}),
@@ -93,10 +99,10 @@ export function buildLushaIdentitySearchUsageLog(args: {
       // TIPO de identificador usado, nunca su valor.
       match_key: args.matchKey,
       identity_outcome: args.outcome,
-      cost: {
-        truth_source: 'unknown',
-        unknown_reason: 'search_credit_cost_not_mapped',
-      },
+      cost:
+        estimatedCostUsd === null
+          ? { truth_source: 'unknown', unknown_reason: 'credits_or_pricing_not_available' }
+          : { truth_source: 'estimated' },
       hito: 'AGENT2A-CROSS-PROVIDER-PHONE-IDENTITY-RESOLUTION-1',
     },
   };

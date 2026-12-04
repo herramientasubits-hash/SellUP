@@ -4,7 +4,7 @@
  * Hasta este hito el logger escribía `estimated_cost_usd: null` en TODA fila, y
  * «Consumo de IA» la mostraba como «costo desconocido». Ahora:
  *   · Apollo `person_match` y Lusha `lusha_contact_enrich` ⇒ créditos × tarifa activa;
- *   · Lusha `lusha_contact_search` ⇒ SIEMPRE null (contrato 17B.4X.4A: sin precio autorizado);
+ *   · Lusha `lusha_contact_search` ⇒ créditos × tarifa de Lusha (desde 03-12-2026; antes null por 17B.4X.4A);
  *   · créditos o tarifa desconocidos ⇒ null, nunca un 0 inventado.
  *
  * Offline: la tarifa se inyecta.
@@ -56,12 +56,12 @@ describe('dólares de la búsqueda por LinkedIn o correo', () => {
     assert.equal(value, 2 * 0.06821193);
   });
 
-  it('Lusha contact search queda SIEMPRE sin precio (17B.4X.4A) y ni siquiera lee la tarifa', async () => {
+  it('Lusha contact search: créditos × tarifa de Lusha (como el enrich)', async () => {
     const { value, calls } = await usd(
       usage({ provider_key: 'lusha', operation_key: 'lusha_contact_search', credits_used: 1 }),
     );
-    assert.equal(value, null);
-    assert.deepEqual(calls, []);
+    assert.equal(value, 0.06821193);
+    assert.deepEqual(calls, ['lusha/credit']);
   });
 
   it('créditos desconocidos ⇒ null; 0 créditos ⇒ US$0', async () => {
@@ -77,16 +77,16 @@ describe('dólares de la búsqueda por LinkedIn o correo', () => {
 /**
  * «Revelar correo / LinkedIn» (candidate-identity-completion-runner) usa la misma regla. Prueba en
  * Prod del 02-12-2026: Lusha buscó (1) y trajo el dato (1) y las dos filas quedaron con dólares
- * NULL. Ahora la búsqueda sigue sin precio y el enriquecimiento lleva su tarifa.
+ * NULL. Ahora la búsqueda y el enriquecimiento llevan la tarifa de Lusha.
  */
 describe('dólares de «Revelar correo / LinkedIn»', () => {
-  it('el caso de Prod: búsqueda de Lusha sin precio, enrich de Lusha con su tarifa', async () => {
+  it('el caso de Prod: búsqueda y enrich de Lusha, ambos con su tarifa', async () => {
     const entries: IdentityProviderUsage[] = [
       { provider_key: 'lusha', operation_key: 'lusha_contact_search', credits_used: 1, status: 'success', results_returned: 1 },
       { provider_key: 'lusha', operation_key: 'lusha_contact_enrich', credits_used: 1, status: 'success', results_returned: 1 },
     ];
     const values = await Promise.all(entries.map((entry) => estimateLinkedinSearchUsageCostUsd(entry, async (p) => RATES[p] ?? null)));
-    assert.deepEqual(values, [null, 0.06821193]);
+    assert.deepEqual(values, [0.06821193, 0.06821193]);
   });
 
   it('el runner ya no escribe dólares NULL fijos en el registro de uso', () => {

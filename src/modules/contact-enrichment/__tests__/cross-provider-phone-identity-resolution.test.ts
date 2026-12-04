@@ -580,6 +580,21 @@ describe('M — usage logs de Search y Reveal separados y correlacionados', () =
     assert.equal(unknown.estimated_cost_usd, null, 'null EXPLÍCITO, nunca 0');
   });
 
+  test('con USD calculado, la fila lo lleva y se marca estimada', () => {
+    const priced = buildLushaIdentitySearchUsageLog({
+      reservationGroupId: 'group-1',
+      runId: RUN_ID,
+      matchKey: 'email',
+      outcome: 'resolved',
+      creditsCharged: 1,
+      resultsReturned: 1,
+      durationMs: 90,
+      estimatedCostUsd: 0.068,
+    });
+    assert.equal(priced.estimated_cost_usd, 0.068);
+    assert.deepEqual((priced.metadata as Record<string, unknown>).cost, { truth_source: 'estimated' });
+  });
+
   test('la suma económica se reconstruye desde la liquidación, no desde los logs', () => {
     const breakdown = buildPhoneRevealCreditRunCostBreakdown({
       settlement: [
