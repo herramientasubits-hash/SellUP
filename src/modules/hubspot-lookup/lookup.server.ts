@@ -24,6 +24,7 @@ import {
 import {
   HubSpotLookupError,
   readHubSpotActivity,
+  readHubSpotCallTranscript,
   readHubSpotCompany,
   readHubSpotCompanyContacts,
   readHubSpotCompanyFamily,
@@ -37,6 +38,7 @@ import { sellUpPresenceForCompanies, sellUpPresenceForContacts } from './presenc
 import type {
   HubSpotAccountContactsResult,
   HubSpotActivityLookupResult,
+  HubSpotCallTranscriptResult,
   HubSpotCompanyHit,
   HubSpotCompanyLookupResult,
   HubSpotCompanyFamilyResult,
@@ -231,5 +233,15 @@ export async function lookupHubSpotProperties(kind: unknown, hubspotId: unknown)
     return sections ? { status: 'ok', sections } : { status: 'not_found' };
   } catch (error) {
     return lookupUnavailable(error, 'datos del registro');
+  }
+}
+
+/** Pedido de la dueña 04-12 — la transcripción de una llamada de HubSpot, leída en SellUp. */
+export async function lookupHubSpotCallTranscript(callId: unknown): Promise<HubSpotCallTranscriptResult> {
+  if (!isHubSpotObjectId(callId)) return { status: 'none' };
+  try {
+    return await readHubSpotCallTranscript(callId);
+  } catch (error) {
+    return lookupUnavailable(error, 'transcripción de la llamada');
   }
 }
