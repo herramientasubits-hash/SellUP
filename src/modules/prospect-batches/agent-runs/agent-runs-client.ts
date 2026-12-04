@@ -43,6 +43,10 @@ export function executeAgentRunViaRoute(payload: AgentRunPayload): Promise<Wizar
   if (payload.searchMode === 'corporate_tree') {
     return postJson<WizardExecutionActionResult>('/api/prospect-batches/corporate-tree-runs', payload);
   }
+  // A1-NAME-SEARCH-2 — «Empresas por nombre».
+  if (payload.searchMode === 'name_search') {
+    return postJson<WizardExecutionActionResult>('/api/prospect-batches/name-search-runs', payload);
+  }
   return executeWizardRunViaRoute(payload);
 }
 

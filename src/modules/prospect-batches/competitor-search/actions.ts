@@ -57,6 +57,11 @@ const requestSchema = z
      * cambian sólo el aviso sin Rumbo y el paso que se registra en Uso de IA.
      */
     purpose: z.enum(['competitors', 'name_search']).optional(),
+    /**
+     * A1-NAME-SEARCH-2 — «Buscar en otros países»: la ficha de la empresa EN ese país
+     * (su operación allí). No reutiliza la ficha guardada por la web: sería la de su sede.
+     */
+    countryCode: z.string().regex(/^[A-Z]{2}$/).optional(),
   })
   .strict();
 
@@ -146,7 +151,11 @@ export async function resolveCompetitorReferenceAction(
   if (detectPromptInjection(query)) return { ok: false, message: 'Escribe sólo el nombre o la web de la empresa.' };
 
   const referenceKey = buildReferenceCardKey({ accountId: account?.id ?? null, query });
-  const typedDomain = normalizeReferenceDomain(account?.domain ?? query);
+  const requestedCountryCode =
+    parsed.data.countryCode && LATAM_COUNTRIES.some((c) => c.code === parsed.data.countryCode)
+      ? parsed.data.countryCode
+      : null;
+  const typedDomain = requestedCountryCode ? null : normalizeReferenceDomain(account?.domain ?? query);
   const cached =
     parsed.data.refresh === true
       ? null
@@ -177,9 +186,10 @@ export async function resolveCompetitorReferenceAction(
     return { ok: false, message: 'No pudimos leer el catálogo de industrias. Intenta de nuevo.' };
   }
   const knownCountryCode =
-    account?.country_code && LATAM_COUNTRIES.some((c) => c.code === account.country_code)
+    requestedCountryCode ??
+    (account?.country_code && LATAM_COUNTRIES.some((c) => c.code === account.country_code)
       ? account.country_code
-      : null;
+      : null);
   const input = {
     query,
     knownDomain: normalizeReferenceDomain(account?.domain),

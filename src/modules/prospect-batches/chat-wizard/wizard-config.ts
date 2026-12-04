@@ -11,6 +11,13 @@ export const SEARCH_MODE_DEFINITIONS: ProspectSearchModeDefinition[] = [
     availability: 'enabled',
   },
   {
+    // A1-NAME-SEARCH — una o varias empresas por su nombre o su web.
+    mode: 'name_search',
+    label: 'Empresas por nombre',
+    description: 'Escribe una o varias empresas: miro si ya están en SellUp o HubSpot y busco las que no.',
+    availability: 'enabled',
+  },
+  {
     // AGENT1-CORPORATE-TREE-1 — el chat la muestra «Próximamente» si la ruta dice
     // que está apagada (ENABLE_AGENT1_CORPORATE_TREE_SEARCH).
     mode: 'corporate_tree',
@@ -95,6 +102,7 @@ export const VALID_COUNTRY_CODES: ReadonlySet<string> = new Set(
 export const GO_BACK_MAP = {
   search_type: 'welcome',
   corporate_tree: 'search_type',
+  name_search: 'search_type',
   reference_company: 'search_type',
   reference_confirm: 'reference_company',
   country: 'search_type',

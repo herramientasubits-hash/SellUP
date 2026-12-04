@@ -191,12 +191,13 @@ export function prospectWizardReducer(
         };
       }
 
-      // AGENT1-CORPORATE-TREE-1 — el árbol tiene su propia conversación.
-      if (action.mode === 'corporate_tree') {
+      // AGENT1-CORPORATE-TREE-1 / A1-NAME-SEARCH-2 — el árbol y «Empresas por nombre»
+      // tienen su propia conversación.
+      if (action.mode === 'corporate_tree' || action.mode === 'name_search') {
         return {
           ...state,
           searchMode: action.mode,
-          currentStep: 'corporate_tree',
+          currentStep: action.mode,
           referenceCompanyName: null,
           supplierScope: null,
           referenceCompany: null,
