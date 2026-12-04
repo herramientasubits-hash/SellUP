@@ -298,9 +298,10 @@ export async function POST(request: NextRequest) {
     const batchCountry = batchCountryCode
       ? (input.candidates.find((c) => c.country_code === batchCountryCode)?.country ?? input.defaults?.country ?? null)
       : null;
+    const mixedIndustryLabel = input.import_type === 'name_search' ? 'Búsqueda por nombre' : 'Importación externa';
     const batchIndustry = industries.length === 1
       ? (industries[0] as string)
-      : (industries.length === 0 ? (input.defaults?.industry ?? 'Importación externa') : 'Importación externa');
+      : (industries.length === 0 ? (input.defaults?.industry ?? mixedIndustryLabel) : mixedIndustryLabel);
 
     const rowsUsingDefaultCountry = input.candidates.filter(
       (c) => !c.country_code && !c.country && !!input.defaults?.country_code
@@ -448,6 +449,7 @@ export async function POST(request: NextRequest) {
         created_by: internalUserId,
         catalog_version: persistencePayload.batch.catalog_version,
         metadata: batchMetadata,
+        ...(input.client_request_id ? { client_request_id: input.client_request_id } : {}),
       })
       .select()
       .single();

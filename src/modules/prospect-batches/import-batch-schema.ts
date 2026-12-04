@@ -88,6 +88,11 @@ const countSchema = z.number().int().min(0).max(100_000);
 export const importBatchInputSchema = z.object({
   // A1-NAME-SEARCH-1 — `name_search`: empresas que Rumbo identificó por su nombre.
   import_type: z.enum(['paste', 'csv', 'xlsx', 'name_search']),
+  /**
+   * A1-NAME-SEARCH-2 — la corrida de «Empresas por nombre» que creó el lote: con él, el
+   * Centro de procesos la sigue como a las demás búsquedas. Ausente en importaciones.
+   */
+  client_request_id: z.string().uuid().optional(),
   candidates: z
     .array(importCandidateSchema)
     .min(1, 'No hay filas para importar.')

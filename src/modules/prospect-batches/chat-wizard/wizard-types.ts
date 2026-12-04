@@ -13,7 +13,7 @@ import type {
 
 // ── Search mode contracts ─────────────────────────────────────────────────────
 
-export type ProspectSearchMode = 'exploratory' | 'corporate_tree' | 'competitors' | 'suppliers';
+export type ProspectSearchMode = 'exploratory' | 'name_search' | 'corporate_tree' | 'competitors' | 'suppliers';
 
 export type ProspectSearchModeAvailability = 'enabled' | 'coming_soon' | 'disabled';
 
@@ -31,6 +31,8 @@ export type ProspectWizardStep =
   | 'search_type'
   /** AGENT1-CORPORATE-TREE-1 — la conversación del árbol toma el panel entero. */
   | 'corporate_tree'
+  /** A1-NAME-SEARCH-2 — «Empresas por nombre» también tiene su propia conversación. */
+  | 'name_search'
   /**
    * Empresa de referencia: en «Proveedores» se escribe su nombre; en «Competidores»
    * se elige o se escribe y SellUp arma su ficha.
