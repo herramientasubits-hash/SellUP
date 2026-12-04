@@ -1335,6 +1335,11 @@ describe('4O-H2 — alcance', () => {
       // mismo tope, misma reserva. Cuenta como superficie y no como prosa porque construye la
       // llamada real, no sólo la nombra.
       'src/modules/contact-enrichment/post-approval-reveal-actions.ts',
+      // ── Guía del asistente de Slack (sólo texto de ayuda) ──
+      // La ficha «Buscar más números» de la guía nombra la bandera del hito en `requiere`
+      // (para no explicar la función si está apagada) y el archivo de copy donde vive la
+      // etiqueta, que su prueba comprueba literal. No importa ni llama nada del hito.
+      'src/server/slack-assistant/help/topics/novedades-contactos.ts',
     ];
 
     // Archivos que mencionan el hito SÓLO en prosa. No son su superficie: serían diagnóstico

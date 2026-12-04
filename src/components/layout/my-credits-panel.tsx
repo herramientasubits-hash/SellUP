@@ -213,6 +213,9 @@ export function MyCreditsList({ data }: { data: MyCreditsResult }) {
 }
 
 const SKELETON_ROWS = 3;
+// Dentro del menú el fondo es `--popover`, que en oscuro es igual a `--muted`
+// (el gris del Skeleton): ahí no se veía. Un velo del texto se ve en ambos temas.
+const SKELETON_TONE = "bg-foreground/10";
 
 /** Mientras carga: filas con la misma forma (anillo + dos líneas), sin saltos al llegar. */
 export function MyCreditsSkeleton() {
@@ -220,10 +223,10 @@ export function MyCreditsSkeleton() {
     <ul aria-busy="true" aria-label="Cargando tus créditos" className="flex flex-col gap-0.5">
       {Array.from({ length: SKELETON_ROWS }, (_, i) => (
         <li key={i} className="flex items-center gap-2.5 px-2.5 py-2">
-          <Skeleton className="size-11 shrink-0 rounded-full" />
+          <Skeleton className={cn("size-11 shrink-0 rounded-full", SKELETON_TONE)} />
           <span className="flex min-w-0 flex-1 flex-col gap-1.5">
-            <Skeleton className="h-3.5 w-24" />
-            <Skeleton className="h-3 w-32" />
+            <Skeleton className={cn("h-3.5 w-24", SKELETON_TONE)} />
+            <Skeleton className={cn("h-3 w-32", SKELETON_TONE)} />
           </span>
         </li>
       ))}

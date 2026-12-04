@@ -11,7 +11,11 @@ import {
 import { isCurrentUserAdmin } from '@/modules/access/actions';
 import { getSlackIntegration } from '@/modules/integrations/actions';
 import { SlackActionsPanel } from './slack-actions-client';
+import { SlackAnnouncementCard } from './slack-announcement-client';
 import type { SlackMetadata } from '@/modules/integrations/types';
+
+// «Enviar anuncio» manda por lotes de 8 personas (~1 s cada una) desde esta página.
+export const maxDuration = 60;
 
 interface PageProps {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
@@ -81,10 +85,12 @@ export default async function SlackIntegrationPage({ searchParams }: PageProps) 
           capabilities={[
             { label: 'Comprobar que la conexión con Slack funciona', state: isConnected ? 'ready' : 'pending' },
             { label: 'Crear y usar el canal oficial de SellUp', state: hasChannel ? 'ready' : 'pending' },
-            { label: 'Enviar avisos al canal', state: 'soon' },
+            { label: 'Enviar anuncios al canal y a cada persona', state: isConnected ? 'ready' : 'pending' },
           ]}
         />
       </div>
+
+      <SlackAnnouncementCard isConnected={isConnected} />
 
       <TechnicalDetails summary="Identificadores del espacio de trabajo y permisos concedidos a SellUp en Slack. Útil para soporte.">
         {metadata.team_id ? (
