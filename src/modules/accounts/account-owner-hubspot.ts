@@ -17,7 +17,7 @@ export interface HubSpotOwnerSnapshot {
 
 /** De dónde salió el responsable, guardado en `accounts.metadata.owner_origin`. */
 export interface AccountOwnerOrigin {
-  source: 'hubspot_owner' | 'searcher';
+  source: 'hubspot_owner' | 'searcher' | 'recent_activity';
   decided_at: string;
 }
 
@@ -53,7 +53,45 @@ export function readHubSpotOwnerSnapshot(metadata: unknown): HubSpotOwnerSnapsho
   };
 }
 
+/**
+ * Regla comercial 04-12 — quién trabajó la empresa en HubSpot en los últimos 3 meses,
+ * guardado en `accounts.metadata.hubspot_activity_owner`.
+ */
+export interface HubSpotActivityOwnerSnapshot {
+  hubspot_owner_id: string;
+  email: string | null;
+  sellup_user_id: string | null;
+  count: number;
+  total: number;
+  last_activity_at: string;
+  read_at: string;
+}
+
+export function readActivityOwnerSnapshot(metadata: unknown): HubSpotActivityOwnerSnapshot | null {
+  if (!isRecord(metadata) || !isRecord(metadata.hubspot_activity_owner)) return null;
+  const raw = metadata.hubspot_activity_owner;
+  const text = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim() : null);
+  const ownerId = text(raw.hubspot_owner_id);
+  const readAt = text(raw.read_at);
+  const lastAt = text(raw.last_activity_at);
+  if (!ownerId || !readAt || !lastAt) return null;
+  const count = typeof raw.count === 'number' && raw.count > 0 ? raw.count : 0;
+  return {
+    hubspot_owner_id: ownerId,
+    email: text(raw.email)?.toLowerCase() ?? null,
+    sellup_user_id: text(raw.sellup_user_id),
+    count,
+    total: typeof raw.total === 'number' && raw.total >= count ? raw.total : count,
+    last_activity_at: lastAt,
+    read_at: readAt,
+  };
+}
+
 export type OwnerVsHubSpotNotice =
+  /** El responsable es quien trabajó la empresa en los últimos 3 meses (regla 04-12). */
+  | { kind: 'activity_owner'; activityOwnerEmail: string; count: number; total: number; readAt: string }
+  /** Quien trabajó la empresa en los últimos 3 meses es otro usuario de SellUp. */
+  | { kind: 'activity_other'; activityOwnerEmail: string; count: number; total: number; readAt: string }
   /** El dueño de HubSpot es otro usuario de SellUp. */
   | { kind: 'other_sellup_user'; hubspotOwnerEmail: string; readAt: string }
   /** El dueño de HubSpot no tiene usuario activo en SellUp (buzón genérico, ya no está…). */
@@ -67,6 +105,12 @@ export function describeOwnerVsHubSpot(input: {
   ownerId: string | null;
   metadata: unknown;
 }): OwnerVsHubSpotNotice | null {
+  // La actividad de los últimos 3 meses manda sobre el dueño que figura en HubSpot (04-12).
+  const activity = readActivityOwnerSnapshot(input.metadata);
+  if (activity?.email && activity.sellup_user_id) {
+    const base = { activityOwnerEmail: activity.email, count: activity.count, total: activity.total, readAt: activity.read_at };
+    return activity.sellup_user_id === input.ownerId ? { kind: 'activity_owner', ...base } : { kind: 'activity_other', ...base };
+  }
   const snapshot = readHubSpotOwnerSnapshot(input.metadata);
   if (!snapshot?.email) return null;
   if (snapshot.sellup_user_id && snapshot.sellup_user_id === input.ownerId) return null;
@@ -77,6 +121,18 @@ export function describeOwnerVsHubSpot(input: {
 
 /** Texto del aviso, corto y con el siguiente paso. */
 export function ownerVsHubSpotCopy(notice: OwnerVsHubSpotNotice): { title: string; description: string } {
+  if (notice.kind === 'activity_owner') {
+    return {
+      title: 'El responsable es quien trabajó la empresa en los últimos 3 meses',
+      description: `${notice.activityOwnerEmail} tiene ${notice.count} de ${notice.total} actividades en HubSpot (llamadas, reuniones, correos, notas), aunque en HubSpot figure otro dueño.`,
+    };
+  }
+  if (notice.kind === 'activity_other') {
+    return {
+      title: `En los últimos 3 meses esta empresa la trabaja ${notice.activityOwnerEmail}`,
+      description: `Tiene ${notice.count} de ${notice.total} actividades en HubSpot. Por la regla comercial, la empresa debería quedar a su nombre.`,
+    };
+  }
   if (notice.kind === 'other_sellup_user') {
     return {
       title: `En HubSpot esta empresa es de ${notice.hubspotOwnerEmail}`,
@@ -102,5 +158,6 @@ export function describeAccountOwnerCheck(
   const snapshot = readHubSpotOwnerSnapshot(metadata);
   if (!snapshot?.email) return { check: 'unknown', email: null };
   const notice = describeOwnerVsHubSpot({ ownerId, metadata });
-  return { check: notice ? notice.kind : 'match', email: snapshot.email };
+  const check = notice?.kind === 'other_sellup_user' || notice?.kind === 'not_in_sellup' ? notice.kind : 'match';
+  return { check, email: snapshot.email };
 }

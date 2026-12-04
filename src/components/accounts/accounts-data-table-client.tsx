@@ -1194,6 +1194,7 @@ export function AccountsDataTableClient({
         hubspotCompanyId={hubspotPreviewId}
         open={hubspotPreviewId !== null}
         onClose={() => setHubspotPreviewId(null)}
+        onOpenHubSpotCompany={setHubspotPreviewId}
         firstContactAvailable={firstCallEnabled}
         agentPanelOpen={rumboPanelOpen}
         onOpenAccount={(accountId, tab) => {

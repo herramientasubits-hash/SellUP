@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import { CandidateHubSpotActivitySection } from './candidate-hubspot-activity-section';
 import { useExclusivePanel } from '@/lib/exclusive-panels';
 import { getCandidateLinkedInUrl, getCandidateLinkedInDisplay } from '@/modules/prospect-batches/candidate-linkedin-url';
 import {
@@ -755,6 +756,9 @@ export function CandidateDetailSheet({
               validationMetaSheet={validationMetaSheet}
               dcMatches={dcMatches}
             />
+
+            {/* Feedback 04-12 — actividad de HubSpot (con llamadas) si ya está allí */}
+            <CandidateHubSpotActivitySection hubspotCompanyId={candidate.matched_hubspot_company_id ?? null} />
 
             {/* Riesgos e incertidumbres — abierta si hay alguno crítico o alto */}
             <CandidateRisksSection risks={risks} isChileOfficialCandidate={isChileOfficialCandidate} />

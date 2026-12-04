@@ -102,8 +102,19 @@ export function hubspotActivityTone(kind: HubSpotActivityKind): TimelineTone {
 }
 
 /** Una línea de actividad de HubSpot (para mezclarla con otras en el Resumen). */
-export function HubSpotActivityTimelineItem({ item, showBody = true }: { item: HubSpotActivityEntry; showBody?: boolean }) {
+export function HubSpotActivityTimelineItem({
+  item,
+  showBody = true,
+  hubspotUrl = null,
+}: {
+  item: HubSpotActivityEntry;
+  showBody?: boolean;
+  /** Para «Ver transcripción en HubSpot». */
+  hubspotUrl?: string | null;
+}) {
   const subtitle = [KIND_LABEL[item.kind], ...item.details, item.ownerName].filter(Boolean).join(' · ');
+  const call = item.call;
+  const hasCallExtras = !!call && (!!call.summary || !!call.recordingUrl || call.hasTranscript);
   return (
     <TimelineItem
       icon={<HubSpotActivityIcon kind={item.kind} />}
@@ -113,7 +124,38 @@ export function HubSpotActivityTimelineItem({ item, showBody = true }: { item: H
       description={subtitle}
     >
       {showBody && item.body ? <ActivityBody text={item.body} /> : null}
+      {showBody && call && hasCallExtras ? <CallExtras call={call} hubspotUrl={hubspotUrl} /> : null}
     </TimelineItem>
+  );
+}
+
+/** Lo que HubSpot tiene de una llamada además de sus notas: resumen, grabación, transcripción. */
+function CallExtras({ call, hubspotUrl }: { call: NonNullable<HubSpotActivityEntry['call']>; hubspotUrl: string | null }) {
+  const linkClass =
+    'inline-flex items-center gap-1 rounded-sm text-xs text-primary hover:underline focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/40';
+  return (
+    <div className="mt-1.5 space-y-1.5">
+      {call.summary ? (
+        <div className="space-y-0.5 rounded-xl border border-border/60 bg-surface-subtle px-3 py-2">
+          <p className="text-xs font-medium text-foreground">Resumen de la llamada</p>
+          <ActivityBody text={call.summary} />
+        </div>
+      ) : null}
+      {(call.recordingUrl || (call.hasTranscript && hubspotUrl)) && (
+        <div className="flex flex-wrap items-center gap-3">
+          {call.recordingUrl ? (
+            <a href={call.recordingUrl} target="_blank" rel="noopener noreferrer" className={linkClass}>
+              Escuchar grabación <ExternalLink className="h-3 w-3" />
+            </a>
+          ) : null}
+          {call.hasTranscript && hubspotUrl ? (
+            <a href={hubspotUrl} target="_blank" rel="noopener noreferrer" className={linkClass}>
+              Ver transcripción en HubSpot <ExternalLink className="h-3 w-3" />
+            </a>
+          ) : null}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -178,12 +220,12 @@ export function HubSpotActivitySection({ state, onRetry, hubspotUrl, notLinkedHi
       hint="Notas, llamadas, reuniones, tareas y negocios registrados en HubSpot."
       action={action}
     >
-      <HubSpotActivityBody state={state} onRetry={onRetry} notLinkedHint={notLinkedHint} />
+      <HubSpotActivityBody state={state} onRetry={onRetry} notLinkedHint={notLinkedHint} hubspotUrl={hubspotUrl} />
     </DrawerSection>
   );
 }
 
-function HubSpotActivityBody({ state, onRetry, notLinkedHint }: Omit<HubSpotActivitySectionProps, 'hubspotUrl'>) {
+function HubSpotActivityBody({ state, onRetry, notLinkedHint, hubspotUrl = null }: HubSpotActivitySectionProps) {
   if (state.status === 'idle') {
     return (
       <EmptyState
@@ -236,7 +278,7 @@ function HubSpotActivityBody({ state, onRetry, notLinkedHint }: Omit<HubSpotActi
       ) : (
         <Timeline>
           {state.items.map((item) => (
-            <HubSpotActivityTimelineItem key={`${item.kind}-${item.id}`} item={item} />
+            <HubSpotActivityTimelineItem key={`${item.kind}-${item.id}`} item={item} hubspotUrl={hubspotUrl} />
           ))}
         </Timeline>
       )}

@@ -765,7 +765,7 @@ export const PHONE_REVEAL_WATERFALL_FLAG = 'ENABLE_PHONE_REVEAL_WATERFALL';
  * Returns true when ENABLE_PHONE_REVEAL_WATERFALL is exactly "true"
  * (case-insensitive, leading/trailing whitespace ignored).
  *
- * Default: false, fail-closed. Nunca es un flag `NEXT_PUBLIC_*`: se resuelve
+ * Default: false, fail-closed. Nunca es una variable pública del cliente: se resuelve
  * server-side y viaja al cliente solo como booleano, igual que
  * `isApolloPhoneRevealEnabled` / `isLushaPhoneRevealFallbackEnabled`.
  *
@@ -1314,4 +1314,19 @@ export const APOLLO_EXTENDED_SEARCH_FLAG = 'ENABLE_APOLLO_EXTENDED_SEARCH';
 
 export function isApolloExtendedSearchEnabled(): boolean {
   return isEnvFlagEnabled(process.env[APOLLO_EXTENDED_SEARCH_FLAG]);
+}
+
+/**
+ * Regla comercial (feedback 04-12): el responsable de una empresa es quien la TRABAJÓ en
+ * HubSpot en los últimos 3 meses (llamadas, reuniones, correos, notas), no sólo el dueño
+ * que figura allí. Encendida, al consultar o vincular una empresa SellUp cambia su
+ * responsable a esa persona si es usuario activo de SellUp. Nunca escribe en HubSpot.
+ *
+ * 🔴 Fail-closed y por defecto APAGADA. Apagada, igual se guarda quién trabajó la empresa
+ * y la ficha lo avisa (sin cambiar a nadie), para revisar antes de encenderla.
+ */
+export const ACCOUNT_OWNER_FROM_ACTIVITY_FLAG = 'ENABLE_ACCOUNT_OWNER_FROM_ACTIVITY';
+
+export function isAccountOwnerFromActivityEnabled(): boolean {
+  return isEnvFlagEnabled(process.env[ACCOUNT_OWNER_FROM_ACTIVITY_FLAG]);
 }

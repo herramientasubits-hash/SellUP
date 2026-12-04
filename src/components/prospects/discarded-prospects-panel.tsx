@@ -4,6 +4,7 @@ import { Breadcrumbs } from '@/components/navigation/breadcrumbs';
 import { DiscardedProspectsDataTableClient } from '@/components/prospects/discarded-prospects-data-table-client';
 import { getDiscardedProspectsList } from '@/modules/prospect-discards/queries';
 import { requireActiveUser } from '@/modules/prospect-batches/actions';
+import { checkCapability } from '@/modules/access/capabilities.server';
 import {
   getCommercialScopeFilterOptions,
   resolveScopeOwnerFilter,
@@ -53,7 +54,7 @@ export async function DiscardedProspectsPanel({ params, generateAgent }: Discard
     resolveScopeOwnerFilter(params.userId, params.groupId),
   ]);
 
-  const [{ items }, agent] = await Promise.all([
+  const [{ items }, agent, importCheck] = await Promise.all([
     getDiscardedProspectsList({
       search: params.search,
       country: params.country,
@@ -63,7 +64,9 @@ export async function DiscardedProspectsPanel({ params, generateAgent }: Discard
       limit: 2000,
     }),
     generateAgent ?? null,
+    checkCapability('importarArchivos'),
   ]);
+  const canImport = importCheck.ok;
 
   // Los indicadores de cabecera (nuevas hoy, descartadas por el pipeline,
   // descartes manuales) los calcula la tabla sobre estas mismas filas y los
@@ -76,7 +79,7 @@ export async function DiscardedProspectsPanel({ params, generateAgent }: Discard
       title={EMPRESAS_VIEW_TITLES.descartadas}
       description={EMPRESAS_TAB_DESCRIPTIONS.descartadas}
       breadcrumbs={<Breadcrumbs items={empresasViewCrumbs('descartadas') ?? []} />}
-      actions={agent ? <GenerateProspectsAgentActions {...agent} /> : undefined}
+      actions={agent ? <GenerateProspectsAgentActions {...agent} canImport={canImport} /> : undefined}
     >
       <DiscardedProspectsDataTableClient
         items={items}

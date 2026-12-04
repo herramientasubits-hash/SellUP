@@ -26,6 +26,8 @@ import {
   readHubSpotActivity,
   readHubSpotCompany,
   readHubSpotCompanyContacts,
+  readHubSpotCompanyFamily,
+  type HubSpotCompanyFamilyRaw,
   readHubSpotContact,
   readHubSpotRecordProperties,
   resolveHubSpotOwnerNames,
@@ -37,6 +39,7 @@ import type {
   HubSpotActivityLookupResult,
   HubSpotCompanyHit,
   HubSpotCompanyLookupResult,
+  HubSpotCompanyFamilyResult,
   HubSpotContactHit,
   HubSpotContactLookupResult,
   HubSpotLookupUnavailable,
@@ -133,6 +136,36 @@ export async function lookupHubSpotCompany(hubspotCompanyId: unknown): Promise<H
     return { status: 'ok', company: hit, contacts: contactList, portalId };
   } catch (error) {
     return lookupUnavailable(error, 'empresa');
+  }
+}
+
+/** Una empresa asociada (lectura de la familia) como vista de consulta: lo que no se leyó queda vacío. */
+function familyCompanyView(c: HubSpotCompanyFamilyRaw['companies'][number]): HubSpotCompanyView {
+  return {
+    id: c.id, name: c.name, domain: c.domain, website: null, country: c.country, city: null, region: null,
+    industry: null, employees: null, taxId: null, ownerId: c.ownerId, lifecycle: c.lifecycle, phone: null,
+    linkedinUrl: null, description: null, createdAt: null, lastActivityAt: null, contactsCount: null,
+  };
+}
+
+/** Feedback 04-12 — matriz y asociadas de la empresa en HubSpot (consulta y Descartadas). */
+export async function lookupHubSpotCompanyFamily(hubspotCompanyId: unknown): Promise<HubSpotCompanyFamilyResult> {
+  if (!isHubSpotObjectId(hubspotCompanyId)) return { status: 'not_found' };
+  try {
+    // La misma lectura que la pestaña «Árbol» de las fichas (#971): matriz + asociadas.
+    const family = await readHubSpotCompanyFamily(hubspotCompanyId);
+    if (!family) return { status: 'not_found' };
+    const views = family.companies.map(familyCompanyView);
+    const [hits, portalId] = await Promise.all([companyHits(views), portalIdOrNull()]);
+    const parent = family.selfParentId ? hits.find((h) => h.id === family.selfParentId) ?? null : null;
+    return {
+      status: 'ok',
+      parent,
+      children: hits.filter((h) => h.id !== parent?.id).sort((a, b) => a.name.localeCompare(b.name, 'es')),
+      portalId,
+    };
+  } catch (error) {
+    return lookupUnavailable(error, 'familia de la empresa');
   }
 }
 

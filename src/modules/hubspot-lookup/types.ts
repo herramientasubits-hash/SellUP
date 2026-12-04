@@ -39,6 +39,12 @@ export type HubSpotCompanyLookupResult =
   | { status: 'not_found' }
   | HubSpotLookupUnavailable;
 
+/** Feedback 04-12 — la familia de la empresa en HubSpot (matriz y filiales asociadas). */
+export type HubSpotCompanyFamilyResult =
+  | { status: 'ok'; parent: HubSpotCompanyHit | null; children: HubSpotCompanyHit[]; portalId: string | null }
+  | { status: 'not_found' }
+  | HubSpotLookupUnavailable;
+
 export type HubSpotContactLookupResult =
   | { status: 'ok'; contact: HubSpotContactHit; company: HubSpotCompanyHit | null; portalId: string | null }
   | { status: 'not_found' }

@@ -33,7 +33,6 @@ import {
   HUBSPOT_OPEN_EVENT,
   hubspotCompanyHref,
   hubspotContactHref,
-  hubspotRecordPath,
   type HubSpotOpenDetail,
 } from "@/modules/hubspot-lookup/types";
 import { NotificationBell } from "@/components/notifications/notification-bell";
@@ -262,15 +261,18 @@ export function AppHeader({ user, initialUnreadCount = 0, navAccess, processCent
   const pathname = usePathname() ?? "";
   // Un registro de HubSpot se abre en su pantalla (Empresas / Contactos). Si ya se está
   // en ella, se avisa a la lista: navegar a la misma ruta no la vuelve a montar.
+  // Ojo (feedback 04-12): la ruta sola no basta. En `/accounts?tab=prospectos` (Por revisar,
+  // Búsquedas, Descartadas) la lista de Empresas no está montada: nadie escuchaba el evento y
+  // «Consultar» no abría nada. Sólo se avisa si se está en la PESTAÑA que tiene la vista previa.
   const openHubSpotRecord = React.useCallback<OpenHubSpotRecord>(
     (kind, id) => {
-      if (pathname === hubspotRecordPath(kind)) {
+      if (isOnRecordList(window.location.href, kind === "company" ? "account" : "contact")) {
         window.dispatchEvent(new CustomEvent<HubSpotOpenDetail>(HUBSPOT_OPEN_EVENT, { detail: { kind, id } }));
         return;
       }
       router.push(kind === "company" ? hubspotCompanyHref(id) : hubspotContactHref(id));
     },
-    [pathname, router],
+    [router],
   );
   // Lo de SellUp que se abre en una pantalla ya montada (Por revisar, candidatos): se
   // avisa con su evento además de navegar.
