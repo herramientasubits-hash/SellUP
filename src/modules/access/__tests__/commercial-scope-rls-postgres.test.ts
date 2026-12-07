@@ -10,6 +10,11 @@
  *     · Iván   — vendedor INACTIVO en Región Andina
  *   · Ana  — admin          · Leo — líder sin grupo ni reportes
  *
+ * Jefe directo con rol no-equipo (07-12), sin grupo:
+ *   Tomás (vendedor) ← Paula (vendedora) ← Pedro (Growth)
+ *                                        ← Quique (vendedor INACTIVO) ← Rosa (vendedora)
+ *   Ciro ⇄ Cata (vendedores, ciclo de jefes)
+ *
  * No aplica NADA en Producción. Datos sintéticos.
  *
  *   npm install --no-save embedded-postgres@17.6.0-beta.15
@@ -185,6 +190,14 @@ describe('Migración 166 — RLS por alcance comercial', { skip: harnessSkipReas
     await person('sara', 'seller_bd', { group: other });
     await person('gabo', 'growth', { group: other });
     await person('leo', 'commercial_lead');
+    await person('tomas', 'seller_bd');
+    await person('paula', 'seller_bd', { manager: people.tomas.id });
+    await person('pedro', 'growth', { manager: people.paula.id });
+    await person('quique', 'seller_bd', { manager: people.paula.id, status: 'suspended' });
+    await person('rosa', 'seller_bd', { manager: people.quique.id });
+    await person('ciro', 'seller_bd');
+    await person('cata', 'seller_bd', { manager: people.ciro.id });
+    await db.query(`UPDATE public.internal_users SET manager_id = $1 WHERE id = $2`, [people.cata.id, people.ciro.id]);
 
     const acc = (name: string, owner: string | null, creator: string | null) =>
       one(`INSERT INTO public.accounts (name, owner_id, created_by) VALUES ($1, $2, $3) RETURNING id`, [
@@ -197,6 +210,8 @@ describe('Migración 166 — RLS por alcance comercial', { skip: harnessSkipReas
     ids.accSaraParaVero = await acc('A-sara-de-vero', 'vero', 'sara'); // la creó Sara, responsable Vero
     ids.accGabo = await acc('A-gabo', 'gabo', 'gabo');
     ids.accSinDueno = await acc('A-sin-dueno', null, null);
+    ids.accPedro = await acc('A-pedro', 'pedro', 'pedro');
+    ids.accRosa = await acc('A-rosa', 'rosa', 'rosa');
 
     for (const [acct, name] of [[ids.accVero, 'C-vero'], [ids.accSara, 'C-sara'], [ids.accSaraParaVero, 'C-sara-de-vero']] as const) {
       await db.query(`INSERT INTO public.contacts (full_name, account_id) VALUES ($1, $2)`, [name, acct]);
@@ -231,7 +246,7 @@ describe('Migración 166 — RLS por alcance comercial', { skip: harnessSkipReas
 
   describe('empresas', () => {
     it('admin: todo', async () => {
-      assert.equal((await names('ana', 'accounts')).length, 7);
+      assert.equal((await names('ana', 'accounts')).length, 9);
     });
 
     it('🔴 vendedora: sólo las suyas (responsable o creadora)', async () => {
@@ -257,6 +272,40 @@ describe('Migración 166 — RLS por alcance comercial', { skip: harnessSkipReas
     it('persona inactiva o sin sesión: nada', async () => {
       assert.deepEqual(await names('ivan', 'accounts'), []);
       assert.deepEqual(await names(null, 'accounts'), []);
+    });
+  });
+
+  describe('jefe directo con rol no-equipo (07-12): su línea en cascada', () => {
+    const scopeOf = async (who: string) =>
+      (await as<{ id: string }>(who, `SELECT unnest(public.commercial_scope_user_ids()) AS id`))
+        .map((r) => Object.keys(people).find((k) => people[k].id === r.id))
+        .sort();
+
+    it('🔴 vendedor jefe ve todos los niveles hacia abajo, también bajo un jefe inactivo', async () => {
+      assert.deepEqual(await names('tomas', 'accounts'), ['A-pedro', 'A-rosa']);
+      assert.deepEqual(await scopeOf('tomas'), ['paula', 'pedro', 'quique', 'rosa', 'tomas']);
+    });
+
+    it('jefe intermedio: su parte de la línea, no hacia arriba', async () => {
+      assert.deepEqual(await names('paula', 'accounts'), ['A-pedro', 'A-rosa']);
+      assert.deepEqual(await scopeOf('paula'), ['paula', 'pedro', 'quique', 'rosa']);
+    });
+
+    it('sin gente a cargo: sólo lo suyo (no ve a su jefe ni a sus pares)', async () => {
+      assert.deepEqual(await names('pedro', 'accounts'), ['A-pedro']);
+      assert.deepEqual(await names('rosa', 'accounts'), ['A-rosa']);
+    });
+
+    it('🔴 un ciclo de jefes no cuelga la consulta', { timeout: 15_000 }, async () => {
+      assert.deepEqual(await scopeOf('ciro'), ['cata', 'ciro']);
+      const { rows } = await db.query(`SELECT user_id FROM public.get_subordinate_ids($1)`, [people.ciro.id]);
+      assert.deepEqual(rows.map((r) => String(r.user_id)), [people.cata.id], 'sin incluirse a sí mismo');
+    });
+
+    it('get_subordinate_ids sigue en cascada para la app', async () => {
+      const { rows } = await db.query(`SELECT user_id FROM public.get_subordinate_ids($1)`, [people.tomas.id]);
+      const got = rows.map((r) => String(r.user_id)).sort();
+      assert.deepEqual(got, [people.paula.id, people.pedro.id, people.quique.id, people.rosa.id].sort());
     });
   });
 
@@ -393,7 +442,7 @@ describe('Migración 166 — RLS por alcance comercial', { skip: harnessSkipReas
       await db.query('SET LOCAL ROLE service_role');
       const { rows } = await db.query(`SELECT count(*)::int AS n FROM public.accounts`);
       await db.query('COMMIT');
-      assert.equal(rows[0].n, 7);
+      assert.equal(rows[0].n, 9);
     });
 
     it('reaplicar la 166 no cambia nada', async () => {

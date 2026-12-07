@@ -40,6 +40,7 @@ import {
 } from '@/modules/accounts/types';
 import type { Contact, ContactsSummary } from '@/modules/contacts/types';
 import { AccountDetailActions } from './account-detail-actions';
+import { AccountSalesStatusChip } from './sales-status/account-sales-status-chip';
 import { AccountOwnerHubSpotNotice } from './account-owner-hubspot-notice';
 import { AccountRumboActions } from './account-rumbo-actions';
 import type { ContactEnrichmentInitialCompany } from '@/components/contact-enrichment/contact-enrichment-drawer';
@@ -97,6 +98,7 @@ const AUDIT_ICONS: Partial<Record<AccountAuditAction, React.ComponentType<{ clas
   account_status_changed: Tag,
   account_archived: Building2,
   account_owner_changed: User,
+  account_sales_status_changed: Tag,
 };
 
 function formatDate(iso: string) {
@@ -353,6 +355,13 @@ export function AccountDetailSheet({
         actions={
           data ? (
             <div className="ml-auto flex flex-wrap items-center justify-end gap-2" data-testid="account-sheet-actions">
+              {!data.account.archived_at ? (
+                <AccountSalesStatusChip
+                  accountId={data.account.id}
+                  accountName={data.account.name}
+                  onChanged={() => loadData(data.account.id)}
+                />
+              ) : null}
               <AccountDetailActions
                 accountId={data.account.id}
                 users={data.users}

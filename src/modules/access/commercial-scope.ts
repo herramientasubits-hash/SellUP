@@ -16,8 +16,9 @@
 //      "Usuarios y grupos" screen and the Uso de IA "Grupo" filter use), and
 //   2. their manager_id report subtree via the get_subordinate_ids RPC (the axis
 //      the activity feed uses).
-// Admin sees everything; vendedor/BD and any unknown/misconfigured role see only
-// themselves (safe fallback).
+// Admin sees everything. Any other role that manages people via manager_id
+// (vendedor/BD, Growth…) sees themselves + their whole report line in cascade
+// (decisión 07-12); without reports — or unknown/misconfigured — only themselves.
 
 import { createClient } from '@/lib/supabase/server';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';

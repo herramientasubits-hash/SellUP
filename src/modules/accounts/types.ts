@@ -23,6 +23,8 @@ export type AccountSource =
   | 'imported'
   | 'other';
 
+import type { AccountSalesStatus } from './sales-status';
+
 export type PipelineStatus =
   | 'new'
   | 'ready_for_research'
@@ -35,7 +37,8 @@ export type AccountAuditAction =
   | 'account_updated'
   | 'account_status_changed'
   | 'account_archived'
-  | 'account_owner_changed';
+  | 'account_owner_changed'
+  | 'account_sales_status_changed';
 
 export interface Account {
   id: string;
@@ -129,6 +132,14 @@ export interface AccountListItem {
   hubspot_owner_email?: string | null;
   /** Contactos, actividad, HubSpot… (lo calcula la página de Empresas; ver `list-signals.ts`). */
   signals?: AccountListSignals;
+  // ── Estado comercial y «Tus vistas» (migración 175; ver `sales-status.ts`) ──
+  sales_status?: AccountSalesStatus | null;
+  sales_status_reason?: string | null;
+  sales_status_retry_at?: string | null;
+  /** Volvió sola a la Lista de empresas («Volvió: retomar»). */
+  sales_status_returned?: boolean;
+  /** La vista tuya en la que está (si está en alguna). */
+  personal_view?: { id: string; name: string } | null;
 }
 
 export interface CreateAccountInput {
@@ -222,6 +233,7 @@ export const AUDIT_ACTION_LABELS: Record<AccountAuditAction, string> = {
   account_status_changed: 'Estado cambiado',
   account_archived: 'Cuenta archivada',
   account_owner_changed: 'Owner cambiado',
+  account_sales_status_changed: 'Estado comercial cambiado',
 };
 
 export const TAX_IDENTIFIER_TYPE_LABELS: Record<TaxIdentifierType, string> = {

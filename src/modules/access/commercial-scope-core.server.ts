@@ -55,7 +55,8 @@ async function getSubordinateIds(
 /**
  * El alcance comercial de una persona activa ya identificada. Misma regla que
  * `resolveCommercialScope`: admin ve todo, líder/manager su grupo y sus
- * reportes, el resto sólo lo suyo.
+ * reportes, cualquier otro rol con gente a cargo su línea de reporte en
+ * cascada, y el resto sólo lo suyo.
  */
 export async function resolveCommercialScopeForUser(
   admin: AdminClient,
@@ -99,6 +100,21 @@ export async function resolveCommercialScopeForUser(
   }
 
   if (roleClass === 'self') {
+    // Jefe directo con cualquier rol (decisión 07-12): si tiene gente a cargo por
+    // manager_id, ve lo suyo + toda su línea de reporte en cascada (todos los
+    // niveles, también reportes inactivos para no cortar la cadena). NO hereda
+    // su grupo ni las pantallas/permisos de equipo: eso sigue siendo por rol.
+    const reportIds = await getSubordinateIds(admin, current.id);
+    if (reportIds.length > 0) {
+      return {
+        ...base,
+        allowedUserIds: uniqueIds([current.id, ...reportIds]),
+        allowedGroupIds: [],
+        canViewAll: false,
+        isRestrictedToSelf: false,
+        scopeReason: 'reports_cascade',
+      };
+    }
     return {
       ...base,
       allowedUserIds: [current.id],
