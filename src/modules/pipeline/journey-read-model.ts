@@ -1,3 +1,4 @@
+import { describeSalesStatusAudit } from '@/modules/accounts/sales-status';
 import {
   AUDIT_ACTION_LABELS,
   PIPELINE_STATUS_LABELS,
@@ -122,6 +123,7 @@ const AUDIT_TONE: Record<string, JourneyEvent['tone']> = {
   account_status_changed: 'primary',
   account_archived: 'warning',
   account_owner_changed: 'info',
+  account_sales_status_changed: 'primary',
 };
 
 function statusLabel(value: unknown): string | null {
@@ -137,6 +139,10 @@ function auditDescription(entry: AccountAuditEntry): string | null {
     const to = statusLabel((entry.details as { to?: unknown }).to);
     if (from && to) parts.push(`De «${from}» a «${to}»`);
     else if (to) parts.push(`A «${to}»`);
+  }
+  if (entry.action_type === 'account_sales_status_changed') {
+    const described = describeSalesStatusAudit(entry.details);
+    if (described) parts.push(described);
   }
   if (entry.actor) parts.push(`Por ${entry.actor.full_name ?? entry.actor.email}`);
   return parts.length > 0 ? parts.join(' · ') : null;

@@ -19,7 +19,11 @@ import {
   UserPlus,
   Users,
   Link2,
+  Folder,
+  Tag,
+  RotateCcw,
 } from "@/icons";
+import Link from 'next/link';
 import { requestOpenCompetitorsInChat } from '@/modules/prospect-batches/agent-runs/agent-chat-events';
 import { RumboIcon } from '@/components/chat/chat-mark';
 import { RUMBO_ACTION_LABELS } from '@/components/ai/rumbo-labels';
@@ -100,6 +104,17 @@ import { AccountsAgentChooser } from './accounts-agent-chooser';
 import { FirstContactPanelHost, type FirstContactTarget } from '@/components/first-call/first-contact-panel-host';
 import type { ContactEnrichmentInitialCompany } from '@/components/contact-enrichment/contact-enrichment-drawer';
 import { BulkContactEnrichmentDrawer } from '@/components/contact-enrichment/bulk-contact-enrichment-drawer';
+import {
+  ACCOUNTS_ALL_HREF,
+  ACCOUNT_SALES_STATUSES,
+  ACCOUNT_SALES_STATUS_CHIP_LABELS,
+  isHubSpotSalesStatus,
+  type AccountsListSelection,
+} from '@/modules/accounts/sales-status';
+import { clearAccountsSalesStatus, removeAccountsFromViews } from '@/modules/accounts/sales-status-actions';
+import { MoveAccountsDrawer, type MoveSection } from './sales-status/move-accounts-drawer';
+import { SalesStatusBadge } from './sales-status/sales-status-badge';
+import { announceAccountViewsChanged } from './sales-status/account-views-events';
 
 // ── Styles ─────────────────────────────────────────────────────
 
@@ -182,6 +197,18 @@ const HUBSPOT_STATUS_FILTER_OPTIONS = HUBSPOT_COMMERCIAL_STATUS_ORDER.map((value
   label: HUBSPOT_COMMERCIAL_STATUS_LABELS[value],
 }));
 
+/** Estado (vistas de estado, migración 175): «Sin estado» y los de la propuesta. */
+const SALES_STATUS_FILTER_OPTIONS = [
+  { value: 'none', label: 'Sin estado' },
+  { value: 'returned', label: 'Volvió: retomar' },
+  ...ACCOUNT_SALES_STATUSES.map((value) => ({ value, label: ACCOUNT_SALES_STATUS_CHIP_LABELS[value] })),
+];
+
+function salesStatusKey(account: AccountListItem): string {
+  if (!account.sales_status) return 'none';
+  return account.sales_status_returned ? 'returned' : account.sales_status;
+}
+
 const HUBSPOT_OWNER_FILTER_OPTIONS = (Object.keys(HUBSPOT_OWNER_CHECK_LABELS) as HubSpotOwnerCheck[]).map((value) => ({
   value,
   label: HUBSPOT_OWNER_CHECK_LABELS[value],
@@ -260,6 +287,12 @@ interface AccountsDataTableClientProps {
   canEnrichBulk?: boolean;
   /** Portal de HubSpot, para abrir la empresa desde la tabla (sin él, el de la sesión). */
   hubspotPortalId?: string | null;
+  /** Propuesta 03-12: qué lista es (la principal, un estado, una vista tuya o todas). */
+  selection?: AccountsListSelection;
+  /** Título de la lista (el de la vista elegida en el menú). */
+  listTitle?: string;
+  /** Lista principal: cuántas empresas de tu alcance están en otras vistas («Ver todas»). */
+  outsideMainCount?: number;
 }
 
 export function AccountsDataTableClient({
@@ -269,6 +302,9 @@ export function AccountsDataTableClient({
   firstCallEnabled = false,
   canEnrichBulk = true,
   hubspotPortalId = null,
+  selection = { kind: 'main' },
+  listTitle,
+  outsideMainCount = 0,
 }: AccountsDataTableClientProps) {
   const router = useRouter();
   // Archivar: cualquier usuario, sobre las empresas de su alcance (dueña 25-11). La lista ya
@@ -302,6 +338,13 @@ export function AccountsDataTableClient({
   const [bulkEnrichAccounts, setBulkEnrichAccounts] = React.useState<Row[]>([]);
   // «Asignar a…»: las empresas a las que se les cambia el responsable.
   const [assignRows, setAssignRows] = React.useState<Row[]>([]);
+  // «Mover a…» (estado o vista tuya): las empresas y con qué sección abre.
+  const [moveRows, setMoveRows] = React.useState<Row[]>([]);
+  const [moveSection, setMoveSection] = React.useState<MoveSection>('status');
+  const openMove = React.useCallback((rows: Row[], section: MoveSection) => {
+    setMoveSection(section);
+    setMoveRows(rows);
+  }, []);
 
   const dataTableRef = React.useRef<DataTableHandle>(null);
 
@@ -496,6 +539,52 @@ export function AccountsDataTableClient({
         size: 160,
         minSize: 120,
         meta: { label: 'Dominio', popoverTitle: 'Dominio', filterVariant: 'text' },
+      },
+      {
+        // Propuesta 03-12: el estado de la empresa (vistas de estado), compartido con el equipo.
+        id: 'sales_status',
+        accessorFn: (account) => salesStatusKey(account),
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title="Estado" />
+        ),
+        cell: ({ row }) =>
+          row.original.sales_status ? (
+            <SalesStatusBadge
+              status={row.original.sales_status}
+              returned={row.original.sales_status_returned}
+              title={row.original.sales_status_reason ?? undefined}
+            />
+          ) : (
+            <EmptyCell label="Sin estado" />
+          ),
+        size: 160,
+        minSize: 120,
+        meta: {
+          label: 'Estado',
+          popoverTitle: 'Estado (lo ve todo el equipo)',
+          group: COMPANY_GROUP,
+          filterOptions: SALES_STATUS_FILTER_OPTIONS,
+        },
+      },
+      {
+        // Propuesta 03-12: la vista tuya en la que está (solo tú la ves).
+        id: 'personal_view',
+        accessorFn: (account) => account.personal_view?.name ?? null,
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title="Tu vista" />
+        ),
+        cell: ({ row }) =>
+          row.original.personal_view ? (
+            <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+              <Folder className="size-3.5 shrink-0" aria-hidden />
+              <span className="truncate">{row.original.personal_view.name}</span>
+            </span>
+          ) : (
+            <EmptyCell label="En ninguna" />
+          ),
+        size: 160,
+        minSize: 110,
+        meta: { label: 'Tu vista', popoverTitle: 'Tu vista (solo tú la ves)', group: COMPANY_GROUP, hiddenByDefault: true, unboundedFacets: true },
       },
       {
         id: 'hubspot_company_id',
@@ -947,6 +1036,24 @@ export function AccountsDataTableClient({
           },
         });
 
+        // Propuesta 03-12: cambiar el estado (lo ve el equipo) o mover a una vista tuya.
+        items.push(
+          {
+            id: 'sales-status',
+            label: 'Cambiar estado',
+            icon: Tag,
+            separator: true,
+            disabled: isHubSpotSalesStatus(row.sales_status),
+            onClick: () => openMove([row], 'status'),
+          },
+          {
+            id: 'move-to-view',
+            label: row.personal_view ? 'Mover a otra vista tuya' : 'Mover a una vista tuya',
+            icon: Folder,
+            onClick: () => openMove([row], 'view'),
+          },
+        );
+
         items.push({
           id: 'archive',
           label: 'Archivar empresa',
@@ -975,7 +1082,7 @@ export function AccountsDataTableClient({
         return items;
       },
     }),
-    [openDetail, corporateTreeMenuItem, firstCallEnabled],
+    [openDetail, corporateTreeMenuItem, firstCallEnabled, openMove],
   );
 
   // ── Bulk actions ──────────────────────────────────────────────
@@ -1016,6 +1123,58 @@ export function AccountsDataTableClient({
         disabled: (rows) => rows.length === 0,
         onClick: (rows) => setAssignRows(rows),
       },
+      {
+        // Propuesta 03-12: «Mover a…» › Estado (compartido) o Tus vistas (personal). No archiva.
+        id: 'move-to',
+        label: 'Mover a…',
+        icon: Folder,
+        disabled: (rows) => rows.length === 0,
+        onClick: (rows) => openMove(rows, 'status'),
+      },
+      ...(selection.kind === 'status' || selection.kind === 'all'
+        ? [
+            {
+              id: 'clear-sales-status',
+              label: 'Quitar estado',
+              icon: RotateCcw,
+              disabled: (rows: Row[]) => !rows.some((r) => r.sales_status && !isHubSpotSalesStatus(r.sales_status)),
+              onClick: async (rows: Row[]) => {
+                const result = await clearAccountsSalesStatus(rows.map((r) => r.id));
+                if (!result.success) {
+                  toast.error(result.error);
+                  return;
+                }
+                toast.success(
+                  result.changed === 1 ? 'Volvió a la Lista de empresas' : `${result.changed} empresas volvieron a la Lista de empresas`,
+                );
+                announceAccountViewsChanged();
+                dataTableRef.current?.clearSelection();
+                router.refresh();
+              },
+            } satisfies DataTableBulkAction<Row>,
+          ]
+        : []),
+      ...(selection.kind === 'view'
+        ? [
+            {
+              id: 'remove-from-view',
+              label: 'Quitar de la vista',
+              icon: RotateCcw,
+              disabled: (rows: Row[]) => rows.length === 0,
+              onClick: async (rows: Row[]) => {
+                const result = await removeAccountsFromViews(rows.map((r) => r.id));
+                if (!result.success) {
+                  toast.error(result.error);
+                  return;
+                }
+                toast.success(result.moved === 1 ? 'Salió de tu vista' : `${result.moved} empresas salieron de tu vista`);
+                announceAccountViewsChanged();
+                dataTableRef.current?.clearSelection();
+                router.refresh();
+              },
+            } satisfies DataTableBulkAction<Row>,
+          ]
+        : []),
       {
         id: 'open-websites',
         label: 'Abrir sitios web',
@@ -1058,7 +1217,7 @@ export function AccountsDataTableClient({
         },
       } satisfies DataTableBulkAction<Row>,
     ],
-    [openDetail, router],
+    [openDetail, router, openMove, selection.kind],
   );
 
   // ── Vista de lista ────────────────────────────────────────────
@@ -1085,7 +1244,20 @@ export function AccountsDataTableClient({
   // Sin `emptyState`, la tabla pone su propio aviso de «nada coincide con
   // estos filtros» junto a los chips, que ya traen «Limpiar todo».
   let emptyState: React.ReactNode;
-  if (accounts.length === 0) {
+  if (accounts.length === 0 && selection.kind !== 'main') {
+    emptyState = (
+      <EmptyState
+        variant="plain"
+        icon={Folder}
+        title={selection.kind === 'view' ? 'Esta vista está vacía' : 'No hay empresas aquí'}
+        description={
+          selection.kind === 'view'
+            ? 'Marca empresas en la Lista de empresas y usa «Mover a… › Tus vistas» para traerlas.'
+            : 'Cuando marques una empresa con este estado («Mover a… › Estado» o desde su ficha), aparece aquí.'
+        }
+      />
+    );
+  } else if (accounts.length === 0) {
     emptyState = (
       <EmptyState
         variant="plain"
@@ -1109,6 +1281,16 @@ export function AccountsDataTableClient({
     <>
       {corporateTree.panel}
       <div className="flex min-h-0 flex-1 flex-col gap-3">
+        {selection.kind === 'main' && outsideMainCount > 0 ? (
+          <p className="flex shrink-0 flex-wrap items-center gap-1.5 text-xs text-muted-foreground" data-testid="accounts-outside-main">
+            <Folder className="size-3.5" aria-hidden />
+            {outsideMainCount === 1 ? '1 empresa está en otras vistas' : `${outsideMainCount} empresas están en otras vistas`}
+            {' · '}
+            <Link href={ACCOUNTS_ALL_HREF} className="font-medium text-primary hover:underline">
+              Ver todas
+            </Link>
+          </p>
+        ) : null}
         {accounts.length > 0 && !isWide && (
           <QuickFilterStrip
             {...quickFilterGroup}
@@ -1129,7 +1311,13 @@ export function AccountsDataTableClient({
           columns={columns}
           data={quick.rows}
           getRowId={(row) => row.id}
-          title={quick.activeLabel ? `Empresas · ${quick.activeLabel}` : 'Listado de empresas'}
+          title={
+            quick.activeLabel
+              ? `${selection.kind === 'main' ? 'Empresas' : listTitle ?? 'Empresas'} · ${quick.activeLabel}`
+              : selection.kind === 'main'
+                ? 'Listado de empresas'
+                : listTitle ?? 'Listado de empresas'
+          }
           count={quick.rows.length}
           actions={accounts.length > 0 && isWide ? <QuickFilterChips {...quickFilterGroup} /> : undefined}
           enableRowSelection
@@ -1271,6 +1459,17 @@ export function AccountsDataTableClient({
               }
             : undefined
         }
+      />
+
+      <MoveAccountsDrawer
+        open={moveRows.length > 0}
+        onOpenChange={(open) => !open && setMoveRows([])}
+        accounts={moveRows}
+        initialSection={moveSection}
+        onMoved={() => {
+          dataTableRef.current?.clearSelection();
+          router.refresh();
+        }}
       />
 
       <AssignOwnerDrawer

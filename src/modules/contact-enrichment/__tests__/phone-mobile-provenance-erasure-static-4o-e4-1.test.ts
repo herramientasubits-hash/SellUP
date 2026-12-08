@@ -644,8 +644,8 @@ describe('4O-E4.1 estático — alcance', () => {
       // La 172 amplía los estados de `contact_enrichment_candidates` (`other_domain_pending`); no ASIGNA `mobile_phone`.
       // La 173 agrega un trigger que deriva `phone_reveal_cost_usd` del candidato; no ASIGNA `mobile_phone`.
       // La 174 crea las tablas de la búsqueda extendida; no ASIGNA `mobile_phone`.
-      174,
-      'la 174 (búsqueda extendida, sin tocar números) es la última',
+      176,
+      'la 176 (jefe directo en cascada, sin tocar números) es la última',
     );
   });
 

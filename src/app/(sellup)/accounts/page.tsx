@@ -25,10 +25,27 @@ import { getCurrentUser } from '@/modules/access/actions';
 import { isAgent3FirstCallEnabled } from '@/lib/feature-flags.server';
 import { checkCapability } from '@/modules/access/capabilities.server';
 import { SearchesPanel } from '@/components/searches/searches-panel';
+import {
+  ACCOUNT_SALES_STATUS_LABELS,
+  EMPTY_ACCOUNT_VIEWS_MENU,
+  SALES_STATUSES_HIDDEN_FROM_MAIN,
+  parseAccountsListSelection,
+  type AccountsListSelection,
+} from '@/modules/accounts/sales-status';
+import { getAccountViewsMenu, getMyAccountView } from '@/modules/accounts/sales-status-actions';
 
 interface PageProps {
   /** `focus`: en Búsquedas, la búsqueda que se pidió ver («Ver búsqueda» desde Por revisar). */
-  searchParams: Promise<{ tab?: string; focus?: string } & ProspectsPanelSearchParams>;
+  searchParams: Promise<
+    {
+      tab?: string;
+      focus?: string;
+      /** Propuesta 03-12: una vista de estado (`?estado=no_answer`) o todas (`?estado=todas`). */
+      estado?: string;
+      /** Propuesta 03-12: una vista tuya (`?vista=<id>`). */
+      vista?: string;
+    } & ProspectsPanelSearchParams
+  >;
 }
 
 const SKELETON_NOUN: Record<ModuleTabId, string> = {
@@ -47,7 +64,9 @@ export default async function AccountsPage({ searchParams }: PageProps) {
   // las que se llega desde el menú lateral: con `?tab=prospectos` se pinta su
   // panel de servidor en el sitio, sin cambiar de ruta. La página no lleva
   // pestañas: el título dice la vista y las migas, el módulo.
-  const { tab, focus, ...prospectsParams } = await searchParams;
+  const { tab, focus, estado, vista, ...prospectsParams } = await searchParams;
+  // Estados y «Tus vistas»: la misma Lista de empresas, filtrada.
+  const selection = parseAccountsListSelection({ estado, vista });
   const activeTab: ModuleTabId =
     tab === 'busquedas'
       ? 'busquedas'
@@ -64,7 +83,7 @@ export default async function AccountsPage({ searchParams }: PageProps) {
 
   return (
     <Suspense
-      key={activeTab}
+      key={activeTab === 'empresas' ? `empresas:${selectionKey(selection)}` : activeTab}
       fallback={
         <ListPageSkeleton
           title={EMPRESAS_VIEW_TITLES[activeTab]}
@@ -76,7 +95,7 @@ export default async function AccountsPage({ searchParams }: PageProps) {
       }
     >
       {activeTab === 'empresas' ? (
-        <AccountsPanel />
+        <AccountsPanel selection={selection} />
       ) : activeTab === 'busquedas' ? (
         <SearchesPanel focusSearchId={focus ?? null} />
       ) : (
@@ -86,11 +105,48 @@ export default async function AccountsPage({ searchParams }: PageProps) {
   );
 }
 
-async function AccountsPanel() {
+function selectionKey(selection: AccountsListSelection): string {
+  if (selection.kind === 'status') return `estado:${selection.status}`;
+  if (selection.kind === 'view') return `vista:${selection.viewId}`;
+  return selection.kind;
+}
+
+/** Título y descripción de la lista según la vista elegida en el menú lateral. */
+async function describeSelection(selection: AccountsListSelection): Promise<{ title: string; description: string }> {
+  switch (selection.kind) {
+    case 'all':
+      return {
+        title: 'Todas las empresas',
+        description: 'Todas las empresas activas de tu alcance, también las que están en una vista de estado o en tus vistas.',
+      };
+    case 'status':
+      return {
+        title: ACCOUNT_SALES_STATUS_LABELS[selection.status],
+        description: (SALES_STATUSES_HIDDEN_FROM_MAIN as readonly string[]).includes(selection.status)
+          ? 'Vista de estado (la ve todo el equipo). Estas empresas no salen en la Lista de empresas; no están archivadas. «Quitar estado» las devuelve.'
+          : 'Vista de estado (la ve todo el equipo). Estas empresas siguen también en la Lista de empresas.',
+      };
+    case 'view': {
+      const view = await getMyAccountView(selection.viewId);
+      return view
+        ? {
+            title: view.name,
+            description: view.hideFromMainList
+              ? 'Tu vista (solo tú la ves). Sus empresas no salen en tu Lista de empresas; no cambia su estado.'
+              : 'Tu vista (solo tú la ves). Sus empresas siguen también en tu Lista de empresas.',
+          }
+        : { title: 'Vista no encontrada', description: 'Esa vista no existe o no es tuya.' };
+    }
+    default:
+      return { title: EMPRESAS_VIEW_TITLES.empresas, description: EMPRESAS_TAB_DESCRIPTIONS.empresas };
+  }
+}
+
+async function AccountsPanel({ selection }: { selection: AccountsListSelection }) {
   // El agente «Generar con IA» es el mismo asistente de «Por revisar», resuelto
   // por la misma carga de servidor y en paralelo con los datos de la pestaña.
-  const [accounts, users, scopeFilterOptions, generateAgent, currentUser, enrichBulkCheck, hubspotPortalId, importCheck] = await Promise.all([
-    getAccountsList(),
+  const [accounts, users, scopeFilterOptions, generateAgent, currentUser, enrichBulkCheck, hubspotPortalId, importCheck, heading, viewsMenu] = await Promise.all([
+    getAccountsList(selection),
     getActiveUsers(),
     getCommercialScopeFilterOptions(),
     loadGenerateProspectsAgent(),
@@ -99,6 +155,9 @@ async function AccountsPanel() {
     // Para abrir la empresa en HubSpot desde la tabla (como en Contactos).
     getHubSpotPortalId(),
     checkCapability('importarArchivos'),
+    describeSelection(selection),
+    // Para el aviso «N empresas en otras vistas · Ver todas» de la Lista de empresas.
+    selection.kind === 'main' ? getAccountViewsMenu().catch(() => EMPTY_ACCOUNT_VIEWS_MENU) : Promise.resolve(EMPTY_ACCOUNT_VIEWS_MENU),
   ]);
   const canEnrichBulk = enrichBulkCheck.ok;
   // El siguiente paso de cada empresa (contactos, Agente 2 y Agente 3), en lotes.
@@ -116,8 +175,8 @@ async function AccountsPanel() {
     <ListActionRailProvider label="Acciones de empresas" gender="f">
       <DataTablePage
         compact
-        title={EMPRESAS_VIEW_TITLES.empresas}
-        description={EMPRESAS_TAB_DESCRIPTIONS.empresas}
+        title={heading.title}
+        description={heading.description}
         actions={
           <AccountsScreenActions users={users} currentUserId={currentUserId} generateAgent={generateAgent} firstCallEnabled={isAgent3FirstCallEnabled()} canImport={importCheck.ok} />
         }
@@ -129,6 +188,9 @@ async function AccountsPanel() {
           firstCallEnabled={isAgent3FirstCallEnabled()}
           canEnrichBulk={canEnrichBulk}
           hubspotPortalId={hubspotPortalId}
+          selection={selection}
+          listTitle={heading.title}
+          outsideMainCount={viewsMenu.outsideMainCount}
         />
       </DataTablePage>
     </ListActionRailProvider>

@@ -1,3 +1,4 @@
+import { AccountSalesStatusChip } from '@/components/accounts/sales-status/account-sales-status-chip';
 import { AccountOwnerHubSpotNotice } from '@/components/accounts/account-owner-hubspot-notice';
 import { formatInAppZone } from '@/lib/format-date';
 import { notFound } from 'next/navigation';
@@ -114,6 +115,7 @@ const AUDIT_PRESENTATION: Record<AccountAuditAction, AuditPresentation> = {
   account_status_changed: { title: 'Cambio de estado', icon: Tag, tone: 'primary' },
   account_archived: { title: 'Empresa archivada', icon: Building2, tone: 'warning' },
   account_owner_changed: { title: 'Cambio de responsable', icon: User, tone: 'info' },
+  account_sales_status_changed: { title: 'Cambio de estado comercial', icon: Tag, tone: 'primary' },
 };
 
 const FALLBACK_AUDIT: AuditPresentation = { title: 'Cambio registrado', icon: Activity, tone: 'default' };
@@ -195,6 +197,8 @@ export default async function AccountDetailPage({ params, searchParams }: Accoun
           // Buscar contactos (secundaria). Sin el Agente 3, buscar es la principal.
           actions={
             <>
+              {/* Propuesta 03-12: el estado comercial, con clic para cambiarlo o mover a una vista tuya. */}
+              {!account.archived_at ? <AccountSalesStatusChip accountId={account.id} accountName={account.name} /> : null}
               <AccountDetailActions
                 accountId={account.id}
                 users={users}

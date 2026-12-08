@@ -10,6 +10,11 @@
  *     · Iván   — vendedor INACTIVO en Región Andina
  *   · Ana  — admin          · Leo — líder sin grupo ni reportes
  *
+ * Jefe directo con rol no-equipo (07-12), sin grupo:
+ *   Tomás (vendedor) ← Paula (vendedora) ← Pedro (Growth)
+ *                                        ← Quique (vendedor INACTIVO) ← Rosa (vendedora)
+ *   Ciro ⇄ Cata (vendedores, ciclo de jefes)
+ *
  * No aplica NADA en Producción. Datos sintéticos.
  *
  *   npm install --no-save embedded-postgres@17.6.0-beta.15
@@ -34,6 +39,9 @@ import {
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(here, '..', '..', '..', '..');
 const MIGRATION_166 = readFileSync(join(repoRoot, 'supabase', 'migrations', '166_commercial_scope_rls.sql'), 'utf8');
+// 176: el jefe directo con rol no-equipo ve su línea en cascada (ajuste 07-12;
+// la 166 ya está aplicada en Prod y no se edita).
+const MIGRATION_176 = readFileSync(join(repoRoot, 'supabase', 'migrations', '176_commercial_scope_reports_cascade.sql'), 'utf8');
 
 const { ctor: EmbeddedPostgresCtor, skip: harnessSkipReason } = resolveEmbeddedPostgres(import.meta.url);
 
@@ -109,6 +117,17 @@ BEGIN
   END LOOP;
 END $$;
 GRANT SELECT ON public.internal_users, public.roles, public.organization_groups TO authenticated;
+-- get_subordinate_ids tal como está en Prod (033): UNION ALL, sin search_path y
+-- ejecutable por PUBLIC (anon incluido). La 176 la reemplaza.
+CREATE FUNCTION public.get_subordinate_ids(p_manager_id uuid)
+RETURNS TABLE(user_id uuid) LANGUAGE sql STABLE SECURITY DEFINER AS $fn$
+WITH RECURSIVE subordinates AS (
+  SELECT id AS user_id FROM internal_users WHERE manager_id = p_manager_id
+  UNION ALL
+  SELECT iu.id FROM internal_users iu INNER JOIN subordinates s ON iu.manager_id = s.user_id
+)
+SELECT user_id FROM subordinates;
+$fn$;
 `;
 
 let dataDir: string;
@@ -152,7 +171,7 @@ async function as<T extends Record<string, unknown>>(who: string | null, sql: st
 const names = async (who: string | null, table: string) =>
   (await as<{ name: string }>(who, `SELECT name FROM public.${table} ORDER BY name`)).map((r) => r.name);
 
-describe('Migración 166 — RLS por alcance comercial', { skip: harnessSkipReason }, () => {
+describe('Migraciones 166 + 176 — RLS por alcance comercial', { skip: harnessSkipReason }, () => {
   before(async () => {
     if (!EmbeddedPostgresCtor) return;
     dataDir = mkdtempSync(join(tmpdir(), 'sellup-m166-'));
@@ -185,6 +204,14 @@ describe('Migración 166 — RLS por alcance comercial', { skip: harnessSkipReas
     await person('sara', 'seller_bd', { group: other });
     await person('gabo', 'growth', { group: other });
     await person('leo', 'commercial_lead');
+    await person('tomas', 'seller_bd');
+    await person('paula', 'seller_bd', { manager: people.tomas.id });
+    await person('pedro', 'growth', { manager: people.paula.id });
+    await person('quique', 'seller_bd', { manager: people.paula.id, status: 'suspended' });
+    await person('rosa', 'seller_bd', { manager: people.quique.id });
+    await person('ciro', 'seller_bd');
+    await person('cata', 'seller_bd', { manager: people.ciro.id });
+    await db.query(`UPDATE public.internal_users SET manager_id = $1 WHERE id = $2`, [people.cata.id, people.ciro.id]);
 
     const acc = (name: string, owner: string | null, creator: string | null) =>
       one(`INSERT INTO public.accounts (name, owner_id, created_by) VALUES ($1, $2, $3) RETURNING id`, [
@@ -197,6 +224,8 @@ describe('Migración 166 — RLS por alcance comercial', { skip: harnessSkipReas
     ids.accSaraParaVero = await acc('A-sara-de-vero', 'vero', 'sara'); // la creó Sara, responsable Vero
     ids.accGabo = await acc('A-gabo', 'gabo', 'gabo');
     ids.accSinDueno = await acc('A-sin-dueno', null, null);
+    ids.accPedro = await acc('A-pedro', 'pedro', 'pedro');
+    ids.accRosa = await acc('A-rosa', 'rosa', 'rosa');
 
     for (const [acct, name] of [[ids.accVero, 'C-vero'], [ids.accSara, 'C-sara'], [ids.accSaraParaVero, 'C-sara-de-vero']] as const) {
       await db.query(`INSERT INTO public.contacts (full_name, account_id) VALUES ($1, $2)`, [name, acct]);
@@ -220,6 +249,7 @@ describe('Migración 166 — RLS por alcance comercial', { skip: harnessSkipReas
     ids.candGaboLibre = await cand(ids.batchGrowthParaVero, 'P-gabo-libre', null);
 
     await db.query(MIGRATION_166);
+    await db.query(MIGRATION_176);
   });
 
   after(async () => {
@@ -231,7 +261,7 @@ describe('Migración 166 — RLS por alcance comercial', { skip: harnessSkipReas
 
   describe('empresas', () => {
     it('admin: todo', async () => {
-      assert.equal((await names('ana', 'accounts')).length, 7);
+      assert.equal((await names('ana', 'accounts')).length, 9);
     });
 
     it('🔴 vendedora: sólo las suyas (responsable o creadora)', async () => {
@@ -257,6 +287,40 @@ describe('Migración 166 — RLS por alcance comercial', { skip: harnessSkipReas
     it('persona inactiva o sin sesión: nada', async () => {
       assert.deepEqual(await names('ivan', 'accounts'), []);
       assert.deepEqual(await names(null, 'accounts'), []);
+    });
+  });
+
+  describe('jefe directo con rol no-equipo (07-12): su línea en cascada', () => {
+    const scopeOf = async (who: string) =>
+      (await as<{ id: string }>(who, `SELECT unnest(public.commercial_scope_user_ids()) AS id`))
+        .map((r) => Object.keys(people).find((k) => people[k].id === r.id))
+        .sort();
+
+    it('🔴 vendedor jefe ve todos los niveles hacia abajo, también bajo un jefe inactivo', async () => {
+      assert.deepEqual(await names('tomas', 'accounts'), ['A-pedro', 'A-rosa']);
+      assert.deepEqual(await scopeOf('tomas'), ['paula', 'pedro', 'quique', 'rosa', 'tomas']);
+    });
+
+    it('jefe intermedio: su parte de la línea, no hacia arriba', async () => {
+      assert.deepEqual(await names('paula', 'accounts'), ['A-pedro', 'A-rosa']);
+      assert.deepEqual(await scopeOf('paula'), ['paula', 'pedro', 'quique', 'rosa']);
+    });
+
+    it('sin gente a cargo: sólo lo suyo (no ve a su jefe ni a sus pares)', async () => {
+      assert.deepEqual(await names('pedro', 'accounts'), ['A-pedro']);
+      assert.deepEqual(await names('rosa', 'accounts'), ['A-rosa']);
+    });
+
+    it('🔴 un ciclo de jefes no cuelga la consulta', { timeout: 15_000 }, async () => {
+      assert.deepEqual(await scopeOf('ciro'), ['cata', 'ciro']);
+      const { rows } = await db.query(`SELECT user_id FROM public.get_subordinate_ids($1)`, [people.ciro.id]);
+      assert.deepEqual(rows.map((r) => String(r.user_id)), [people.cata.id], 'sin incluirse a sí mismo');
+    });
+
+    it('get_subordinate_ids sigue en cascada para la app', async () => {
+      const { rows } = await db.query(`SELECT user_id FROM public.get_subordinate_ids($1)`, [people.tomas.id]);
+      const got = rows.map((r) => String(r.user_id)).sort();
+      assert.deepEqual(got, [people.paula.id, people.pedro.id, people.quique.id, people.rosa.id].sort());
     });
   });
 
@@ -393,7 +457,28 @@ describe('Migración 166 — RLS por alcance comercial', { skip: harnessSkipReas
       await db.query('SET LOCAL ROLE service_role');
       const { rows } = await db.query(`SELECT count(*)::int AS n FROM public.accounts`);
       await db.query('COMMIT');
-      assert.equal(rows[0].n, 7);
+      assert.equal(rows[0].n, 9);
+    });
+
+    it('176: anon ya no ejecuta get_subordinate_ids; authenticated y service_role sí', async () => {
+      const { rows } = await db.query(
+        `SELECT has_function_privilege('anon', 'public.get_subordinate_ids(uuid)', 'EXECUTE') AS anon_exec,
+                has_function_privilege('authenticated', 'public.get_subordinate_ids(uuid)', 'EXECUTE') AS auth_exec,
+                has_function_privilege('service_role', 'public.get_subordinate_ids(uuid)', 'EXECUTE') AS svc_exec`,
+      );
+      assert.deepEqual(rows[0], { anon_exec: false, auth_exec: true, svc_exec: true });
+    });
+
+    it('reaplicar la 176 no cambia nada', async () => {
+      await db.query(MIGRATION_176);
+      assert.deepEqual(await names('tomas', 'accounts'), ['A-pedro', 'A-rosa']);
+    });
+
+    it('reaplicar la 166 encima de la 176 vuelve a «sólo lo suyo» (por eso la 166 no se reaplica)', async () => {
+      await db.query(MIGRATION_166);
+      assert.deepEqual(await names('tomas', 'accounts'), []);
+      await db.query(MIGRATION_176);
+      assert.deepEqual(await names('tomas', 'accounts'), ['A-pedro', 'A-rosa']);
     });
 
     it('reaplicar la 166 no cambia nada', async () => {

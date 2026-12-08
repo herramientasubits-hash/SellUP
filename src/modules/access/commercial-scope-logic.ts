@@ -13,7 +13,10 @@
  * Visibility class derived from a user's role:
  *  - 'admin' → sees everything, can filter by anyone.
  *  - 'team'  → líder/manager: sees their group subtree + direct reports.
- *  - 'self'  → vendedor/BD, Growth and any unknown role: sees only their own data.
+ *  - 'self'  → vendedor/BD, Growth and any unknown role: sees only their own data
+ *              — unless they manage people via manager_id, in which case the
+ *              resolver widens it to them + their whole report line (cascade).
+ *              The class itself (screens, money, permissions) stays 'self'.
  */
 export type CommercialRoleClass = 'admin' | 'team' | 'self';
 
@@ -90,6 +93,8 @@ export interface CommercialScope {
     | 'admin'
     | 'team_group_and_reports'
     | 'team_without_scope_fallback_self'
+    /** Rol no-equipo con reportes por manager_id: él + su línea en cascada. */
+    | 'reports_cascade'
     | 'self'
     | 'scope_disabled';
 }

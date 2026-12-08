@@ -254,7 +254,10 @@ describe('Empresas — el estado no se cambia a mano', () => {
 
     await screen.findByRole('menuitem', { name: 'Editar empresa' });
     assert.equal(screen.queryByRole('menuitem', { name: /Marcar como/ }), null);
-    assert.equal(screen.queryByRole('menuitem', { name: 'Cambiar estado' }), null);
+    // Propuesta 03-12: «Cambiar estado» es el estado COMERCIAL (No contesta, No le interesa…),
+    // que abre «Mover a…»; el estado del pipeline sigue sin cambiarse a mano.
+    assert.ok(screen.getByRole('menuitem', { name: 'Cambiar estado' }));
+    assert.ok(screen.getByRole('menuitem', { name: 'Mover a una vista tuya' }));
     assert.ok(screen.getByRole('menuitem', { name: 'Archivar empresa' }));
     assert.deepEqual(statusChanges, []);
   });

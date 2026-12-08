@@ -14,6 +14,8 @@ import { MyCreditsPanel, prefetchMyCredits } from "@/components/layout/my-credit
 import { DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { ExtendedSearchMenuItem } from "@/components/contact-enrichment/extended-search/extended-search-menu-item";
 import { WorkspaceMenu } from "@/components/layout/workspace-menu";
+import { GUIDE_MARK, SUB_ROW, SUB_ROW_ACTIVE } from "@/components/layout/sidebar-row-styles";
+import { AccountViewsNav, isAccountsSubViewUrl } from "@/components/layout/account-views-nav";
 import {
   buildSidebarNav,
   buildWorkspaceSettingsGroups,
@@ -23,6 +25,8 @@ import {
 } from "@/components/layout/sidebar-nav";
 
 const PRODUCT_NAME = "SellUp";
+/** La sección Empresas del menú (lleva los grupos «Estados» y «Tus vistas»). */
+const ACCOUNTS_ROOT_ID = "/accounts";
 const PRODUCT_TAGLINE = "Inteligencia comercial";
 const SETTINGS_ALL = { label: "Toda la configuración", href: "/settings" } as const;
 const BRAND_MENU_LABEL = `${PRODUCT_NAME}: personalización y configuración`;
@@ -141,13 +145,6 @@ const ROW_ACTIVE = "bg-primary/10 text-primary hover:bg-primary/10 hover:text-pr
 const ROW_MARK =
   "before:absolute before:top-2 before:-left-3.5 before:h-5 before:w-0.75 before:rounded-r-full before:bg-primary";
 
-const SUB_ROW =
-  "relative flex h-8 w-full min-w-0 items-center rounded-lg px-2.5 text-sm text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50";
-const SUB_ROW_ACTIVE = "bg-primary/10 font-medium text-primary hover:bg-primary/10 hover:text-primary";
-/** Marca del hijo activo, centrada sobre la línea guía del submenú. */
-const GUIDE_MARK =
-  "before:absolute before:top-1/2 before:-left-[13.5px] before:h-4 before:w-0.5 before:-translate-y-1/2 before:rounded-full before:bg-primary";
-
 /**
  * Icono en baldosa: borde fino en reposo, se aviva al pasar el cursor y,
  * activo, se tiñe del primario con un halo suave y el trazo en duotono.
@@ -223,14 +220,20 @@ function Section({
   activeChildId,
   onOpenChange,
   onNavigate,
+  afterFirstChild,
+  hasActiveExtra = false,
 }: {
   item: SidebarNavRoot;
   isOpen: boolean;
   activeChildId: string | null;
   onOpenChange: (open: boolean) => void;
   onNavigate?: () => void;
+  /** Lo que va debajo de la primera vista (Empresas: los grupos «Estados» y «Tus vistas»). */
+  afterFirstChild?: React.ReactNode;
+  /** La vista activa está en `afterFirstChild`. */
+  hasActiveExtra?: boolean;
 }) {
-  const hasActiveChild = Boolean(activeChildId);
+  const hasActiveChild = Boolean(activeChildId) || hasActiveExtra;
   return (
     <Collapsible data-slot="sidebar-section" open={isOpen} onOpenChange={onOpenChange} className="min-w-0">
       <CollapsibleTrigger
@@ -248,13 +251,11 @@ function Section({
       </CollapsibleTrigger>
       <CollapsibleContent role="group" aria-label={item.label} className="min-w-0">
         <div className="ml-[17.5px] flex min-w-0 flex-col gap-0.5 border-l border-sidebar-border py-1 pl-3">
-          {(item.children ?? []).map((child) => (
-            <ChildRow
-              key={child.id}
-              child={child}
-              isCurrent={child.id === activeChildId}
-              onNavigate={onNavigate}
-            />
+          {(item.children ?? []).map((child, index) => (
+            <React.Fragment key={child.id}>
+              <ChildRow child={child} isCurrent={child.id === activeChildId} onNavigate={onNavigate} />
+              {index === 0 ? afterFirstChild : null}
+            </React.Fragment>
           ))}
         </div>
       </CollapsibleContent>
@@ -289,11 +290,10 @@ export function AppSidebar({ className, navAccess, forceExpanded = false, onNavi
     () => buildWorkspaceSettingsGroups({ isAdmin, roleKey }),
     [isAdmin, roleKey],
   );
-  const active = resolveActiveSidebarNode(
-    navigation,
-    pathname,
-    new URLSearchParams(searchParams?.toString() ?? ""),
-  );
+  const currentSearch = new URLSearchParams(searchParams?.toString() ?? "");
+  const active = resolveActiveSidebarNode(navigation, pathname, currentSearch);
+  // Propuesta 03-12: en un estado o una vista tuya, la marca la lleva esa fila, no «Lista de empresas».
+  const inAccountsSubView = isAccountsSubViewUrl(pathname, currentSearch);
 
   // La sección en la que estás llega abierta; al cambiar de sección se abre la
   // nueva sin cerrar lo que la persona abrió a mano.
@@ -363,9 +363,13 @@ export function AppSidebar({ className, navAccess, forceExpanded = false, onNavi
               key={item.id}
               item={item}
               isOpen={Boolean(openSections[item.id])}
-              activeChildId={active.rootId === item.id ? active.childId : null}
+              activeChildId={
+                active.rootId === item.id && !(item.id === ACCOUNTS_ROOT_ID && inAccountsSubView) ? active.childId : null
+              }
               onOpenChange={(open) => setSectionOpen(item.id, open)}
               onNavigate={onNavigate}
+              afterFirstChild={item.id === ACCOUNTS_ROOT_ID ? <AccountViewsNav onNavigate={onNavigate} /> : undefined}
+              hasActiveExtra={item.id === ACCOUNTS_ROOT_ID && inAccountsSubView}
             />
           ) : (
             <RootLeaf

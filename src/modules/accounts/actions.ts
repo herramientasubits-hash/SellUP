@@ -46,6 +46,16 @@ import type {
 } from './types';
 import type { AccountProfileEditContext, AccountProfileEditInput, AccountProfileEditResult } from './types';
 import { describeAccountOwnerCheck } from './account-owner-hubspot';
+import { requireActiveActor } from '@/modules/contact-enrichment/current-actor.server';
+import {
+  combineOrClauses,
+  hasReturnedToList,
+  isAccountSalesStatus,
+  mainListStatusOrClause,
+  notInterestedCutoff,
+  type AccountsListSelection,
+} from './sales-status';
+import { accountIdsHiddenByViews, appToday, isSalesStatusSchemaMissing, loadMyAccountViews } from './sales-status.server';
 import { refreshAccountFromHubSpotIfStale } from './account-hubspot-refresh.server';
 import {
   ACCOUNT_EDIT_FORBIDDEN_MESSAGE,
@@ -219,30 +229,80 @@ export async function getAccountsSummary(): Promise<AccountsSummary> {
  * (dueño 17-11): sus filtros, indicadores y búsqueda son del navegador y con
  * páginas de servidor sólo verían la página abierta.
  */
-export async function getAccountsList(): Promise<AccountListItem[]> {
+export async function getAccountsList(
+  requestedSelection?: AccountsListSelection,
+): Promise<AccountListItem[]> {
+  // Sin selección (Contactos, Pipeline, buscador de la cabecera): todas las empresas activas,
+  // como siempre. La Lista de empresas pide la suya (`main`, un estado o una vista tuya).
+  const selection: AccountsListSelection = requestedSelection ?? { kind: 'all' };
   await requireActiveUser();
   const supabase = await createClient();
 
   const scopeIds = await resolveAccountScopeIds();
   if (scopeIds !== null && scopeIds.length === 0) return [];
 
-  let listQuery = supabase
-    .from('accounts')
-    .select(
-      `id, name, country, country_code, industry, website, domain,
-       pipeline_status, source, created_at, owner_id,
-       hubspot_company_id, city, company_size, linkedin_url,
-       tax_identifier, tax_identifier_type, created_by,
-       hubspot_owner:metadata->hubspot_owner`,
-    )
-    .is('archived_at', null)
-    .order('created_at', { ascending: false })
-    .limit(200);
-  if (scopeIds) listQuery = listQuery.or(ownerOrClause(scopeIds));
+  // Estados y «Tus vistas» (migración 175). Sin la migración, la lista es la de siempre.
+  const viewsLoad: Awaited<ReturnType<typeof loadMyAccountViews>> = requestedSelection
+    ? await loadMyAccountViews((await requireActiveActor()).internalUserId)
+    : { available: false };
+  if (!viewsLoad.available && selection.kind !== 'main' && selection.kind !== 'all') return [];
 
-  const { data: rows, error } = await listQuery;
-  if (error) throw new Error(`getAccountsList: ${error.message}`);
-  const data = (rows ?? []) as unknown as AccountListRow[];
+  const now = new Date();
+  const today = appToday(now);
+  const scopeClause = scopeIds ? ownerOrClause(scopeIds) : null;
+
+  const runQuery = async (withSales: boolean) => {
+    let listQuery = supabase
+      .from('accounts')
+      .select(withSales ? `${ACCOUNT_LIST_COLUMNS}, ${ACCOUNT_LIST_SALES_COLUMNS}` : ACCOUNT_LIST_COLUMNS)
+      .is('archived_at', null)
+      .order('created_at', { ascending: false })
+      .limit(200);
+
+    let statusClause: string | null = null;
+    if (withSales && viewsLoad.available) {
+      if (selection.kind === 'main') {
+        statusClause = mainListStatusOrClause(today, now);
+        const hidden = [...accountIdsHiddenByViews(viewsLoad)].slice(0, MAX_IDS_IN_URL);
+        if (hidden.length > 0) listQuery = listQuery.not('id', 'in', `(${hidden.join(',')})`);
+      } else if (selection.kind === 'status') {
+        listQuery = listQuery.eq('sales_status', selection.status);
+        if (selection.status === 'bad_timing') listQuery = listQuery.gt('sales_status_retry_at', today);
+        if (selection.status === 'not_interested') listQuery = listQuery.gt('sales_status_at', notInterestedCutoff(now));
+      } else if (selection.kind === 'view') {
+        const isMine = viewsLoad.views.some((view) => view.id === selection.viewId);
+        const ids = isMine
+          ? viewsLoad.items.filter((item) => item.view_id === selection.viewId).map((item) => item.account_id)
+          : [];
+        if (ids.length === 0) return { rows: [] as AccountListRow[], error: null };
+        listQuery = listQuery.in('id', ids.slice(0, MAX_IDS_IN_URL));
+      }
+    }
+    const combined = combineOrClauses([scopeClause, statusClause]);
+    if (combined) listQuery = listQuery.or(combined);
+    const { data, error } = await listQuery;
+    return { rows: (data ?? []) as unknown as AccountListRow[], error };
+  };
+
+  let result = await runQuery(true);
+  if (isSalesStatusSchemaMissing(result.error)) {
+    if (selection.kind !== 'main' && selection.kind !== 'all') return [];
+    result = await runQuery(false);
+  }
+  if (result.error) throw new Error(`getAccountsList: ${result.error.message}`);
+  let data = result.rows;
+  // Si una vista saca más empresas de las que caben en la dirección, se terminan de quitar aquí.
+  if (selection.kind === 'main' && viewsLoad.available) {
+    const hidden = accountIdsHiddenByViews(viewsLoad);
+    if (hidden.size > MAX_IDS_IN_URL) data = data.filter((row) => !hidden.has(row.id));
+  }
+
+  const viewNames = new Map(viewsLoad.available ? viewsLoad.views.map((view) => [view.id, view.name]) : []);
+  const personalView = new Map(
+    viewsLoad.available
+      ? viewsLoad.items.map((item) => [item.account_id, { id: item.view_id, name: viewNames.get(item.view_id) ?? '' }])
+      : [],
+  );
 
   // Nombres por el directorio (cliente de servicio): la RLS de `internal_users`
   // no deja a un no-admin leer el nombre de otra persona. Las filas ya vienen
@@ -254,6 +314,7 @@ export async function getAccountsList(): Promise<AccountListItem[]> {
   return data.map((row) => {
     const ownerId = row.owner_id ?? null;
     const ownerCheck = describeAccountOwnerCheck(ownerId, row.hubspot_owner);
+    const salesStatus = isAccountSalesStatus(row.sales_status) ? row.sales_status : null;
     return {
       id: row.id,
       name: row.name,
@@ -276,9 +337,34 @@ export async function getAccountsList(): Promise<AccountListItem[]> {
       created_by_name: row.created_by ? ownerNames.get(row.created_by) ?? null : null,
       hubspot_owner_check: ownerCheck.check,
       hubspot_owner_email: ownerCheck.email,
+      sales_status: salesStatus,
+      sales_status_reason: row.sales_status_reason ?? null,
+      sales_status_retry_at: row.sales_status_retry_at ?? null,
+      sales_status_returned: hasReturnedToList(
+        {
+          sales_status: salesStatus,
+          sales_status_at: row.sales_status_at ?? null,
+          sales_status_retry_at: row.sales_status_retry_at ?? null,
+        },
+        today,
+        now,
+      ),
+      personal_view: personalView.get(row.id) ?? null,
     };
   });
 }
+
+const ACCOUNT_LIST_COLUMNS = `id, name, country, country_code, industry, website, domain,
+       pipeline_status, source, created_at, owner_id,
+       hubspot_company_id, city, company_size, linkedin_url,
+       tax_identifier, tax_identifier_type, created_by,
+       hubspot_owner:metadata->hubspot_owner`;
+
+/** Migración 175: el estado comercial (si la base todavía no la tiene, la lista sigue sin ellas). */
+const ACCOUNT_LIST_SALES_COLUMNS = 'sales_status, sales_status_reason, sales_status_at, sales_status_retry_at';
+
+/** Cuántos ids caben en un filtro `in` de la dirección sin que se haga demasiado larga. */
+const MAX_IDS_IN_URL = 300;
 
 /** Una fila de `accounts` tal como la lee la lista. */
 interface AccountListRow {
@@ -301,6 +387,10 @@ interface AccountListRow {
   tax_identifier_type: string | null;
   created_by: string | null;
   hubspot_owner: unknown;
+  sales_status?: string | null;
+  sales_status_reason?: string | null;
+  sales_status_at?: string | null;
+  sales_status_retry_at?: string | null;
 }
 
 // ============================================================

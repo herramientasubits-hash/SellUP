@@ -24,6 +24,7 @@ const AUDIT_ICONS: Partial<Record<AccountAuditAction, React.ComponentType<{ clas
   account_status_changed: Tag,
   account_archived: Building2,
   account_owner_changed: User,
+  account_sales_status_changed: Tag,
 };
 
 function formatDate(iso: string) {

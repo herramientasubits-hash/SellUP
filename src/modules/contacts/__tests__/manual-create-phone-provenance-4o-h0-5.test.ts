@@ -722,7 +722,8 @@ describe('4O-H0.5 estático — el alcance declarado', () => {
       // «Posibles contactos con otros dominios» (172): amplía los estados de contact_enrichment_candidates con `other_domain_pending` y un índice parcial; no toca teléfonos, contactos, presupuesto ni HubSpot. NO APLICADA.
       // Dólares del teléfono en el candidato (173): trigger que deriva phone_reveal_cost_usd de los créditos y la tarifa activa; sin esquema ni backfill. NO APLICADA.
       // Búsqueda extendida (174): tablas apollo_extended_search_settings y apollo_extended_searches (sólo servicio); no toca teléfonos de candidatos ni contactos. NO APLICADA.
-      '174_apollo_extended_search.sql',
+      // Estados de empresa y «Tus vistas» (175) + jefe directo en cascada (176): esquema de empresas y alcance; no tocan teléfonos, contactos, presupuesto ni HubSpot. NO APLICADAS.
+      '176_commercial_scope_reports_cascade.sql',
       'H0.5 no añade esquema: `phone_source` y `manual` ya existen desde la 094',
     );
     for (const agent2 of [
