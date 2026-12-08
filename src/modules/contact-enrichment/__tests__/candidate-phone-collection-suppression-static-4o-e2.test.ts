@@ -371,6 +371,8 @@ describe('4O-E2 § 1 · la migración nueva y solo ella', () => {
       '173_candidate_phone_reveal_cost_usd.sql',
       // Búsqueda extendida (174): tablas apollo_extended_search_settings y apollo_extended_searches (sólo servicio); no toca teléfonos de candidatos ni contactos. NO APLICADA.
       '174_apollo_extended_search.sql',
+      '175_account_sales_status_and_views.sql',
+      '176_commercial_scope_reports_cascade.sql',
     ]);
   });
 

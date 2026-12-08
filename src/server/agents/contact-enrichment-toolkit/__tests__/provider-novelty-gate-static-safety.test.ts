@@ -229,7 +229,7 @@ describe('modelo de datos — sin migración nueva', () => {
     // Propuesta 01-12 (todos los dominios y LinkedIn) mueve el techo a la 172: sólo amplía los
     // estados de `contact_enrichment_candidates` con `other_domain_pending` («Posibles contactos
     // con otros dominios», sin revelar). No es de teléfono ni del gate. AUTORIZADA y NO APLICADA.
-    assert.equal(Math.max(...numbers), 174, 'el techo conocido es la 172');
+    assert.equal(Math.max(...numbers), 176, 'el techo conocido es la 172');
     assert.equal(
       GATE_SOURCE.includes('supabase/migrations'),
       false,

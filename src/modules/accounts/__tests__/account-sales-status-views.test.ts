@@ -174,6 +174,15 @@ describe('Tus vistas', () => {
   });
 });
 
+describe('El historial de estados no se pierde en silencio', () => {
+  it('si falla el registro en account_audit, se informa', () => {
+    const src = readFileSync(path.join(process.cwd(), 'src', 'modules', 'accounts', 'sales-status-actions.ts'), 'utf8');
+    const fn = src.slice(src.indexOf('async function logSalesStatusAudit'));
+    assert.match(fn, /const \{ error \} = await supabase\.from\('account_audit'\)\.insert\(/);
+    assert.match(fn, /if \(error\) \{\s*console\.error\('\[logSalesStatusAudit\]/);
+  });
+});
+
 describe('Migración 175', () => {
   const sql = readFileSync(
     path.join(process.cwd(), 'supabase/migrations/175_account_sales_status_and_views.sql'),
@@ -190,7 +199,15 @@ describe('Migración 175', () => {
   });
 
   it('Negocio abierto y Cliente sólo con origen HubSpot', () => {
-    assert.match(sql, /sales_status IN \('open_deal', 'customer'\) AND sales_status_source = 'hubspot'/);
+    assert.match(sql, /sales_status IN \('open_deal', 'customer'\) AND sales_status_source IS NOT DISTINCT FROM 'hubspot'/);
+  });
+
+  it('🔴 con estado, el origen es obligatorio: un origen NULL no puede colarse por el CHECK', () => {
+    // `source = 'manual'` con source NULL da NULL, y un CHECK que da NULL deja pasar la fila.
+    const shape = sql.slice(sql.indexOf('ADD CONSTRAINT accounts_sales_status_shape_check'));
+    const check = shape.slice(0, shape.indexOf(');'));
+    assert.doesNotMatch(check, /sales_status_source = '/);
+    assert.match(check, /sales_status_source IS NOT DISTINCT FROM 'manual'/);
   });
 
   it('el historial admite la acción nueva y no toca pipeline_status', () => {

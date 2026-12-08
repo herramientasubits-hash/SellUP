@@ -13,14 +13,7 @@
 --   · admin → todo;
 --   · líder / manager → su equipo: él, las personas activas del subárbol de su
 --     grupo y sus reportes por manager_id (en cascada), como la app;
---   · vendedor / Growth / cualquier otro rol → lo suyo + su línea de reporte
---     por manager_id en cascada (todos los niveles, también reportes
---     inactivos), si tiene gente a cargo; si no, sólo lo suyo (ajuste 07-12:
---     el jefe directo ve su estructura sin importar el rol; NO hereda su
---     grupo ni las pantallas de equipo).
---
--- Además (07-12) `get_subordinate_ids` pasa de UNION ALL a UNION: con un ciclo
--- de jefes (A→B→A; sólo A→A está prohibido) la versión de la 033 no terminaba.
+--   · vendedor / Growth / cualquier otro rol → sólo lo suyo.
 --
 -- Una fila está en alcance si:
 --   · empresa  → su responsable (owner_id) o quien la creó está en el equipo;
@@ -102,27 +95,9 @@ BEGIN
     RETURN ARRAY[]::uuid[];
   END IF;
 
-  -- Vendedor, Growth y cualquier rol desconocido: lo suyo + su línea de reporte
-  -- en cascada (jefe directo, 07-12). Sin reportes → sólo lo suyo. Sin eje de
-  -- grupo: eso sigue siendo sólo de líder / manager.
+  -- Vendedor, Growth y cualquier rol desconocido: sólo lo suyo (el más estrecho).
   IF v_role IS NULL OR v_role NOT IN ('commercial_manager', 'commercial_lead') THEN
-    WITH RECURSIVE reports AS (
-      SELECT iu.id
-        FROM public.internal_users iu
-       WHERE iu.manager_id = v_id
-      UNION
-      SELECT iu.id
-        FROM public.internal_users iu
-        JOIN reports rp ON iu.manager_id = rp.id
-    )
-    SELECT array_agg(DISTINCT x.id)
-      INTO v_ids
-      FROM (
-        SELECT v_id AS id
-        UNION ALL
-        SELECT id FROM reports
-      ) x;
-    RETURN COALESCE(v_ids, ARRAY[v_id]);
+    RETURN ARRAY[v_id];
   END IF;
 
   -- Líder / manager: él + personas activas del subárbol de su grupo + reportes
@@ -161,29 +136,7 @@ END;
 $$;
 
 COMMENT ON FUNCTION public.commercial_scope_user_ids() IS
-  '166: personas cuyo trabajo ve quien llama (él; líder/manager: + grupo en cascada + reportes; otro rol con gente a cargo: + reportes en cascada). Misma regla que resolveCommercialScope.';
-
--- Reportes en cascada por manager_id (lo usa la app con el cliente de servicio).
--- Misma firma y salida que la 033; UNION en vez de UNION ALL para que un ciclo
--- de jefes no deje la consulta corriendo para siempre.
-CREATE OR REPLACE FUNCTION public.get_subordinate_ids(p_manager_id uuid)
-RETURNS TABLE(user_id uuid)
-LANGUAGE sql
-STABLE
-SECURITY DEFINER
-SET search_path = pg_catalog, public, pg_temp
-AS $$
-  WITH RECURSIVE subordinates AS (
-    SELECT iu.id AS user_id
-      FROM public.internal_users iu
-     WHERE iu.manager_id = p_manager_id
-    UNION
-    SELECT iu.id
-      FROM public.internal_users iu
-      JOIN subordinates s ON iu.manager_id = s.user_id
-  )
-  SELECT user_id FROM subordinates WHERE user_id <> p_manager_id;
-$$;
+  '166: personas cuyo trabajo ve quien llama (él; líder/manager: + grupo en cascada + reportes). Misma regla que resolveCommercialScope.';
 
 -- Empresas en alcance (para la política de contactos).
 CREATE OR REPLACE FUNCTION public.commercial_scope_account_ids()

@@ -229,7 +229,9 @@ async function logSalesStatusAudit(
   actorUserId: string,
 ): Promise<void> {
   if (entries.length === 0) return;
-  await supabase.from('account_audit').insert(
+  // El estado ya cambió: si el historial falla no se deshace el cambio, pero
+  // tampoco se calla (mismo criterio que `assignAccountsToUser`).
+  const { error } = await supabase.from('account_audit').insert(
     entries.map((entry) => ({
       account_id: entry.accountId,
       actor_user_id: actorUserId,
@@ -237,6 +239,9 @@ async function logSalesStatusAudit(
       details: entry.details,
     })),
   );
+  if (error) {
+    console.error('[logSalesStatusAudit] audit insert failed:', error.message, { accounts: entries.length });
+  }
 }
 
 export interface AccountSalesStatusInfo {

@@ -617,6 +617,8 @@ describe('4O-E4 estático — alcance: E4 no amplía nada más', () => {
       '173_candidate_phone_reveal_cost_usd.sql',
       // Búsqueda extendida (174): tablas apollo_extended_search_settings y apollo_extended_searches (sólo servicio); no toca teléfonos de candidatos ni contactos. NO APLICADA.
       '174_apollo_extended_search.sql',
+      '175_account_sales_status_and_views.sql',
+      '176_commercial_scope_reports_cascade.sql',
       ],
       'E4 no necesita DDL: la allowlist y el writer se corrigen en TypeScript',
     );
@@ -742,7 +744,7 @@ describe('4O-E4 estático — alcance: E4 no amplía nada más', () => {
     // una tabla nueva `agent1_competitor_watches` (sólo service_role). AUTORADA y NO APLICADA.
     // AGENT1-CORPORATE-TREE-PHASE-C mueve el techo a la 157 (columnas de nivel en agent1_company_relationships; sin teléfonos, contactos, presupuesto ni HubSpot):
     // tres columnas nuevas (`parent_name`, `parent_relationship_id`, `depth`) y un índice. AUTORADA y NO APLICADA.
-    assert.equal(numbered[numbered.length - 1], 174);
+    assert.equal(numbered[numbered.length - 1], 176);
   });
 
   it('sólo 4O-H1 crea la tabla contact_phones', () => {

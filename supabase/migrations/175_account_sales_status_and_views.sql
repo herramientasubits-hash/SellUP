@@ -56,7 +56,9 @@ ALTER TABLE public.accounts ADD CONSTRAINT accounts_sales_status_source_check
   CHECK (sales_status_source IS NULL OR sales_status_source IN ('manual', 'hubspot'));
 
 -- Negocio abierto y Cliente sólo los pone HubSpot; los demás, una persona.
--- Sin estado, todo lo demás va vacío.
+-- Sin estado, todo lo demás va vacío. Con estado, el origen es OBLIGATORIO:
+-- `IS NOT DISTINCT FROM` (no `=`) porque con un origen NULL la comparación
+-- daría NULL y un CHECK que da NULL deja pasar la fila.
 ALTER TABLE public.accounts DROP CONSTRAINT IF EXISTS accounts_sales_status_shape_check;
 ALTER TABLE public.accounts ADD CONSTRAINT accounts_sales_status_shape_check
   CHECK (
@@ -64,8 +66,8 @@ ALTER TABLE public.accounts ADD CONSTRAINT accounts_sales_status_shape_check
       AND sales_status_source IS NULL
       AND sales_status_reason IS NULL
       AND sales_status_retry_at IS NULL)
-    OR (sales_status IN ('open_deal', 'customer') AND sales_status_source = 'hubspot')
-    OR (sales_status NOT IN ('open_deal', 'customer') AND sales_status_source = 'manual')
+    OR (sales_status IN ('open_deal', 'customer') AND sales_status_source IS NOT DISTINCT FROM 'hubspot')
+    OR (sales_status NOT IN ('open_deal', 'customer') AND sales_status_source IS NOT DISTINCT FROM 'manual')
   );
 
 ALTER TABLE public.accounts DROP CONSTRAINT IF EXISTS accounts_sales_status_reason_len;
