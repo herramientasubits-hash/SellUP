@@ -44,13 +44,29 @@ import {
 } from './agent-runs-tray-copy';
 import { openAgentRun } from './agent-run-opener';
 import { useRefreshOnFinishedRuns } from './finished-runs';
-import { FirstContactRunRows } from '@/components/first-call/first-contact-run-rows';
+import { FirstContactRunRow, useFirstContactLiveStages } from '@/components/first-call/first-contact-run-rows';
 import { FirstContactGlobalPanelHost } from '@/components/first-call/first-contact-global-panel-host';
 import { getFirstContactRunsStore, useFirstContactRuns } from '@/modules/speech/first-contact-runs-client';
-import { ContactSearchRunRows } from '@/components/contact-enrichment/contact-search-run-rows';
-import { getContactSearchRunsStore, useContactSearchRuns } from '@/modules/contact-enrichment/contact-search-runs-client';
+import { ContactSearchRunRow, useContactSearchTicker } from '@/components/contact-enrichment/contact-search-run-rows';
+import {
+  CONTACT_SEARCH_REVIEW_HREF,
+  getContactSearchRunsStore,
+  useContactSearchRuns,
+} from '@/modules/contact-enrichment/contact-search-runs-client';
 import { HEADER_ICON_BUTTON } from '@/components/layout/header-icon';
-import { BulkSearchRows } from '@/components/prospect-batches/bulk-search/bulk-search-rows';
+import {
+  BulkSearchErrorRow,
+  BulkSearchRow,
+  useBulkSearches,
+} from '@/components/prospect-batches/bulk-search/bulk-search-rows';
+import { bulkDisplayState } from '@/modules/prospect-batches/bulk-search/bulk-search-display';
+import {
+  agentRunProcessItem,
+  bulkSearchProcessItem,
+  contactSearchProcessItem,
+  firstContactProcessItem,
+  sortProcessCenterItems,
+} from './process-center-items';
 
 /** Cada cuánto se pregunta por la etapa de las corridas en curso. */
 const POLL_MS = 2_000;
@@ -190,7 +206,8 @@ function ProcessRow({
         <Icon className="size-4" />
       </span>
       <div className="min-w-0 flex-1 space-y-1">
-        <Text size="sm" weight="medium" truncate title={run.title}>
+        {/* Spec 08-12: hasta 2 líneas en vez de cortar con «…»; el texto completo sigue en `title`. */}
+        <Text size="sm" weight="medium" className="line-clamp-2 break-words" title={run.title}>
           {run.title}
         </Text>
         {state === 'running' ? (
@@ -213,7 +230,7 @@ function ProcessRow({
           </Text>
         )}
       </div>
-      {/* La acción tiene columna propia: el título puede truncar sin moverla.
+      {/* La acción tiene columna propia: el título puede pasar a dos líneas sin moverla.
           Terminada con lote ⇒ va DIRECTO al lote (dueña 06-10: sin pasar por el chat).
           En curso, en espera o fallida sin lote ⇒ abre la corrida en el drawer del chat. */}
       <Button
@@ -254,9 +271,13 @@ export function AgentRunsProcessCenter({ className }: { className?: string }) {
   const [isCollapsed, setIsCollapsed] = React.useState(false);
   const [continuationActive, setContinuationActive] = React.useState(false);
   // GROWTH-BULK-SEARCH-1 — la búsqueda masiva de Growth: sus rondas las conduce
-  // este centro mientras SellUp esté abierto.
-  const [bulkSearchActive, setBulkSearchActive] = React.useState(false);
-  const [bulkSearchVisible, setBulkSearchVisible] = React.useState(false);
+  // este centro mientras SellUp esté abierto (el hook vive aquí, siempre montado).
+  const bulk = useBulkSearches();
+  const bulkSearchActive = bulk.active;
+  const bulkSearchVisible = bulk.visible.length > 0;
+  // El avance en vivo del Agente 3 y el cierre de búsquedas de contactos desligadas.
+  const firstContactStages = useFirstContactLiveStages(firstContactRuns);
+  useContactSearchTicker(contactSearchRuns);
 
   React.useEffect(() => {
     const openCenter = () => {
@@ -305,6 +326,19 @@ export function AgentRunsProcessCenter({ className }: { className?: string }) {
   // AGENT1-RUNS-INSIDE-CHAT-1 — «Historial» abre el CHAT en su pestaña «Búsquedas»
   // (en curso + últimos 7 días). Si esta pantalla no tiene el asistente, lleva a
   // Empresas y el cajón se abre ahí en esa pestaña.
+  const openContactSearchReview = () => {
+    close();
+    router.push(CONTACT_SEARCH_REVIEW_HREF);
+  };
+  // Spec 08-12 — UNA lista por fecha: lo que no termina arriba (por inicio) y lo terminado
+  // por fecha de cierre, sin importar el tipo. Se ordena el DOM de verdad (teclado y lector
+  // de pantalla leen lo que se ve). La continuación de Apollo va aparte, siempre de primera.
+  const orderedItems = sortProcessCenterItems([
+    ...firstContactRuns.map((run) => ({ ...firstContactProcessItem(run), firstContact: run })),
+    ...contactSearchRuns.map((run) => ({ ...contactSearchProcessItem(run), contactSearch: run })),
+    ...bulk.visible.map((search) => ({ ...bulkSearchProcessItem(search), bulkSearch: search })),
+    ...runs.map((run) => ({ ...agentRunProcessItem(run), agentRun: run })),
+  ]);
   const openHistory = () => {
     close();
     if (!requestOpenAgentRunsInChat()) router.push(agentRunsFallbackHref());
@@ -347,7 +381,7 @@ export function AgentRunsProcessCenter({ className }: { className?: string }) {
         align="end"
         sideOffset={8}
         aria-label={AGENT_RUNS_TRAY_COPY.processCenter}
-        className="flex w-[min(340px,calc(100vw-1rem))] flex-col overflow-hidden p-0"
+        className="flex w-[min(420px,calc(100vw-1rem))] flex-col overflow-hidden p-0"
       >
         {/* Plegar anima la altura (Collapsible). `keepMounted`: la continuación
             se CONDUCE aunque el centro esté plegado o cerrado, así que la lista
@@ -402,24 +436,49 @@ export function AgentRunsProcessCenter({ className }: { className?: string }) {
             <ul
               className="max-h-[min(360px,55vh)] overflow-y-auto border-t border-border/60"
               hidden={isEmpty}
+              data-testid="process-center-list"
             >
               <WizardApolloContinuationPanel
                 variant="tray"
                 pausedRunSignal={pausedRunSignal}
                 onActiveChange={setContinuationActive}
               />
-              <FirstContactRunRows runs={firstContactRuns} onNavigate={close} />
-              <ContactSearchRunRows runs={contactSearchRuns} onNavigate={close} />
-              <BulkSearchRows onActiveChange={setBulkSearchActive} onVisibleChange={setBulkSearchVisible} onNavigate={close} />
-              {runs.map((run) => (
-                <ProcessRow
-                  key={run.clientRequestId}
-                  run={run}
-                  live={live[run.clientRequestId]}
-                  onOpen={openRun}
-                  onOpenBatch={openBatch}
-                />
-              ))}
+              {orderedItems.map((item) => {
+                if ('firstContact' in item) {
+                  return (
+                    <FirstContactRunRow
+                      key={`first-contact:${item.id}`}
+                      run={item.firstContact}
+                      stage={firstContactStages[item.id] ?? null}
+                      onNavigate={close}
+                    />
+                  );
+                }
+                if ('contactSearch' in item) {
+                  return <ContactSearchRunRow key={`contact-search:${item.id}`} run={item.contactSearch} onView={openContactSearchReview} />;
+                }
+                if ('bulkSearch' in item) {
+                  return (
+                    <BulkSearchRow
+                      key={`bulk-search:${item.id}`}
+                      search={item.bulkSearch}
+                      state={bulkDisplayState(item.bulkSearch, bulk.now, bulk.driving.has(item.id))}
+                      onControl={(action) => void bulk.control(item.id, action)}
+                      onNavigate={close}
+                    />
+                  );
+                }
+                return (
+                  <ProcessRow
+                    key={`agent-run:${item.id}`}
+                    run={item.agentRun}
+                    live={live[item.id]}
+                    onOpen={openRun}
+                    onOpenBatch={openBatch}
+                  />
+                );
+              })}
+              {bulk.error && <BulkSearchErrorRow error={bulk.error} />}
             </ul>
 
             <div className="flex items-center justify-between gap-2 border-t border-border/60 bg-surface-subtle px-4 py-2">

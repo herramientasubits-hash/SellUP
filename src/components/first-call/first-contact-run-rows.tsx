@@ -21,8 +21,11 @@ import { RESEARCH_PROGRESS_LABELS, type ResearchProgressStage } from '@/server/a
 
 const POLL_MS = 4_000;
 
-/** El avance de cada preparación en curso y el cierre de las desligadas (tras recargar). */
-function useFirstContactLive(runs: readonly FirstContactRun[]): Record<string, ResearchProgressStage | null> {
+/**
+ * El avance de cada preparación en curso y el cierre de las desligadas (tras recargar).
+ * Exportado: el Centro de procesos lo monta una vez y pinta cada fila donde le toca por fecha.
+ */
+export function useFirstContactLiveStages(runs: readonly FirstContactRun[]): Record<string, ResearchProgressStage | null> {
   const [live, setLive] = React.useState<Record<string, ResearchProgressStage | null>>({});
   const active = runs.filter((r) => r.status === 'running');
   const key = active.map((r) => `${r.id}:${r.accountId}:${r.detached ? 1 : 0}`).join(',');
@@ -82,68 +85,81 @@ const TONE = {
 
 const ICON = { running: PhoneCall, succeeded: CheckCircle2, failed: AlertCircle } as const;
 
-export function FirstContactRunRows({ runs, onNavigate }: { runs: readonly FirstContactRun[]; onNavigate: () => void }) {
-  const live = useFirstContactLive(runs);
+/** Una preparación del Agente 3 (el Centro de procesos la intercala por fecha con las demás). */
+export function FirstContactRunRow({
+  run,
+  stage,
+  onNavigate,
+}: {
+  run: FirstContactRun;
+  stage: ResearchProgressStage | null;
+  onNavigate: () => void;
+}) {
   const router = useRouter();
+  const Icon = ICON[run.status];
+  const percent = stage ? FIRST_CONTACT_STAGE_PERCENT[stage] : 5;
+  const title = `Primer contacto · ${run.accountName}`;
+  const meta =
+    run.status === 'running'
+      ? stage
+        ? RESEARCH_PROGRESS_LABELS[stage]
+        : 'Preparando el primer contacto…'
+      : run.status === 'succeeded'
+        ? firstContactDoneToast(run.packStatuses, run.title).description
+        : run.message ?? 'No se pudo preparar.';
+  return (
+    <li className="flex items-start gap-3 border-b border-border/60 px-4 py-3 last:border-b-0" data-testid="first-contact-run-row">
+      <span className={cn('mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg', TONE[run.status])}>
+        <Icon className="size-4" />
+      </span>
+      <div className="min-w-0 flex-1 space-y-1">
+        {/* Spec 08-12: hasta 2 líneas en vez de cortar con «…»; el texto completo sigue en `title`. */}
+        <Text size="sm" weight="medium" className="line-clamp-2 break-words" title={title}>
+          {title}
+        </Text>
+        {run.status === 'running' ? (
+          <>
+            <div className="flex items-baseline justify-between gap-2">
+              <Text size="xs" tone="secondary" truncate title={meta}>
+                {meta}
+              </Text>
+              <Text size="xs" weight="medium" tabular className="shrink-0">
+                {percent}%
+              </Text>
+            </div>
+            <Progress value={percent} aria-label={`Avance: ${title}`} className="h-1.5" />
+          </>
+        ) : (
+          <Text size="xs" tone={run.status === 'failed' ? 'negative' : 'secondary'} className="line-clamp-2" title={meta}>
+            {meta}
+          </Text>
+        )}
+      </div>
+      <Button
+        size="sm"
+        variant="outline"
+        className="shrink-0 self-center"
+        aria-label={`${run.status === 'running' ? 'Abrir' : 'Ver'} ${title}`}
+        onClick={() => {
+          onNavigate();
+          // En curso: el panel de Rumbo con el avance. Terminada: su página.
+          if (run.status === 'running') requestOpenFirstContactPanel(run.accountId, run.accountName);
+          else router.push(firstCallHref(run.accountId));
+        }}
+      >
+        {run.status === 'running' ? 'Abrir' : 'Ver'}
+      </Button>
+    </li>
+  );
+}
+
+export function FirstContactRunRows({ runs, onNavigate }: { runs: readonly FirstContactRun[]; onNavigate: () => void }) {
+  const live = useFirstContactLiveStages(runs);
   return (
     <>
-      {runs.map((run) => {
-        const Icon = ICON[run.status];
-        const stage = live[run.id] ?? null;
-        const percent = stage ? FIRST_CONTACT_STAGE_PERCENT[stage] : 5;
-        const title = `Primer contacto · ${run.accountName}`;
-        const meta =
-          run.status === 'running'
-            ? stage
-              ? RESEARCH_PROGRESS_LABELS[stage]
-              : 'Preparando el primer contacto…'
-            : run.status === 'succeeded'
-              ? firstContactDoneToast(run.packStatuses, run.title).description
-              : run.message ?? 'No se pudo preparar.';
-        return (
-          <li key={run.id} className="flex items-start gap-3 border-b border-border/60 px-4 py-3 last:border-b-0" data-testid="first-contact-run-row">
-            <span className={cn('mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg', TONE[run.status])}>
-              <Icon className="size-4" />
-            </span>
-            <div className="min-w-0 flex-1 space-y-1">
-              <Text size="sm" weight="medium" truncate title={title}>
-                {title}
-              </Text>
-              {run.status === 'running' ? (
-                <>
-                  <div className="flex items-baseline justify-between gap-2">
-                    <Text size="xs" tone="secondary" truncate title={meta}>
-                      {meta}
-                    </Text>
-                    <Text size="xs" weight="medium" tabular className="shrink-0">
-                      {percent}%
-                    </Text>
-                  </div>
-                  <Progress value={percent} aria-label={`Avance: ${title}`} className="h-1.5" />
-                </>
-              ) : (
-                <Text size="xs" tone={run.status === 'failed' ? 'negative' : 'secondary'} className="line-clamp-2" title={meta}>
-                  {meta}
-                </Text>
-              )}
-            </div>
-            <Button
-              size="sm"
-              variant="outline"
-              className="shrink-0 self-center"
-              aria-label={`${run.status === 'running' ? 'Abrir' : 'Ver'} ${title}`}
-              onClick={() => {
-                onNavigate();
-                // En curso: el panel de Rumbo con el avance. Terminada: su página.
-                if (run.status === 'running') requestOpenFirstContactPanel(run.accountId, run.accountName);
-                else router.push(firstCallHref(run.accountId));
-              }}
-            >
-              {run.status === 'running' ? 'Abrir' : 'Ver'}
-            </Button>
-          </li>
-        );
-      })}
+      {runs.map((run) => (
+        <FirstContactRunRow key={run.id} run={run} stage={live[run.id] ?? null} onNavigate={onNavigate} />
+      ))}
     </>
   );
 }

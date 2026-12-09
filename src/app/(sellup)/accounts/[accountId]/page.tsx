@@ -267,6 +267,7 @@ export default async function AccountDetailPage({ params, searchParams }: Accoun
 
         <AccountPageTabs
           accountId={account.id}
+          company={{ name: account.name, domain: account.domain, countryCode: account.country_code }}
           tabs={tabs}
           initialTab={normalizeAccountTab(typeof tab === 'string' ? tab : undefined)}
         >

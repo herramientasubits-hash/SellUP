@@ -4,10 +4,12 @@ import * as React from 'react';
 import Link from 'next/link';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Spinner } from '@/components/feedback/spinner';
 import { Skeleton } from '@/components/ui/skeleton';
 import { DrawerSection } from '@/components/shared/drawer-section';
 import { getFlagEmoji } from '@/components/accounts/account-form-helpers';
-import { ExternalLink } from '@/icons';
+import { ExternalLink, GitBranch } from '@/icons';
 import {
   describeCorporateTreeItemStatus,
   type CorporateTreeAssociationsResponse,
@@ -27,13 +29,18 @@ export type CorporateTreeTabState =
 /**
  * Carga lo de la pestaña «Árbol» al abrir la ficha: los árboles buscados en SellUp y las
  * asociadas que la empresa ya tiene en HubSpot. `visible` = hay algo que mostrar (dueña
- * 04-12: sin empresas en el árbol la pestaña no aparece, confunde).
+ * 04-12: en la ficha de candidato, sin empresas en el árbol la pestaña no aparece). En las
+ * vistas de empresa la pestaña ya sale siempre (propuesta 08-12), con el botón «Buscar árbol».
+ * `reload()` la vuelve a leer (al terminar una búsqueda de árbol), sin pasar por «cargando».
  */
 export function useCorporateTreeTab(ref: { candidateId?: string | null; accountId?: string | null }): {
   state: CorporateTreeTabState;
   visible: boolean;
+  reload: () => void;
 } {
   const [state, setState] = React.useState<CorporateTreeTabState>({ kind: 'loading' });
+  const [reloadNonce, setReloadNonce] = React.useState(0);
+  const reload = React.useCallback(() => setReloadNonce((n) => n + 1), []);
   // Una ficha de «Por revisar» o una cuenta (AGENT1-CORPORATE-TREE-4).
   const query = ref.candidateId
     ? `candidateId=${encodeURIComponent(ref.candidateId)}`
@@ -41,12 +48,16 @@ export function useCorporateTreeTab(ref: { candidateId?: string | null; accountI
       ? `accountId=${encodeURIComponent(ref.accountId)}`
       : null;
 
+  // Al cambiar de empresa, la pestaña vuelve a «cargando»; al recargar, se queda con lo que tenía.
+  const loadedQuery = React.useRef<string | null>(null);
   React.useEffect(() => {
     if (!query) return;
     let alive = true;
-    // Rationale: al cambiar de empresa, la pestaña vuelve a «cargando» hasta saber si hay árbol.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setState({ kind: 'loading' });
+    if (loadedQuery.current !== query) {
+      loadedQuery.current = query;
+      // Al cambiar de empresa, la pestaña vuelve a «cargando» hasta saber si hay árbol.
+      setState({ kind: 'loading' });
+    }
     fetch(`/api/prospect-batches/corporate-tree-runs/associations?${query}`, { cache: 'no-store' })
       .then((response) => (response.ok ? (response.json() as Promise<CorporateTreeAssociationsResponse>) : Promise.reject(new Error(String(response.status)))))
       .then((data) => alive && setState({ kind: 'ready', data }))
@@ -54,9 +65,44 @@ export function useCorporateTreeTab(ref: { candidateId?: string | null; accountI
     return () => {
       alive = false;
     };
-  }, [query]);
+  }, [query, reloadNonce]);
 
-  return { state, visible: state.kind === 'ready' && hasCorporateTreeContent(state.data) };
+  return { state, visible: state.kind === 'ready' && hasCorporateTreeContent(state.data), reload };
+}
+
+/**
+ * El botón «Buscar árbol» de la pestaña (propuesta 08-12). Opcional: la ficha de candidato
+ * no lo lleva. `running` = ya hay una búsqueda de árbol de esta empresa en cola o en curso.
+ */
+export type CorporateTreeTabSearch = {
+  running: boolean;
+  onSearch: (options: { refresh: boolean }) => void;
+};
+
+/** Costo con las opciones por defecto: 3 ramas × ≈US$0,20 + 1 crédito de la base comercial. */
+export const CORPORATE_TREE_QUICK_SEARCH_COST = '≈US$0,60 + 1 crédito (3 ramas, todos los países)';
+
+export const CORPORATE_TREE_TAB_EMPTY_WITH_SEARCH =
+  'Esta empresa todavía no tiene empresas relacionadas. Rumbo puede buscar su grupo, filiales y otros países.';
+
+function CorporateTreeSearchButton({ search, hasSavedTree }: { search: CorporateTreeTabSearch; hasSavedTree: boolean }) {
+  return (
+    <div className="flex flex-col items-start gap-1">
+      <Button
+        type="button"
+        size="sm"
+        variant="ai"
+        disabled={search.running}
+        aria-busy={search.running || undefined}
+        onClick={() => search.onSearch({ refresh: hasSavedTree })}
+        data-testid="corporate-tree-tab-search"
+      >
+        {search.running ? <Spinner size="xs" decorative /> : <GitBranch className="h-3.5 w-3.5" aria-hidden="true" />}
+        {search.running ? 'Buscando…' : hasSavedTree ? 'Buscar de nuevo' : 'Buscar árbol'}
+      </Button>
+      <p className="text-xs text-muted-foreground">{CORPORATE_TREE_QUICK_SEARCH_COST}</p>
+    </div>
+  );
 }
 
 /**
@@ -64,7 +110,7 @@ export function useCorporateTreeTab(ref: { candidateId?: string | null; accountI
  * las asociadas que la empresa ya tiene en HubSpot y, por cada búsqueda en árbol, con qué
  * empresas está relacionada y en qué quedó cada una.
  */
-export function CorporateTreeTabContent({ state }: { state: CorporateTreeTabState }) {
+export function CorporateTreeTabContent({ state, search = null }: { state: CorporateTreeTabState; search?: CorporateTreeTabSearch | null }) {
   if (state.kind === 'loading') {
     return (
       <div className="space-y-2" aria-busy="true">
@@ -82,12 +128,23 @@ export function CorporateTreeTabContent({ state }: { state: CorporateTreeTabStat
   }
   const hubspot = state.data.hubspot;
   const hubspotItems = hubspot?.status === 'ok' ? hubspot.items : [];
+  // «Buscar de nuevo» cuando ya hay un árbol guardado en SellUp: fuerza una búsqueda nueva.
+  const searchButton = search ? <CorporateTreeSearchButton search={search} hasSavedTree={state.data.trees.length > 0} /> : null;
   if (!hasCorporateTreeContent(state.data)) {
+    if (searchButton) {
+      return (
+        <div className="space-y-3">
+          <p className="text-sm text-muted-foreground">{CORPORATE_TREE_TAB_EMPTY_WITH_SEARCH}</p>
+          {searchButton}
+        </div>
+      );
+    }
     return <p className="text-sm text-muted-foreground">Esta empresa todavía no tiene empresas relacionadas.</p>;
   }
 
   return (
     <div className="space-y-6">
+      {searchButton}
       {hubspotItems.length > 0 && <HubSpotFamilySection items={hubspotItems} />}
       {hubspot?.status === 'unavailable' && (
         <Alert variant="info">

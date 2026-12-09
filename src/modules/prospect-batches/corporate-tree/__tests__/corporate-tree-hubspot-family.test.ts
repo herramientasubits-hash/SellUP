@@ -85,8 +85,12 @@ test('la pestaña se llama «Árbol» en la ficha de «Por revisar» y sólo apa
   const sheet = read('src/components/prospect-batches/candidate-detail-sheet.tsx');
   assert.match(sheet, /\{corporateTree\.visible && \(\s*<TabsTrigger value="asociaciones"><GitBranch className="h-4 w-4" \/> Árbol<\/TabsTrigger>/);
   assert.doesNotMatch(sheet, /> Asociaciones</);
+});
+
+test('en la ficha de la empresa «Árbol» sale siempre, con «Buscar árbol» (propuesta 08-12)', () => {
   const drawer = read('src/components/accounts/account-detail-sheet.tsx');
-  assert.match(drawer, /\{corporateTree\.visible && \(\s*<TabsTrigger value="asociaciones">/);
+  assert.doesNotMatch(drawer, /\{corporateTree\.visible && \(\s*<TabsTrigger value="asociaciones">/);
+  assert.match(drawer, /<TabsTrigger value="asociaciones"><GitBranch className="h-4 w-4" \/> Árbol<\/TabsTrigger>/);
 });
 
 test('la ruta trae las asociadas de HubSpot por la ficha de la empresa (candidata o cuenta)', () => {

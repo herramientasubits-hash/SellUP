@@ -87,6 +87,14 @@ export type CorporateTreeFlowProps = {
    * (Prod 15-10: en el árbol no se podían correr varias a la vez).
    */
   onRunningChange?: (clientRequestId: string | null) => void;
+  /**
+   * Botón «Buscar árbol» de la pestaña Árbol (propuesta 08-12): el clic ya es la decisión.
+   * Con `initialRoot`, empieza en «Buscando…» con las opciones por defecto (las 3 ramas y
+   * todos los países), sin preguntas ni confirmación, y lanza UNA sola vez.
+   */
+  autoLaunch?: boolean;
+  /** Con `autoLaunch`: no reutilizar el árbol guardado («Buscar de nuevo»). */
+  refresh?: boolean;
 };
 
 const BRANCH_OPTIONS: readonly ChatQuestionOptionDetail[] = CORPORATE_TREE_BRANCHES.map((branch) => ({
@@ -146,13 +154,27 @@ function nowMs(): number {
   return Date.now();
 }
 
+/** El candado por empresa del almacén: dos búsquedas de árbol de la misma empresa no corren juntas. */
+export function corporateTreeConcurrencyKey(rootName: string): string {
+  return `tree:${rootName.toLowerCase()}`;
+}
+
 function newClientRequestId(): string {
   return typeof crypto !== 'undefined' && 'randomUUID' in crypto
     ? crypto.randomUUID()
     : '00000000-0000-4000-8000-000000000000'.replace(/0/g, () => Math.floor(Math.random() * 16).toString(16));
 }
 
-export function CorporateTreeFlow({ initialRoot = null, onBack, onOpenBatch, onClose, onRunningChange }: CorporateTreeFlowProps) {
+export function CorporateTreeFlow({
+  initialRoot = null,
+  onBack,
+  onOpenBatch,
+  onClose,
+  onRunningChange,
+  autoLaunch = false,
+  refresh: refreshOnAutoLaunch = false,
+}: CorporateTreeFlowProps) {
+  const autoLaunching = autoLaunch && initialRoot !== null;
   const router = useRouter();
   const mounted = React.useRef(true);
   React.useEffect(() => {
@@ -162,7 +184,7 @@ export function CorporateTreeFlow({ initialRoot = null, onBack, onOpenBatch, onC
     };
   }, []);
   const [root, setRoot] = React.useState<CorporateTreeRootRef | null>(initialRoot);
-  const [step, setStep] = React.useState<Step>(initialRoot ? 'branches' : 'company');
+  const [step, setStep] = React.useState<Step>(autoLaunching ? 'running' : initialRoot ? 'branches' : 'company');
   const [nameDraft, setNameDraft] = React.useState('');
   const [nameError, setNameError] = React.useState<string | null>(null);
   const [lookup, setLookup] = React.useState<RootLookup | null>(null);
@@ -170,7 +192,8 @@ export function CorporateTreeFlow({ initialRoot = null, onBack, onOpenBatch, onC
   React.useEffect(() => () => lookupAbort.current?.abort(), []);
   const [branches, setBranches] = React.useState<CorporateTreeBranch[]>([...CORPORATE_TREE_BRANCHES]);
   const [countryCodes, setCountryCodes] = React.useState<string[]>(ALL_COUNTRY_CODES);
-  const [answered, setAnswered] = React.useState<{ branches: boolean; countries: boolean }>({ branches: false, countries: false });
+  // Con `autoLaunch` las opciones por defecto cuentan como contestadas (el hilo las muestra al terminar).
+  const [answered, setAnswered] = React.useState<{ branches: boolean; countries: boolean }>({ branches: autoLaunching, countries: autoLaunching });
   const [run, setRun] = React.useState<{ id: string; startedAtMs: number } | null>(null);
   const [outcome, setOutcome] = React.useState<Outcome | null>(null);
   const titleRef = React.useRef<HTMLHeadingElement>(null);
@@ -291,7 +314,7 @@ export function CorporateTreeFlow({ initialRoot = null, onBack, onOpenBatch, onC
    * Ese botón se pulsa con el panel ya cerrado: la búsqueda se abre en el agente con su cargador,
    * como cualquier búsqueda (dueña 22-10: antes corría sin que se viera).
    */
-  async function launch(refresh = false) {
+  async function launch(refresh = false, openInAgent = refresh) {
     if (!root) return;
     const id = newClientRequestId();
     const startedAtMs = nowMs();
@@ -313,9 +336,9 @@ export function CorporateTreeFlow({ initialRoot = null, onBack, onOpenBatch, onC
     const store = getAgentRunsStore();
     try {
       const started = store
-        ? store.startRun({ title: `Árbol · ${root.name}`, concurrencyKey: `tree:${root.name.toLowerCase()}`, payload })
+        ? store.startRun({ title: `Árbol · ${root.name}`, concurrencyKey: corporateTreeConcurrencyKey(root.name), payload })
         : executeAgentRunViaRoute(payload);
-      if (refresh && store) openAgentRun(id, (href) => router.push(href));
+      if (openInAgent && store) openAgentRun(id, (href) => router.push(href));
       const result = await started;
       if (result.ok) {
         finish({
@@ -348,6 +371,18 @@ export function CorporateTreeFlow({ initialRoot = null, onBack, onOpenBatch, onC
       }
     }
   }
+
+  // Botón «Buscar árbol»: una sola vez al abrir. La ref sobrevive al doble montaje de React
+  // (modo estricto), así que no se lanzan dos búsquedas. El panel ya está abierto: no se abre
+  // otra vez en el agente.
+  const autoLaunched = React.useRef(false);
+  React.useEffect(() => {
+    if (!autoLaunching || autoLaunched.current) return;
+    autoLaunched.current = true;
+    void launch(refreshOnAutoLaunch, false);
+    // Sólo al montar: `launch` lee la empresa y las opciones por defecto de ese momento.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoLaunching, refreshOnAutoLaunch]);
 
   function fail(message: string) {
     if (!mounted.current) return;

@@ -23,7 +23,10 @@ const PENDING = read('modules/prospect-batches/bulk-search/bulk-search-assign-ac
 
 describe('el Centro de procesos conduce', () => {
   it('monta el conductor dentro de la lista, que queda montada aunque el centro esté cerrado', () => {
-    assert.ok(TRAY.includes('<BulkSearchRows onActiveChange={setBulkSearchActive}'));
+    // Spec 08-12: el conductor es un hook del centro (siempre montado) y sus filas entran
+    // en la lista única ordenada por fecha.
+    assert.ok(TRAY.includes('const bulk = useBulkSearches();'));
+    assert.ok(TRAY.includes('<BulkSearchRow'));
     assert.ok(TRAY.includes('keepMounted'));
   });
 
