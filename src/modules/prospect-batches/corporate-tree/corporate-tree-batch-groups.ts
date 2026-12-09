@@ -6,7 +6,7 @@ import {
   corporateTreeGroupSentence,
   type CorporateTreeGroupSignal,
 } from '@/modules/prospect-batches/corporate-tree/corporate-tree-group-signal';
-import { describeCorporateTreeItemStatus } from './corporate-tree-associations';
+import { describeCorporateTreeItemStatus, pickHubSpotLinkId } from './corporate-tree-associations';
 import {
   CORPORATE_TREE_METADATA_KEY,
   CORPORATE_TREE_RELATION_LABELS,
@@ -149,6 +149,11 @@ export type CorporateTreeBatchItem = {
   statusTone: 'brand' | 'neutral' | 'warning' | 'positive' | 'info';
   /** `null` = no entró al lote (sigue en «Descartadas» esperando su web). */
   candidateId: string | null;
+  /**
+   * «Ver en HubSpot» (Bryan 09-12): el Company ID de la asociación, el de la empresa del lote o el
+   * de su cuenta. Sólo lo usa el botón; no cambia la etiqueta.
+   */
+  hubspotLinkId?: string | null;
   relationDetail: string | null;
   evidenceUrl: string | null;
   groupWebsite: string | null;
@@ -207,9 +212,14 @@ function toneFor(label: string): CorporateTreeBatchItem['statusTone'] {
   }
 }
 
+/**
+ * `accountHubSpotIdByCandidateId`: el Company ID de HubSpot de la cuenta en que se convirtió cada
+ * empresa (para «Ver en HubSpot» cuando ni la asociación ni la empresa lo traen).
+ */
 export function groupBatchCandidatesByTreeRelation(
   candidates: readonly CorporateTreeBatchCandidateInput[],
   relationships: readonly CorporateTreeBatchRelationship[] = [],
+  accountHubSpotIdByCandidateId: ReadonlyMap<string, string> = new Map(),
 ): CorporateTreeBatchGroup[] {
   const keyOf = (name: string, countryCode: string | null) => `${normalizeTreeName(name)}|${countryCode ?? ''}`;
   // Las asociaciones dicen la rama aunque la empresa haya entrado después (el rescate
@@ -242,6 +252,11 @@ export function groupBatchCandidatesByTreeRelation(
       candidateId: candidate.id,
       name: candidate.name,
       countryCode: candidate.country_code,
+      hubspotLinkId: pickHubSpotLinkId(
+        rel?.matched_hubspot_company_id,
+        candidate.matched_hubspot_company_id,
+        accountHubSpotIdByCandidateId.get(candidate.id),
+      ),
       statusLabel,
       statusTone: toneFor(statusLabel),
       relationDetail: str(tree.relation_detail) ?? rel?.relation_detail ?? null,
@@ -266,6 +281,7 @@ export function groupBatchCandidatesByTreeRelation(
       candidateId: null,
       name: rel.related_name,
       countryCode: rel.related_country_code,
+      hubspotLinkId: pickHubSpotLinkId(rel.matched_hubspot_company_id),
       statusLabel: rel.matched_hubspot_company_id
         ? rel.hubspot_free
           ? CORPORATE_TREE_HUBSPOT_FREE_LABEL

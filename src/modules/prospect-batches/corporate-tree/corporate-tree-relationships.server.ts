@@ -5,6 +5,7 @@
 
 import { createClient } from '@/lib/supabase/server';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
+import { pickHubSpotLinkId } from './corporate-tree-associations';
 import {
   isOwnWebsiteRow,
   ownDomainsWithoutCandidate,
@@ -17,6 +18,36 @@ const BASE_COLUMNS =
   'related_candidate_id, related_name, related_country_code, related_domain, root_domain, relation_type, relation_detail, evidence_url, matched_hubspot_company_id';
 /** FASE C (157): el nivel y de quién depende. Sin la 157 aplicada se lee como antes. */
 const LEVEL_COLUMNS = 'id, parent_name, parent_relationship_id, depth';
+
+/**
+ * «Ver en HubSpot» en el árbol del lote (Bryan 09-12): el Company ID de HubSpot de la cuenta en
+ * que se convirtió cada empresa ya aprobada. Sólo lectura con la sesión; nunca lanza (sin datos,
+ * el botón usa el ID de la empresa o de la asociación).
+ */
+export async function loadConvertedAccountHubSpotIds(
+  candidates: ReadonlyArray<{ id: string; converted_account_id?: string | null }>,
+): Promise<Map<string, string>> {
+  const byCandidate = new Map<string, string>();
+  const accountIds = [...new Set(candidates.map((c) => c.converted_account_id).filter((id): id is string => !!id))];
+  if (accountIds.length === 0) return byCandidate;
+  try {
+    const supabase = await createClient();
+    const { data, error } = await supabase.from('accounts').select('id, hubspot_company_id').in('id', accountIds.slice(0, MAX_ROWS));
+    if (error) return byCandidate;
+    const byAccount = new Map<string, string>();
+    for (const row of data ?? []) {
+      const id = pickHubSpotLinkId(row.hubspot_company_id as string | null);
+      if (id) byAccount.set(row.id as string, id);
+    }
+    for (const c of candidates) {
+      const id = c.converted_account_id ? byAccount.get(c.converted_account_id) : undefined;
+      if (id) byCandidate.set(c.id, id);
+    }
+  } catch {
+    // Sin la cuenta no se pierde nada: queda el ID de la empresa o de la asociación.
+  }
+  return byCandidate;
+}
 
 export async function loadCorporateTreeBatchRelationships(batchId: string): Promise<CorporateTreeBatchRelationship[]> {
   try {

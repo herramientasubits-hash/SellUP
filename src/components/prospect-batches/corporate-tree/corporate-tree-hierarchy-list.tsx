@@ -4,6 +4,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { getFlagEmoji } from '@/components/prospect-batches/candidate-detail-helpers';
 import { ExternalLink, GitBranch } from '@/icons';
+import { ViewCompanyInHubSpotRowButton } from '@/components/hubspot/view-in-hubspot-button';
 import type { CorporateTreeNodeView } from '@/modules/prospect-batches/corporate-tree/corporate-tree-batch-groups';
 import { useCorporateTreeAction } from './corporate-tree-search-panel';
 
@@ -50,6 +51,8 @@ function TreeNode({
               {item.name}
             </span>
             <Badge variant="neutral">{node.relationLabel}</Badge>
+            {/* «Ver en HubSpot» de cada empresa que está en HubSpot (Bryan 09-12). */}
+            <ViewCompanyInHubSpotRowButton hubspotCompanyId={item.hubspotLinkId} companyName={item.name} />
           </p>
           {item.relationDetail && <p className="text-xs text-muted-foreground">{item.relationDetail}</p>}
           {item.groupWebsite && (

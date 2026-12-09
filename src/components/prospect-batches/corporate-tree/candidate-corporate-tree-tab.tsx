@@ -10,6 +10,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { DrawerSection } from '@/components/shared/drawer-section';
 import { getFlagEmoji } from '@/components/accounts/account-form-helpers';
 import { ExternalLink, GitBranch } from '@/icons';
+import { ViewCompanyInHubSpotRowButton } from '@/components/hubspot/view-in-hubspot-button';
 import {
   describeCorporateTreeItemStatus,
   type CorporateTreeAssociationsResponse,
@@ -170,10 +171,14 @@ export function CorporateTreeTabContent({ state, search = null }: { state: Corpo
                 {group.items.map((item) => (
                   <li key={`${item.name}-${item.countryCode ?? ''}`} className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1 py-2">
                     <div className="min-w-0 flex-1">
-                      <p className="text-sm font-medium text-foreground">
-                        {item.countryCode ? `${getFlagEmoji(item.countryCode)} ` : ''}
-                        {item.name}
-                        {item.isSelf && <span className="font-normal text-muted-foreground"> · esta empresa</span>}
+                      <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium text-foreground">
+                        <span>
+                          {item.countryCode ? `${getFlagEmoji(item.countryCode)} ` : ''}
+                          {item.name}
+                          {item.isSelf && <span className="font-normal text-muted-foreground"> · esta empresa</span>}
+                        </span>
+                        {/* «Ver en HubSpot» de cada empresa que está en HubSpot (Bryan 09-12). */}
+                        <ViewCompanyInHubSpotRowButton hubspotCompanyId={item.hubspotLinkId} companyName={item.name} />
                       </p>
                       {item.relationDetail && <p className="text-xs text-muted-foreground">{item.relationDetail}</p>}
                     </div>
@@ -218,14 +223,15 @@ function HubSpotFamilySection({ items }: { items: readonly CorporateTreeHubSpotI
             {group.items.map((item) => (
               <li key={item.hubspotCompanyId} className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1 py-2">
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium text-foreground">
+                  <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium text-foreground">
                     {item.sellupAccountId ? (
                       <Link href={`/accounts/${item.sellupAccountId}`} className="hover:text-primary hover:underline">
                         {item.name}
                       </Link>
                     ) : (
-                      item.name
+                      <span>{item.name}</span>
                     )}
+                    <ViewCompanyInHubSpotRowButton hubspotCompanyId={item.hubspotCompanyId} companyName={item.name} />
                   </p>
                   <p className="text-xs text-muted-foreground">
                     {[item.label, item.domain, item.country, item.ownerName ? `Responsable: ${item.ownerName}` : null]

@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import { CandidateHubSpotActivitySection } from './candidate-hubspot-activity-section';
+import { ViewCompanyInHubSpotButton } from '@/components/hubspot/view-in-hubspot-button';
 import { useExclusivePanel } from '@/lib/exclusive-panels';
 import { getCandidateLinkedInUrl, getCandidateLinkedInDisplay } from '@/modules/prospect-batches/candidate-linkedin-url';
 import {
@@ -420,6 +421,8 @@ export function CandidateDetailSheet({
         scrollable={false}
         icon={<Building2 className="h-4 w-4" />}
         title={candidate.name}
+        // «Ver en HubSpot» junto al nombre cuando ya está en HubSpot (Bryan 09-12), como en la cuenta.
+        titleBadge={<ViewCompanyInHubSpotButton hubspotCompanyId={candidate.matched_hubspot_company_id} />}
         description={
           // Cabecera: nombre (título) + estado + dónde está. Son `span`: la
           // descripción del panel es un párrafo y no admite bloques dentro.
