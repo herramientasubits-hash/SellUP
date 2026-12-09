@@ -33,6 +33,7 @@ import { isFollowingCompetitorReference } from '@/server/prospect-batches/compet
 import { Suspense } from 'react';
 import {
   loadCorporateTreeBatchRelationships,
+  loadConvertedAccountHubSpotIds,
   loadCorporateTreeParent,
 } from '@/modules/prospect-batches/corporate-tree/corporate-tree-relationships.server';
 import { StalledRunBanner } from '@/components/prospect-batches/stalled-run-banner';
@@ -174,6 +175,10 @@ export default async function BatchDetailPage({ params }: Props) {
   const corporateTreeRelationships = isCorporateTreeBatch ? await loadCorporateTreeBatchRelationships(batch.id) : [];
   // FASE C — si este árbol se buscó desde una empresa de otro árbol, el enlace a ese árbol.
   const corporateTreeParent = isCorporateTreeBatch ? await loadCorporateTreeParent(corporateTreeRelationships) : null;
+  // «Ver en HubSpot» en el árbol (Bryan 09-12): el ID de HubSpot de las que ya son cuenta.
+  const corporateTreeAccountHubSpotIds = isCorporateTreeBatch
+    ? await loadConvertedAccountHubSpotIds(candidates)
+    : new Map<string, string>();
 
   // «Competidores de una empresa»: el título dice de quién («Competidores de Alpina · Colombia»).
   const competitorReference = readCompetitorReference(batch.metadata);
@@ -609,6 +614,7 @@ export default async function BatchDetailPage({ params }: Props) {
         candidates={candidates}
         relationships={corporateTreeRelationships}
         parentTree={corporateTreeParent}
+        accountHubSpotIds={corporateTreeAccountHubSpotIds}
       />
 
       {/* «Competidores de una empresa» — las de menos de 200 empleados: se ven, no van a HubSpot. */}

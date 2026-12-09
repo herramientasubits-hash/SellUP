@@ -4,6 +4,7 @@ import { canActOnAccount, canActOnCandidate } from '@/modules/access/record-scop
 import {
   buildCorporateTreeViews,
   linkTreeRecordsToCandidates,
+  pickHubSpotLinkId,
   type CorporateTreeBatchCandidateRef,
   type CorporateTreeSelf,
   type CorporateTreeAssociationsResponse,
@@ -126,18 +127,58 @@ async function loadTrees(
 
   const batchCandidates = await supabase
     .from('prospect_candidates')
-    .select('id, batch_id, name, country_code, status')
+    .select(`id, batch_id, name, country_code, ${CANDIDATE_STATUS_COLUMNS}`)
     .in('batch_id', batchIds)
     .limit(MAX_ROWS);
-  const candidateRows = (batchCandidates.data ?? []) as Array<CorporateTreeBatchCandidateRef & { status: string }>;
+  const candidateRows = (batchCandidates.data ?? []) as unknown as Array<CorporateTreeBatchCandidateRef & CandidateStatusRow>;
   const records = linkTreeRecordsToCandidates((all.data ?? []) as CorporateTreeRelationshipRecord[], candidateRows);
 
-  const statusById = new Map<string, string>(candidateRows.map((row) => [row.id, row.status]));
-  const missing = [...new Set(records.map((r) => r.related_candidate_id).filter((id): id is string => !!id && !statusById.has(id)))];
+  const statusRows: CandidateStatusRow[] = [...candidateRows];
+  const known = new Set(candidateRows.map((row) => row.id));
+  const missing = [...new Set(records.map((r) => r.related_candidate_id).filter((id): id is string => !!id && !known.has(id)))];
   if (missing.length > 0) {
-    const { data } = await supabase.from('prospect_candidates').select('id, status').in('id', missing);
-    for (const row of data ?? []) statusById.set(row.id as string, row.status as string);
+    const { data } = await supabase.from('prospect_candidates').select(CANDIDATE_STATUS_COLUMNS).in('id', missing);
+    statusRows.push(...((data ?? []) as unknown as CandidateStatusRow[]));
   }
+  const statusById = new Map<string, string>(statusRows.map((row) => [row.id, row.status]));
 
-  return buildCorporateTreeViews(records, lookup.self, statusById);
+  return buildCorporateTreeViews(records, lookup.self, statusById, await loadHubSpotIdByCandidateId(supabase, statusRows));
+}
+
+/** Estado de cada empresa del árbol y lo que hace falta para su «Ver en HubSpot» (Bryan 09-12). */
+const CANDIDATE_STATUS_COLUMNS = 'id, status, matched_hubspot_company_id, converted_account_id';
+type CandidateStatusRow = {
+  id: string;
+  status: string;
+  matched_hubspot_company_id: string | null;
+  converted_account_id: string | null;
+};
+
+/**
+ * «Ver en HubSpot» (Bryan 09-12): el Company ID de cada empresa del árbol, el suyo o, si ya es
+ * cuenta, el de la cuenta. Sólo lee SellUp (sin llamadas a HubSpot); si la cuenta no se puede
+ * leer, queda el de la empresa.
+ */
+async function loadHubSpotIdByCandidateId(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  rows: readonly CandidateStatusRow[],
+): Promise<Map<string, string>> {
+  const accountIds = [...new Set(rows.map((row) => row.converted_account_id).filter((id): id is string => !!id))];
+  const accountHubSpotId = new Map<string, string>();
+  if (accountIds.length > 0) {
+    const { data } = await supabase.from('accounts').select('id, hubspot_company_id').in('id', accountIds);
+    for (const row of data ?? []) {
+      const id = pickHubSpotLinkId(row.hubspot_company_id as string | null);
+      if (id) accountHubSpotId.set(row.id as string, id);
+    }
+  }
+  const byCandidate = new Map<string, string>();
+  for (const row of rows) {
+    const id = pickHubSpotLinkId(
+      row.matched_hubspot_company_id,
+      row.converted_account_id ? accountHubSpotId.get(row.converted_account_id) : null,
+    );
+    if (id) byCandidate.set(row.id, id);
+  }
+  return byCandidate;
 }

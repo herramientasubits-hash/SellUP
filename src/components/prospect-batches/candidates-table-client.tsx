@@ -17,6 +17,7 @@ import {
   OWNERSHIP_UNVERIFIED_LABEL,
 } from '@/modules/prospect-batches/ownership-review-flag';
 import { Button } from '@/components/ui/button';
+import { ViewCompanyInHubSpotRowButton } from '@/components/hubspot/view-in-hubspot-button';
 import { ModalShell } from '@/components/shared/modal-shell';
 import {
   Tooltip,
@@ -502,6 +503,8 @@ export function CandidatesTableClient({ candidates }: CandidatesTableClientProps
                         >
                           {c.name}
                         </Button>
+                        {/* «Ver en HubSpot» cuando la empresa ya está en HubSpot (Bryan 09-12). */}
+                        <ViewCompanyInHubSpotRowButton hubspotCompanyId={c.matched_hubspot_company_id} companyName={c.name} />
                         {isChileOfficialCandidate ? (
                           <Badge variant="brand" className="shrink-0">
                             <ShieldCheck aria-hidden />

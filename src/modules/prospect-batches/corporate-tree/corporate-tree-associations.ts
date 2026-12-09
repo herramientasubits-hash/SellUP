@@ -35,6 +35,11 @@ export type CorporateTreeAssociationItem = {
   /** Estado del candidato en SellUp; `null` si no entró al lote. */
   status: string | null;
   hubspotCompanyId: string | null;
+  /**
+   * El Company ID de HubSpot para «Ver en HubSpot» (Bryan 09-12): el de la asociación, el de la
+   * empresa del lote o el de su cuenta. Sólo lo usa el botón; la etiqueta sigue con `hubspotCompanyId`.
+   */
+  hubspotLinkId: string | null;
   relationDetail: string | null;
   evidenceUrl: string | null;
   /** Es la empresa cuya ficha se está mirando. */
@@ -106,11 +111,31 @@ export type CorporateTreeSelf = {
   accountId?: string | null;
 };
 
-/** Agrupa las filas por árbol (lote) y por rama, en el orden de siempre. */
+/** Un Company ID de HubSpot válido: sólo dígitos (hasta 20). */
+const HUBSPOT_COMPANY_ID_RE = /^\d{1,20}$/;
+
+/**
+ * «Ver en HubSpot» (Bryan 09-12): el primer Company ID válido de los que se pasan, en orden
+ * (asociación → empresa del lote → su cuenta). `null` si ninguno sirve.
+ */
+export function pickHubSpotLinkId(...ids: ReadonlyArray<string | number | null | undefined>): string | null {
+  for (const raw of ids) {
+    const id = raw === null || raw === undefined ? '' : String(raw).trim();
+    if (HUBSPOT_COMPANY_ID_RE.test(id)) return id;
+  }
+  return null;
+}
+
+/**
+ * Agrupa las filas por árbol (lote) y por rama, en el orden de siempre.
+ * `hubspotIdByCandidateId`: el Company ID de HubSpot de cada empresa del lote (el suyo o el de su
+ * cuenta), para el botón «Ver en HubSpot» de las filas que la asociación no trae con ID.
+ */
 export function buildCorporateTreeViews(
   records: readonly CorporateTreeRelationshipRecord[],
   selfOrCandidateId: string | CorporateTreeSelf,
   statusById: ReadonlyMap<string, string>,
+  hubspotIdByCandidateId: ReadonlyMap<string, string> = new Map(),
 ): CorporateTreeView[] {
   const self: CorporateTreeSelf =
     typeof selfOrCandidateId === 'string' ? { candidateIds: new Set([selfOrCandidateId]) } : selfOrCandidateId;
@@ -141,6 +166,10 @@ export function buildCorporateTreeViews(
           candidateId: r.related_candidate_id,
           status: r.related_candidate_id ? statusById.get(r.related_candidate_id) ?? null : null,
           hubspotCompanyId: r.matched_hubspot_company_id,
+          hubspotLinkId: pickHubSpotLinkId(
+            r.matched_hubspot_company_id,
+            r.related_candidate_id ? hubspotIdByCandidateId.get(r.related_candidate_id) : null,
+          ),
           relationDetail: r.relation_detail,
           evidenceUrl: r.evidence_url,
           isSelf: isSelfRow(r),

@@ -32,10 +32,13 @@ export function CorporateTreeBatchSections({
   candidates,
   relationships = [],
   parentTree = null,
+  accountHubSpotIds,
 }: {
   batchMetadata: unknown;
   candidates: readonly CorporateTreeBatchCandidateInput[];
   relationships?: readonly CorporateTreeBatchRelationship[];
+  /** «Ver en HubSpot» (Bryan 09-12): Company ID de la cuenta de cada empresa ya convertida. */
+  accountHubSpotIds?: ReadonlyMap<string, string>;
   /** FASE C — el árbol de arriba, si este lote se buscó desde una de sus empresas. */
   parentTree?: CorporateTreeParentTree | null;
 }) {
@@ -51,6 +54,7 @@ export function CorporateTreeBatchSections({
   const groups = groupBatchCandidatesByTreeRelation(
     candidates,
     withHubSpotFreeFlags(relationships ?? [], groupSignal?.freeHubSpotIds),
+    accountHubSpotIds,
   );
   const groupOpportunity = corporateTreeGroupOpportunity(groupSignal);
   const countryNames = LATAM_COUNTRIES.filter((c) => summary.countryCodes.includes(c.code)).map((c) => c.name);

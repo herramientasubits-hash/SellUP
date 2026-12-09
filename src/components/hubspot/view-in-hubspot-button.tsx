@@ -48,6 +48,37 @@ export function ViewCompanyInHubSpotButton({ hubspotCompanyId }: { hubspotCompan
   );
 }
 
+/**
+ * «Ver en HubSpot» al lado del nombre de una empresa en una lista (Bryan 09-12): pestaña Árbol,
+ * árbol del lote en «Búsquedas» y tabla del lote. Más pequeño que el de la cabecera; misma regla:
+ * sin Company ID válido o sin portal no se pinta.
+ */
+export function ViewCompanyInHubSpotRowButton({
+  hubspotCompanyId,
+  companyName,
+}: {
+  hubspotCompanyId: string | null | undefined;
+  companyName: string;
+}) {
+  const portalId = useHubSpotPortalId();
+  const href = viewCompanyInHubSpotHref(hubspotCompanyId, portalId);
+  if (!href) return null;
+  return (
+    <Button type="button" variant="outline" size="xs" className="shrink-0 font-normal" asChild>
+      <a
+        href={href}
+        target="_blank"
+        rel="noopener noreferrer"
+        data-testid="view-company-in-hubspot-row"
+        aria-label={`${VIEW_IN_HUBSPOT_LABEL}: ${companyName} (se abre en una pestaña nueva)`}
+      >
+        <ExternalLink aria-hidden="true" />
+        {VIEW_IN_HUBSPOT_LABEL}
+      </a>
+    </Button>
+  );
+}
+
 export function ViewContactInHubSpotButton({ hubspotContactId }: { hubspotContactId: string | null | undefined }) {
   const portalId = useHubSpotPortalId();
   const href = hubspotContactId ? hubspotContactUrl(hubspotContactId, portalId) : null;
