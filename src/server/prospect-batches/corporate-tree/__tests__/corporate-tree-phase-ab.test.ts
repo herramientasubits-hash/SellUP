@@ -1226,7 +1226,8 @@ describe('C3. El lote como árbol', () => {
 
   it('la sección del lote usa la vista de árbol y el botón «Buscar su árbol» lleva la fila de arriba', () => {
     const sections = readFileSync(join(__dirname, '../../../../components/prospect-batches/corporate-tree/corporate-tree-batch-sections.tsx'), 'utf8');
-    assert.match(sections, /<CorporateTreeHierarchyList nodes=\{buildCorporateTreeHierarchy\(groups\)\} \/>/);
+    // Propuesta 09-12: con el lote y la raíz, el nombre de cada empresa abre su ficha.
+    assert.match(sections, /<CorporateTreeHierarchyList\s+nodes=\{buildCorporateTreeHierarchy\(groups\)\}\s+batchId=\{batchId\}\s+rootName=\{summary\.rootName\}\s+\/>/);
     const list = readFileSync(join(__dirname, '../../../../components/prospect-batches/corporate-tree/corporate-tree-hierarchy-list.tsx'), 'utf8');
     assert.match(list, /parentRelationshipId: item\.relationshipId \?\? null/);
     const flow = readFileSync(join(__dirname, '../../../../components/prospect-batches/corporate-tree/corporate-tree-flow.tsx'), 'utf8');

@@ -1,6 +1,13 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 import { canActOnAccount, canActOnCandidate } from '@/modules/access/record-scope.server';
+import {
+  isAccountInTree,
+  isCandidateInTree,
+  isTreeBatchVisible,
+} from '@/modules/prospect-batches/corporate-tree/tree-visibility.server';
+import { treeRowAccountId } from '@/modules/prospect-batches/corporate-tree/tree-company-view';
 import {
   buildCorporateTreeViews,
   linkTreeRecordsToCandidates,
@@ -26,11 +33,13 @@ const COLUMNS =
   'batch_id, root_name, root_candidate_id, root_account_id, related_candidate_id, related_name, related_country_code, relation_type, relation_detail, evidence_url, matched_hubspot_company_id, created_at';
 
 
+type Reader = Awaited<ReturnType<typeof createClient>>;
+
 /** Cómo encontrar los árboles de una ficha de «Por revisar» o de una cuenta. */
 type SelfLookup = { filter: string; self: CorporateTreeSelf; fallbackBatchId: string | null; hubspotCompanyId: string | null };
 
 async function resolveSelf(
-  supabase: Awaited<ReturnType<typeof createClient>>,
+  supabase: Reader,
   ref: { candidateId: string | null; accountId: string | null },
 ): Promise<SelfLookup | null> {
   if (ref.candidateId) {
@@ -95,20 +104,40 @@ export async function GET(request: NextRequest) {
     accountId: UUID.test(candidateId) ? null : accountId,
   };
   const inScope = ref.candidateId ? await canActOnCandidate(ref.candidateId) : await canActOnAccount(ref.accountId ?? '');
-  if (!inScope) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+  // Propuesta 09-12 (árbol → ficha) — una empresa de otro equipo abierta desde un árbol que la
+  // persona sí puede ver: su pestaña «Árbol» se lee (solo lectura), pero sólo con los árboles
+  // que esa persona puede ver. Fuera de eso, la regla de siempre: 403.
+  const treeBatchId = request.nextUrl.searchParams.get('treeBatchId') ?? '';
+  let reader: Reader = supabase;
+  let onlyVisibleTrees = false;
+  if (!inScope) {
+    const viaTree =
+      UUID.test(treeBatchId) &&
+      (await isTreeBatchVisible(treeBatchId)) &&
+      (ref.candidateId ? await isCandidateInTree(treeBatchId, ref.candidateId) : await isAccountInTree(treeBatchId, ref.accountId ?? ''));
+    if (!viaTree) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+    // La RLS no deja a la sesión leer fichas de otro equipo: cliente de servicio, ya autorizado.
+    reader = createSupabaseAdminClient() as unknown as Reader;
+    onlyVisibleTrees = true;
+  }
 
-  const lookup = await resolveSelf(supabase, ref);
+  const lookup = await resolveSelf(reader, ref);
   if (!lookup) return NextResponse.json({ available: true, trees: [] } satisfies CorporateTreeAssociationsResponse, { headers: NO_STORE });
 
   // Las asociadas en HubSpot (sólo lectura) van en paralelo con los árboles de SellUp.
-  const [trees, hubspot] = await Promise.all([loadTrees(supabase, lookup), loadCorporateTreeHubSpotFamily(lookup.hubspotCompanyId)]);
+  const [loadedTrees, hubspot] = await Promise.all([loadTrees(reader, lookup), loadCorporateTreeHubSpotFamily(lookup.hubspotCompanyId)]);
+  let trees = loadedTrees;
+  if (trees && onlyVisibleTrees) {
+    const visible = await Promise.all(trees.map((tree) => isTreeBatchVisible(tree.batchId)));
+    trees = trees.filter((_, index) => visible[index]);
+  }
   const response: CorporateTreeAssociationsResponse = trees ? { available: true, trees, hubspot } : { available: false, trees: [], hubspot };
   return NextResponse.json(response, { headers: NO_STORE });
 }
 
 /** Los árboles buscados en SellUp donde aparece la empresa; `null` = la tabla no se pudo leer. */
 async function loadTrees(
-  supabase: Awaited<ReturnType<typeof createClient>>,
+  supabase: Reader,
   lookup: SelfLookup,
 ): Promise<CorporateTreeView[] | null> {
   const own = await supabase.from('agent1_company_relationships').select('batch_id').or(lookup.filter).limit(MAX_ROWS);
@@ -142,16 +171,24 @@ async function loadTrees(
   }
   const statusById = new Map<string, string>(statusRows.map((row) => [row.id, row.status]));
 
-  return buildCorporateTreeViews(records, lookup.self, statusById, await loadHubSpotIdByCandidateId(supabase, statusRows));
+  // Propuesta 09-12 (árbol → ficha) — la cuenta de cada empresa: su nombre abre la ficha de cuenta.
+  const accountIdByCandidateId = new Map<string, string>();
+  for (const row of statusRows) {
+    const accountId = treeRowAccountId(row);
+    if (accountId) accountIdByCandidateId.set(row.id, accountId);
+  }
+
+  return buildCorporateTreeViews(records, lookup.self, statusById, await loadHubSpotIdByCandidateId(supabase, statusRows), accountIdByCandidateId);
 }
 
 /** Estado de cada empresa del árbol y lo que hace falta para su «Ver en HubSpot» (Bryan 09-12). */
-const CANDIDATE_STATUS_COLUMNS = 'id, status, matched_hubspot_company_id, converted_account_id';
+const CANDIDATE_STATUS_COLUMNS = 'id, status, matched_hubspot_company_id, converted_account_id, matched_account_id';
 type CandidateStatusRow = {
   id: string;
   status: string;
   matched_hubspot_company_id: string | null;
   converted_account_id: string | null;
+  matched_account_id: string | null;
 };
 
 /**
@@ -160,7 +197,7 @@ type CandidateStatusRow = {
  * leer, queda el de la empresa.
  */
 async function loadHubSpotIdByCandidateId(
-  supabase: Awaited<ReturnType<typeof createClient>>,
+  supabase: Reader,
   rows: readonly CandidateStatusRow[],
 ): Promise<Map<string, string>> {
   const accountIds = [...new Set(rows.map((row) => row.converted_account_id).filter((id): id is string => !!id))];

@@ -198,10 +198,18 @@ interface HubSpotActivitySectionProps {
   hubspotUrl?: string | null;
   /** Sin Company ID: la empresa no está vinculada a HubSpot. */
   notLinkedHint?: string;
+  /** Título de la sección (por defecto «Actividad en HubSpot»). */
+  title?: string;
 }
 
 /** La sección «Actividad en HubSpot» completa (pestaña Actividad). */
-export function HubSpotActivitySection({ state, onRetry, hubspotUrl, notLinkedHint }: HubSpotActivitySectionProps) {
+export function HubSpotActivitySection({
+  state,
+  onRetry,
+  hubspotUrl,
+  notLinkedHint,
+  title = 'Actividad en HubSpot',
+}: HubSpotActivitySectionProps) {
   const action = hubspotUrl ? (
     <a
       href={hubspotUrl}
@@ -215,7 +223,7 @@ export function HubSpotActivitySection({ state, onRetry, hubspotUrl, notLinkedHi
 
   return (
     <DrawerSection
-      title="Actividad en HubSpot"
+      title={title}
       icon={Activity}
       hint="Notas, llamadas, reuniones, tareas y negocios registrados en HubSpot."
       action={action}

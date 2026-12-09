@@ -2,6 +2,7 @@
  * Agente 1 · Búsqueda en árbol — el lote agrupado por rama (puro).
  */
 
+import { treeRowAccountId } from './tree-company-view';
 import {
   corporateTreeGroupSentence,
   type CorporateTreeGroupSignal,
@@ -139,6 +140,9 @@ export type CorporateTreeBatchCandidateInput = {
   status: string;
   matched_hubspot_company_id: string | null;
   metadata: Record<string, unknown> | null;
+  /** Propuesta 09-12 (árbol → ficha) — para abrir la ficha de cuenta de las que ya son cuenta. */
+  converted_account_id?: string | null;
+  matched_account_id?: string | null;
 };
 
 export type CorporateTreeBatchItem = {
@@ -149,6 +153,10 @@ export type CorporateTreeBatchItem = {
   statusTone: 'brand' | 'neutral' | 'warning' | 'positive' | 'info';
   /** `null` = no entró al lote (sigue en «Descartadas» esperando su web). */
   candidateId: string | null;
+  /** Propuesta 09-12 (árbol → ficha) — estado de su ficha de «Por revisar» (`null` sin ficha). */
+  status?: string | null;
+  /** Propuesta 09-12 — la cuenta de SellUp de esa empresa: su nombre abre la ficha de cuenta. */
+  accountId?: string | null;
   /**
    * «Ver en HubSpot» (Bryan 09-12): el Company ID de la asociación, el de la empresa del lote o el
    * de su cuenta. Sólo lo usa el botón; no cambia la etiqueta.
@@ -250,6 +258,12 @@ export function groupBatchCandidatesByTreeRelation(
     add(relation, {
       id: candidate.id,
       candidateId: candidate.id,
+      status: candidate.status,
+      accountId: treeRowAccountId({
+        status: candidate.status,
+        converted_account_id: candidate.converted_account_id ?? null,
+        matched_account_id: candidate.matched_account_id ?? null,
+      }),
       name: candidate.name,
       countryCode: candidate.country_code,
       hubspotLinkId: pickHubSpotLinkId(

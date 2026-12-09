@@ -610,6 +610,7 @@ export default async function BatchDetailPage({ params }: Props) {
 
       {/* AGENT1-CORPORATE-TREE-1 — lote de una búsqueda en árbol: ramas sobre la tabla. */}
       <CorporateTreeBatchSections
+        batchId={batch.id}
         batchMetadata={batch.metadata}
         candidates={candidates}
         relationships={corporateTreeRelationships}

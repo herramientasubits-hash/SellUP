@@ -221,6 +221,14 @@ export interface ProspectCandidateWithReviewer extends ProspectCandidate {
   launchedBy?: { id: string; name: string } | null;
   /** Viene de una búsqueda de Growth o admin y nadie la asignó: no se aprueba todavía. */
   needs_assignee?: boolean;
+  /**
+   * Propuesta 09-12 — el Company ID de HubSpot de la cuenta de SellUp con la que coincide o en
+   * la que se convirtió (si la empresa del lote no trae el suyo). Lo rellena la lista de
+   * «Por revisar»; sólo lee SellUp.
+   */
+  account_hubspot_company_id?: string | null;
+  /** Propuesta 09-12 — quien creó la búsqueda (columna «Creada por»). */
+  search_created_by?: { id: string; name: string } | null;
 }
 
 export interface ProspectCandidateAudit {

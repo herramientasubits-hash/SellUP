@@ -126,6 +126,27 @@ export interface DiscardedProspectItem {
   discardedByName?: string | null;
   /** Cuándo la descartó esa persona. */
   discardedAt?: string | null;
+  /**
+   * Propuesta 09-12 — datos de la empresa para las columnas nuevas (de su ficha o, si la
+   * disposición nunca llegó a candidato, de su `evidence`). Sin dato, `null`.
+   */
+  company?: DiscardedProspectCompany;
+  /** Propuesta 09-12 — responsable del candidato o, si no hay, dueño de la búsqueda. */
+  responsibleId?: string | null;
+  responsibleName?: string | null;
+}
+
+/** Propuesta 09-12 — lo que una fila de «Descartadas» sabe de su empresa (sólo SellUp). */
+export interface DiscardedProspectCompany {
+  website: string | null;
+  city: string | null;
+  region: string | null;
+  companySize: string | null;
+  employeeCount: number | null;
+  linkedinUrl: string | null;
+  taxIdentifier: string | null;
+  taxIdentifierType: string | null;
+  hubspotCompanyId: string | null;
 }
 
 export interface DiscardedProspectsListFilters {

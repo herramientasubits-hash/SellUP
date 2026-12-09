@@ -144,6 +144,8 @@ interface CandidateTaxIdSectionProps {
   lookup: CandidateTaxIdLookup;
   sellupDupStatus: string | undefined;
   hsDupStatus: string | undefined;
+  /** Propuesta 09-12 — ficha en solo lectura (abierta desde un árbol): sin buscar ni usar el NIT. */
+  readOnly?: boolean;
 }
 
 /** «Identificador fiscal»: el dato validado, la sugerencia por revisar o el estado de la búsqueda. */
@@ -152,6 +154,7 @@ export function CandidateTaxIdSection({
   lookup,
   sellupDupStatus,
   hsDupStatus,
+  readOnly = false,
 }: CandidateTaxIdSectionProps) {
   const {
     taxIdLookup,
@@ -278,7 +281,7 @@ export function CandidateTaxIdSection({
                         </a>
                       )}
                     </div>
-                    <Button
+                    {!readOnly && <Button
                       onClick={() =>
                         setConfirmDialogData({
                           taxIdentifier: taxIdLookup.best_candidate!.tax_identifier,
@@ -292,7 +295,7 @@ export function CandidateTaxIdSection({
                       type="button"
                     >
                       Usar este {getTaxIdLabel(candidate.country_code)}
-                    </Button>
+                    </Button>}
                   </div>
                 </div>
                 {approveTaxIdError && (
@@ -311,7 +314,7 @@ export function CandidateTaxIdSection({
             return (
               <div className="space-y-2">
                 <p className="text-xs text-muted-foreground">No fue posible completar la búsqueda.</p>
-                {!isDuplicateConfirmed && isCO && (
+                {!readOnly && !isDuplicateConfirmed && isCO && (
                   <Button
                     onClick={handleLookupTaxIdentifier}
                     variant="outline"
@@ -353,7 +356,7 @@ export function CandidateTaxIdSection({
                   No encontramos un identificador fiscal confiable.
                   {skipReason && <span className="italic text-muted-foreground"> Motivo: {skipReason}</span>}
                 </p>
-                {!isDuplicateConfirmed && isCO && (
+                {!readOnly && !isDuplicateConfirmed && isCO && (
                   <Button
                     onClick={handleLookupTaxIdentifier}
                     variant="outline"

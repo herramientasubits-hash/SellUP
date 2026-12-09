@@ -266,7 +266,8 @@ describe('las dos vistas montan el botón (estático)', () => {
     assert.doesNotMatch(sheet, /corporateTree\.visible &&/);
     assert.match(sheet, /<TabsTrigger value="asociaciones">/);
     assert.match(sheet, /useAccountCorporateTreeSearch\(\{ root: treeRoot, reload: corporateTree\.reload, besideDetail: true \}\)/);
-    assert.match(sheet, /<CorporateTreeTabContent state=\{corporateTree\.state\} search=\{treeSearch\.search\} \/>/);
+    // Propuesta 09-12: además, el nombre de cada empresa del árbol abre su ficha encima.
+    assert.match(sheet, /<CorporateTreeTabContent state=\{corporateTree\.state\} search=\{treeSearch\.search\} onOpenCompany=\{openTreeCompany\} \/>/);
     assert.match(sheet, /\{treeSearch\.panel\}/);
   });
 
@@ -278,6 +279,7 @@ describe('las dos vistas montan el botón (estático)', () => {
 
   it('la ficha de candidato no cambia (sin botón)', () => {
     const candidate = read('components/prospect-batches/candidate-detail-sheet.tsx');
-    assert.match(candidate, /<CorporateTreeTabContent state=\{corporateTree\.state\} \/>/);
+    // Sin «Buscar árbol» (sin `search`); propuesta 09-12: el nombre abre la ficha encima.
+    assert.match(candidate, /<CorporateTreeTabContent state=\{corporateTree\.state\} onOpenCompany=\{openTreeCompany\} \/>/);
   });
 });

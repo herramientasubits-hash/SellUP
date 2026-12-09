@@ -15,6 +15,8 @@ import { UrlTabs, type UrlTab } from '@/components/navigation/url-tabs';
 import { RecordCommentsPanel } from '@/components/record-comments/record-comments-panel';
 import { CorporateTreeTabContent, useCorporateTreeTab } from '@/components/prospect-batches/corporate-tree/candidate-corporate-tree-tab';
 import { useAccountCorporateTreeSearch } from '@/components/prospect-batches/corporate-tree/account-corporate-tree-search';
+import { useTreeCompanyNav } from '@/components/prospect-batches/corporate-tree/tree-company-nav';
+import type { TreeCompanyOpenRequest } from '@/modules/prospect-batches/corporate-tree/tree-company-view';
 import { ACCOUNT_COMMENTS_TAB_ID, useAccountComments } from './account-comments-context';
 import { useAccountNotesLeaveGuard } from './account-notes-unsaved';
 
@@ -44,6 +46,17 @@ export function AccountPageTabs({ accountId, company, tabs, initialTab, children
     [company.name, company.domain, company.countryCode, accountId],
   );
   const treeSearch = useAccountCorporateTreeSearch({ root: treeRoot, reload: corporateTree.reload });
+  // Propuesta 09-12 — en la página de la cuenta, la ficha de la empresa elegida sale como panel
+  // encima; al volver se relee el árbol.
+  const treeNav = useTreeCompanyNav();
+  const reloadTree = corporateTree.reload;
+  const openTreeCompany = React.useMemo(
+    () =>
+      treeNav
+        ? (request: TreeCompanyOpenRequest) => treeNav.open(request, { fromName: company.name, onClosed: reloadTree })
+        : null,
+    [treeNav, company.name, reloadTree],
+  );
   const { guard, dialog } = useAccountNotesLeaveGuard();
   const available = comments?.state.available === true;
   const allTabs = React.useMemo<UrlTab[]>(
@@ -60,7 +73,7 @@ export function AccountPageTabs({ accountId, company, tabs, initialTab, children
       <UrlTabs ariaLabel="Secciones de la empresa" tabs={allTabs} initialTab={initialTab} guardChange={guard}>
         {children}
         <TabsContent value={ACCOUNT_TREE_TAB_ID}>
-          <CorporateTreeTabContent state={corporateTree.state} search={treeSearch.search} />
+          <CorporateTreeTabContent state={corporateTree.state} search={treeSearch.search} onOpenCompany={openTreeCompany} />
         </TabsContent>
         {available && comments && (
           <TabsContent value={ACCOUNT_COMMENTS_TAB_ID}>

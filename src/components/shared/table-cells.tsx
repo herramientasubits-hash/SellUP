@@ -127,6 +127,32 @@ export function ExternalLinkCell({ href, children, icon: Icon, label, className 
 }
 
 /**
+ * Un texto corto de la fila (ciudad, tamaño, quién la creó…): recortable, con el
+ * texto completo en el `title`; sin dato, la raya de siempre. Lo usan «Lista de
+ * empresas», «Por revisar» y «Descartadas» (propuesta 09-12).
+ */
+export function TextCell({
+  value,
+  empty,
+  hint,
+}: {
+  value: string | null | undefined;
+  empty: string;
+  /** Un dato de apoyo en gris al lado (p. ej. la región junto a la ciudad). */
+  hint?: string | null;
+}) {
+  const text = value?.trim();
+  if (!text) return <EmptyCell label={empty} />;
+  const extra = hint?.trim();
+  return (
+    <span className="block truncate text-xs text-foreground" title={extra ? `${text} · ${extra}` : text}>
+      {text}
+      {extra ? <span className="text-muted-foreground"> · {extra}</span> : null}
+    </span>
+  );
+}
+
+/**
  * HUBSPOT-RECORD-LINKS — ID de un registro de HubSpot: enlace si se conoce la ruta del registro
  * (hace falta el portal); si no, el ID como texto, para no mandar a una página que no abre nada.
  */
