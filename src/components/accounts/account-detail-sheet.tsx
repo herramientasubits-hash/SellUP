@@ -28,6 +28,8 @@ import { getContactsByAccount, getContactsSummary } from '@/modules/contacts/act
 import { getContactEnrichmentRunsByAccountId } from '@/modules/contact-enrichment/account-run-history-actions';
 import { AccountAgentsRunHistory } from '@/components/contact-enrichment/account-agents-run-history';
 import { CorporateTreeTabContent, useCorporateTreeTab } from '@/components/prospect-batches/corporate-tree/candidate-corporate-tree-tab';
+import { TreeBackButton, useTreeCompanyNav, type TreeBackTo } from '@/components/prospect-batches/corporate-tree/tree-company-nav';
+import type { TreeCompanyOpenRequest } from '@/modules/prospect-batches/corporate-tree/tree-company-view';
 import { useAccountCorporateTreeSearch } from '@/components/prospect-batches/corporate-tree/account-corporate-tree-search';
 import type { AccountContactEnrichmentRun } from '@/modules/contact-enrichment/account-run-history-types';
 import {
@@ -131,6 +133,8 @@ interface AccountDetailSheetProps {
   agentPanelOpen?: boolean;
   /** Pestaña con la que se abre el panel (p. ej. «primer-contacto» desde el menú de la fila). */
   initialTab?: string;
+  /** Propuesta 09-12 (árbol → ficha) — «← Volver a [empresa anterior]» si se abrió desde un árbol. */
+  backTo?: TreeBackTo | null;
 }
 
 interface SheetData {
@@ -160,6 +164,7 @@ export function AccountDetailSheet({
   onRequestFirstContact,
   initialTab = 'resumen',
   agentPanelOpen = false,
+  backTo = null,
 }: AccountDetailSheetProps) {
   // Un solo panel abierto: si se abre un panel de IA, esta ficha se cierra. Bryan 01-12: salvo
   // Rumbo abierto desde la lista de empresas (`agent-side`), que convive con ella.
@@ -184,6 +189,17 @@ export function AccountDetailSheet({
   // «Árbol»: búsquedas en árbol y asociadas en HubSpot. Propuesta 08-12: la pestaña sale siempre
   // y trae «Buscar árbol» (Rumbo se abre al lado, ya buscando; la ficha no se cierra).
   const corporateTree = useCorporateTreeTab({ accountId: open ? accountId : null });
+  // Propuesta 09-12 — el nombre de una empresa del árbol abre su ficha encima, con «Volver».
+  const treeNav = useTreeCompanyNav();
+  const reloadTree = corporateTree.reload;
+  const accountName = data?.account.name ?? '';
+  const openTreeCompany = React.useMemo(
+    () =>
+      treeNav
+        ? (request: TreeCompanyOpenRequest) => treeNav.open(request, { fromName: accountName || 'la empresa', onClosed: reloadTree })
+        : null,
+    [treeNav, accountName, reloadTree],
+  );
   const treeAccount = data?.account ?? null;
   const treeRoot = React.useMemo(
     () =>
@@ -351,6 +367,7 @@ export function AccountDetailSheet({
         side="right"
         className="w-full sm:w-[58vw] sm:min-w-[660px] sm:!max-w-[900px]"
         icon={<Building2 className="h-4 w-4" />}
+        headerActions={backTo ? <TreeBackButton backTo={backTo} /> : undefined}
         title={data ? data.account.name : loadFailed ? 'Empresa no disponible' : 'Cargando empresa…'}
         description={data ? (data.account.legal_name || undefined) : undefined}
         titleBadge={
@@ -608,7 +625,7 @@ export function AccountDetailSheet({
 
                   {/* AGENT1-CORPORATE-TREE-4 — su árbol: grupo, filiales y otros países. */}
                   <TabsContent value="asociaciones">
-                    <CorporateTreeTabContent state={corporateTree.state} search={treeSearch.search} />
+                    <CorporateTreeTabContent state={corporateTree.state} search={treeSearch.search} onOpenCompany={openTreeCompany} />
                   </TabsContent>
 
                   {/* Comentarios y alertas (168): de la empresa y de sus contactos */}

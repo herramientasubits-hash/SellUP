@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 import { AppShell } from '@/components/layout/app-shell';
+import { TreeCompanyNavProvider } from '@/components/prospect-batches/corporate-tree/tree-company-nav-provider';
 import { isCurrentUserAdmin, getCurrentUser } from '@/modules/access/actions';
 import type { NavAccessContext } from '@/config/navigation';
 import { readRealUser, readRolePreview } from '@/modules/access/role-preview.server';
@@ -57,7 +58,8 @@ export default async function SellUpLayout({
 
   return (
     <AppShell user={user} initialUnreadCount={unreadCount} navAccess={navAccess}>
-      {children}
+      {/* Propuesta 09-12 — las fichas que se abren desde un árbol, encima de donde se está. */}
+      <TreeCompanyNavProvider>{children}</TreeCompanyNavProvider>
     </AppShell>
   );
 }

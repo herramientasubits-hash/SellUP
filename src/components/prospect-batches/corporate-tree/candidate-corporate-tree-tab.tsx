@@ -17,6 +17,12 @@ import {
 } from '@/modules/prospect-batches/corporate-tree/corporate-tree-associations';
 import { CORPORATE_TREE_RELATION_LABELS } from '@/modules/prospect-batches/corporate-tree/corporate-tree-types';
 import {
+  canOfferApproveFromTreeLabel,
+  resolveTreeRowOpenTarget,
+  type TreeCompanyOpenRequest,
+} from '@/modules/prospect-batches/corporate-tree/tree-company-view';
+import { TreeCompanyName, TreeStatusLabel } from './tree-company-row-parts';
+import {
   groupCorporateTreeHubSpotItems,
   hasCorporateTreeContent,
   type CorporateTreeHubSpotItem,
@@ -34,7 +40,15 @@ export type CorporateTreeTabState =
  * vistas de empresa la pestaña ya sale siempre (propuesta 08-12), con el botón «Buscar árbol».
  * `reload()` la vuelve a leer (al terminar una búsqueda de árbol), sin pasar por «cargando».
  */
-export function useCorporateTreeTab(ref: { candidateId?: string | null; accountId?: string | null }): {
+export function useCorporateTreeTab(ref: {
+  candidateId?: string | null;
+  accountId?: string | null;
+  /**
+   * Propuesta 09-12 — la ficha se abrió desde este árbol: si la empresa es de otro equipo, el
+   * servidor deja leer su pestaña «Árbol» porque la persona puede ver ese árbol.
+   */
+  treeBatchId?: string | null;
+}): {
   state: CorporateTreeTabState;
   visible: boolean;
   reload: () => void;
@@ -43,11 +57,12 @@ export function useCorporateTreeTab(ref: { candidateId?: string | null; accountI
   const [reloadNonce, setReloadNonce] = React.useState(0);
   const reload = React.useCallback(() => setReloadNonce((n) => n + 1), []);
   // Una ficha de «Por revisar» o una cuenta (AGENT1-CORPORATE-TREE-4).
-  const query = ref.candidateId
+  const baseQuery = ref.candidateId
     ? `candidateId=${encodeURIComponent(ref.candidateId)}`
     : ref.accountId
       ? `accountId=${encodeURIComponent(ref.accountId)}`
       : null;
+  const query = baseQuery && ref.treeBatchId ? `${baseQuery}&treeBatchId=${encodeURIComponent(ref.treeBatchId)}` : baseQuery;
 
   // Al cambiar de empresa, la pestaña vuelve a «cargando»; al recargar, se queda con lo que tenía.
   const loadedQuery = React.useRef<string | null>(null);
@@ -111,7 +126,19 @@ function CorporateTreeSearchButton({ search, hasSavedTree }: { search: Corporate
  * las asociadas que la empresa ya tiene en HubSpot y, por cada búsqueda en árbol, con qué
  * empresas está relacionada y en qué quedó cada una.
  */
-export function CorporateTreeTabContent({ state, search = null }: { state: CorporateTreeTabState; search?: CorporateTreeTabSearch | null }) {
+export function CorporateTreeTabContent({
+  state,
+  search = null,
+  onOpenCompany = null,
+}: {
+  state: CorporateTreeTabState;
+  search?: CorporateTreeTabSearch | null;
+  /**
+   * Propuesta 09-12 — abre la ficha de una empresa del árbol (encima, con «Volver»). Sin esto, los
+   * nombres no son enlaces.
+   */
+  onOpenCompany?: ((request: TreeCompanyOpenRequest) => void) | null;
+}) {
   if (state.kind === 'loading') {
     return (
       <div className="space-y-2" aria-busy="true">
@@ -174,7 +201,11 @@ export function CorporateTreeTabContent({ state, search = null }: { state: Corpo
                       <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium text-foreground">
                         <span>
                           {item.countryCode ? `${getFlagEmoji(item.countryCode)} ` : ''}
-                          {item.name}
+                          <TreeCompanyName
+                            name={item.name}
+                            target={onOpenCompany ? resolveTreeRowOpenTarget(item) : null}
+                            onOpen={(target) => onOpenCompany?.({ name: item.name, target, treeBatchId: tree.batchId })}
+                          />
                           {item.isSelf && <span className="font-normal text-muted-foreground"> · esta empresa</span>}
                         </span>
                         {/* «Ver en HubSpot» de cada empresa que está en HubSpot (Bryan 09-12). */}
@@ -183,9 +214,22 @@ export function CorporateTreeTabContent({ state, search = null }: { state: Corpo
                       {item.relationDetail && <p className="text-xs text-muted-foreground">{item.relationDetail}</p>}
                     </div>
                     <div className="flex shrink-0 items-center gap-2">
-                      <Badge variant={item.hubspotCompanyId ? 'info' : item.status === 'needs_review' ? 'brand' : 'neutral'}>
-                        {describeCorporateTreeItemStatus(item)}
-                      </Badge>
+                      <TreeStatusLabel
+                        label={describeCorporateTreeItemStatus(item)}
+                        variant={item.hubspotCompanyId ? 'info' : item.status === 'needs_review' ? 'brand' : 'neutral'}
+                        companyName={item.name}
+                        onApprove={
+                          onOpenCompany && item.candidateId && canOfferApproveFromTreeLabel(item) && describeCorporateTreeItemStatus(item) === 'Por revisar'
+                            ? () =>
+                                onOpenCompany({
+                                  name: item.name,
+                                  target: { kind: 'candidate', candidateId: item.candidateId! },
+                                  treeBatchId: tree.batchId,
+                                  intent: 'approve',
+                                })
+                            : null
+                        }
+                      />
                       {item.evidenceUrl && (
                         <a
                           href={item.evidenceUrl}

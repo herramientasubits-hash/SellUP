@@ -163,7 +163,8 @@ describe('Página de empresa (estático)', () => {
     assert.match(tabs, /useCorporateTreeTab\(\{ accountId \}\)/);
     assert.match(tabs, /\{ id: ACCOUNT_TREE_TAB_ID, label: 'Árbol' \},/);
     assert.doesNotMatch(tabs, /treeVisible/);
-    assert.match(tabs, /<CorporateTreeTabContent state=\{corporateTree\.state\} search=\{treeSearch\.search\} \/>/);
+    // Propuesta 09-12: además, el nombre de cada empresa del árbol abre su ficha encima.
+    assert.match(tabs, /<CorporateTreeTabContent state=\{corporateTree\.state\} search=\{treeSearch\.search\} onOpenCompany=\{openTreeCompany\} \/>/);
     assert.match(tabs, /available \? \[\{ id: ACCOUNT_COMMENTS_TAB_ID, label: 'Comentarios', count: comments\?\.openAlertCount/);
     assert.match(tabs, /<RecordCommentsPanel target="account"/);
   });

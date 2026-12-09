@@ -5000,6 +5000,8 @@ export interface GlobalCandidatesResult {
     } | null;
     responsible?: CandidateResponsible | null;
     needs_assignee?: boolean;
+    account_hubspot_company_id?: string | null;
+    search_created_by?: { id: string; name: string } | null;
   })[];
   total: number;
 }
@@ -5252,11 +5254,62 @@ export async function getGlobalCandidatesList(
       batchCreatedBy: candidate.batch?.created_by ?? null,
     })),
   );
-  const withResponsibles = await attachCandidateResponsibles(candidates, needing);
+  const withResponsibles = await attachCandidateListExtras(
+    supabase,
+    await attachCandidateResponsibles(candidates, needing),
+  );
   return {
     candidates: withResponsibles.map((candidate) => ({ ...candidate, needs_assignee: needing.has(candidate.id) })),
     total: count ?? 0,
   };
+}
+
+/**
+ * Propuesta 09-12 (más columnas en «Por revisar» y «Descartadas»): lo que las columnas nuevas
+ * necesitan y la fila no trae. Sólo lee SellUp (nada de HubSpot):
+ *  - el Company ID de HubSpot de su cuenta (la que coincide o en la que se convirtió), con la
+ *    sesión, como «Ver en HubSpot» (#978);
+ *  - el nombre de quien creó la búsqueda, por el directorio (la fila ya pasó el alcance).
+ * Si algo falla, la lista sale igual sin ese dato.
+ */
+async function attachCandidateListExtras(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  candidates: GlobalCandidatesResult['candidates'],
+): Promise<GlobalCandidatesResult['candidates']> {
+  if (candidates.length === 0) return candidates;
+  const accountOf = (c: GlobalCandidatesResult['candidates'][number]) => c.converted_account_id ?? c.matched_account_id ?? null;
+  const accountIds = [...new Set(candidates.map(accountOf).filter((id): id is string => !!id))];
+  const creatorIds = candidates.map((c) => c.batch?.created_by ?? c.batch?.owner_id ?? null);
+
+  const [hubspotByAccount, creators] = await Promise.all([
+    (async () => {
+      const out = new Map<string, string>();
+      for (let i = 0; i < accountIds.length; i += 500) {
+        const { data, error } = await supabase
+          .from('accounts')
+          .select('id, hubspot_company_id')
+          .in('id', accountIds.slice(i, i + 500));
+        if (error) break;
+        for (const row of data ?? []) {
+          const id = String(row.hubspot_company_id ?? '').trim();
+          if (/^\d{1,20}$/.test(id)) out.set(row.id as string, id);
+        }
+      }
+      return out;
+    })().catch(() => new Map<string, string>()),
+    loadDirectoryUsers(creatorIds).catch(() => new Map<string, { name: string }>()),
+  ]);
+
+  return candidates.map((candidate) => {
+    const accountId = accountOf(candidate);
+    const creatorId = candidate.batch?.created_by ?? candidate.batch?.owner_id ?? null;
+    const creator = creatorId ? creators.get(creatorId) : undefined;
+    return {
+      ...candidate,
+      account_hubspot_company_id: accountId ? (hubspotByAccount.get(accountId) ?? null) : null,
+      search_created_by: creatorId && creator ? { id: creatorId, name: creator.name } : null,
+    };
+  });
 }
 
 /**

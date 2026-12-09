@@ -18,6 +18,7 @@
 // El estado se sigue leyendo en la vista de lista y en el detalle.
 
 import * as React from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { type ColumnDef } from '@tanstack/react-table';
 import { SendHorizonal, Ban, Info, ExternalLink, Building2, Globe, Sparkles, UserRoundX } from "@/icons";
@@ -47,8 +48,16 @@ import {
   EmptyCell,
   ExternalLinkCell,
   RowTitleButton,
+  TextCell,
   countryName,
 } from '@/components/shared/table-cells';
+import {
+  PROSPECT_COMPANY_GROUP,
+  PROSPECT_SEARCH_GROUP,
+  buildProspectCompanyColumns,
+  discardedCompanyFields,
+} from '@/components/prospects/prospect-company-columns';
+import { searchListHref } from '@/modules/prospect-batches/searches/search-rows';
 import { PROSPECTOS_DISCARDED_TAB_ROUTE } from '@/config/navigation';
 import { describeDiscardReason } from '@/modules/prospect-discards/discard-reason-labels';
 import { RescueDiscardedButton } from '@/components/prospects/rescue-discarded-button';
@@ -66,7 +75,7 @@ import {
   isProspectCreatedToday,
   isProspectCreatedWithinDateRange,
 } from '@/modules/prospect-batches/prospect-date-utils';
-import { LATAM_COUNTRIES, INDUSTRIES } from '@/modules/prospect-batches/types';
+import { LATAM_COUNTRIES, INDUSTRIES, VENDOR_CANDIDATE_SOURCE_LABELS } from '@/modules/prospect-batches/types';
 import { DISCARD_DISPOSITION_LABELS } from '@/modules/prospect-discards/types';
 import type {
   DiscardedProspectItem,
@@ -76,6 +85,25 @@ import { sendDiscardedProspectToReviewAction } from '@/modules/prospect-discards
 import { DiscardedProspectDetailSheet } from '@/components/prospects/discarded-prospect-detail-sheet';
 import { TeamFilterUrlButton } from '@/components/shared/scope-filters-client';
 import type { ScopeFilterOptions } from '@/modules/access/commercial-scope-filter-options';
+
+// ── Columnas nuevas (propuesta 09-12) ─────────────────────────
+// Ocultas de entrada; todo sale de SellUp (la ficha del candidato o la evidencia).
+
+/** «Origen»: la fuente y, si la trae, la ronda del pipeline. */
+function discardedSourceLabel(item: DiscardedProspectItem): string | null {
+  const source = item.sourcePrimary ? (VENDOR_CANDIDATE_SOURCE_LABELS[item.sourcePrimary] ?? item.sourcePrimary) : null;
+  const round = item.roundOrigin?.match(/^round_(\d+)$/)?.[1];
+  const roundLabel = round ? `Ronda ${round}` : item.roundOrigin?.trim() || null;
+  return [source, roundLabel].filter(Boolean).join(' · ') || null;
+}
+
+/**
+ * «Fecha de descarte»: cuándo la descartó la persona o, en un descarte automático, cuándo la
+ * dejó el pipeline (la disposición nace al descartarla).
+ */
+function discardedAtOf(item: DiscardedProspectItem): string | null {
+  return item.discardedAt ?? (item.itemSource === 'disposition' ? item.createdAt : item.updatedAt) ?? null;
+}
 
 const COUNTRY_FILTER_OPTIONS = LATAM_COUNTRIES.map((c) => ({
   label: c.name,
@@ -439,6 +467,84 @@ export function DiscardedProspectsDataTableClient({
         minSize: 130,
         meta: { label: 'Descartó', popoverTitle: 'Quién la descartó', unboundedFacets: true },
       },
+      // ── Propuesta 09-12: columnas nuevas, ocultas de entrada ──
+      {
+        id: 'discardedAt',
+        accessorFn: (item) => discardedAtOf(item),
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Fecha de descarte" />,
+        cell: ({ row }) => {
+          const at = discardedAtOf(row.original);
+          return at ? (
+            <span className="whitespace-nowrap text-xs text-muted-foreground">{formatProspectDate(at)}</span>
+          ) : (
+            <EmptyCell label="Sin fecha" />
+          );
+        },
+        size: 140,
+        minSize: 110,
+        meta: {
+          label: 'Fecha de descarte',
+          popoverTitle: 'Fecha de descarte',
+          group: PROSPECT_SEARCH_GROUP,
+          hiddenByDefault: true,
+          filterVariant: 'date',
+        },
+      },
+      {
+        id: 'reasonDetail',
+        accessorFn: (item) => item.reasonDetail?.trim() || null,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Detalle del motivo" />,
+        cell: ({ row }) => <TextCell value={row.original.reasonDetail} empty="Sin detalle" />,
+        size: 220,
+        minSize: 140,
+        meta: {
+          label: 'Detalle del motivo',
+          popoverTitle: 'Detalle del motivo',
+          group: PROSPECT_SEARCH_GROUP,
+          hiddenByDefault: true,
+          filterVariant: 'text',
+        },
+      },
+      {
+        id: 'search',
+        accessorFn: (item) => item.batchName?.trim() || null,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Búsqueda" />,
+        cell: ({ row }) => {
+          const item = row.original;
+          if (!item.batchId || !item.batchName) return <EmptyCell label="Sin búsqueda" />;
+          return (
+            <Link
+              href={searchListHref(item.batchId)}
+              title={`Ver la búsqueda «${item.batchName}»`}
+              className="block truncate text-xs text-primary underline-offset-4 hover:underline"
+            >
+              {item.batchName}
+            </Link>
+          );
+        },
+        size: 180,
+        minSize: 120,
+        meta: { label: 'Búsqueda', popoverTitle: 'Búsqueda', group: PROSPECT_SEARCH_GROUP, hiddenByDefault: true, unboundedFacets: true },
+      },
+      {
+        id: 'source',
+        accessorFn: (item) => discardedSourceLabel(item),
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Origen" />,
+        cell: ({ row }) => <TextCell value={discardedSourceLabel(row.original)} empty="Sin origen" />,
+        size: 150,
+        minSize: 100,
+        meta: { label: 'Origen', popoverTitle: 'Origen', group: PROSPECT_COMPANY_GROUP, hiddenByDefault: true, unboundedFacets: true },
+      },
+      {
+        id: 'responsible',
+        accessorFn: (item) => item.responsibleName ?? null,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Responsable" />,
+        cell: ({ row }) => <TextCell value={row.original.responsibleName} empty="Sin responsable" />,
+        size: 140,
+        minSize: 100,
+        meta: { label: 'Responsable', popoverTitle: 'Responsable', group: PROSPECT_SEARCH_GROUP, hiddenByDefault: true, unboundedFacets: true },
+      },
+      ...buildProspectCompanyColumns<DiscardedProspectItem>(discardedCompanyFields),
       {
         id: 'actions',
         header: () => <span className="sr-only">Acciones</span>,
@@ -687,6 +793,7 @@ export function DiscardedProspectsDataTableClient({
           ref={dataTableRef}
           tableId="prospects-discarded"
           noun="empresas descartadas"
+          columnObject={PROSPECT_COMPANY_GROUP}
           nounGender="f"
           getRowLabel={(row) => row.name}
           columns={columns}

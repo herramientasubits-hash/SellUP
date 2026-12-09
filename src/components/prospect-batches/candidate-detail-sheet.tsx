@@ -15,6 +15,8 @@ import {
 import { resolveCandidateSubindustryStatus } from '@/modules/prospect-batches/candidate-subindustry-status-display';
 import { ShieldCheck, Building2, MapPin, CheckCircle2, FileText, Tag, GitBranch } from '@/icons';
 import { CorporateTreeTabContent, useCorporateTreeTab } from './corporate-tree/candidate-corporate-tree-tab';
+import { TreeBackButton, useTreeCompanyNav, type TreeBackTo } from './corporate-tree/tree-company-nav';
+import { treeReadOnlyNotice } from '@/modules/prospect-batches/corporate-tree/tree-company-view';
 import { DrawerShell } from '@/components/shared/drawer-shell';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { DrawerSection } from '@/components/shared/drawer-section';
@@ -119,6 +121,18 @@ interface CandidateDetailSheetProps {
   onDuplicateIntentConsumed?: () => void;
   /** Abre «Asignar a…» para esta candidata (cuando le falta responsable para aprobarse). */
   onAssignRequest?: () => void;
+  /**
+   * Propuesta 09-12 (árbol → ficha) — abierta desde un árbol por quien no la decide: se ve,
+   * pero sin Aprobar, Descartar, Más acciones ni botones que gasten créditos. El servidor
+   * sigue validando cada acción.
+   */
+  readOnly?: boolean;
+  /** Quién la trabaja, para el aviso de solo lectura. */
+  ownerName?: string | null;
+  /** «← Volver a [empresa anterior]» cuando se abrió desde el árbol de otra ficha. */
+  backTo?: TreeBackTo | null;
+  /** El árbol desde el que se abrió (deja leer su pestaña «Árbol» aunque sea de otro equipo). */
+  treeBatchId?: string | null;
 }
 
 export function CandidateDetailSheet({
@@ -133,6 +147,10 @@ export function CandidateDetailSheet({
   initialDuplicateIntent = false,
   onDuplicateIntentConsumed,
   onAssignRequest,
+  readOnly = false,
+  ownerName = null,
+  backTo = null,
+  treeBatchId = null,
 }: CandidateDetailSheetProps) {
   // Un solo panel abierto: si se abre Rumbo u otro panel de IA, esta ficha se cierra.
   useExclusivePanel('detail', open, () => onOpenChange(false));
@@ -142,7 +160,18 @@ export function CandidateDetailSheet({
   const [activeTab, setActiveTab] = React.useState<string>('empresa');
   // Pestaña «Árbol» (dueña 04-12, antes «Asociaciones»): sólo si hay empresas relacionadas
   // — de una búsqueda en árbol o asociadas a su ficha de HubSpot. Se carga al abrir la ficha.
-  const corporateTree = useCorporateTreeTab({ candidateId: open ? candidate?.id ?? null : null });
+  const corporateTree = useCorporateTreeTab({ candidateId: open ? candidate?.id ?? null : null, treeBatchId });
+  // Propuesta 09-12 — el nombre de una empresa del árbol abre su ficha encima, con «Volver».
+  const treeNav = useTreeCompanyNav();
+  const reloadTree = corporateTree.reload;
+  const candidateName = candidate?.name ?? '';
+  const openTreeCompany = React.useMemo(
+    () =>
+      treeNav
+        ? (request: Parameters<typeof treeNav.open>[0]) => treeNav.open(request, { fromName: candidateName, onClosed: reloadTree })
+        : null,
+    [treeNav, candidateName, reloadTree],
+  );
 
   // Rationale: resets transient UI state when the selected candidate changes.
   // Depends on a stable primitive (candidate.id); no cascading render risk.
@@ -464,8 +493,14 @@ export function CandidateDetailSheet({
           </span>
         }
         // Barra propia: px-7 y fondo de la ficha, alineada con sus pestañas.
+        headerActions={backTo ? <TreeBackButton backTo={backTo} /> : undefined}
         footerBare
         footer={
+          readOnly ? (
+            <div className="border-t border-border/60 bg-background px-7 py-3" data-testid="tree-read-only-notice">
+              <p className="text-sm text-muted-foreground">{treeReadOnlyNotice(ownerName)}</p>
+            </div>
+          ) : (
           <ProspectReviewActions
             candidate={{
               id: candidate.id,
@@ -486,6 +521,7 @@ export function CandidateDetailSheet({
             onDuplicateIntentConsumed={onDuplicateIntentConsumed}
             onAssignRequest={onAssignRequest}
           />
+          )
         }
       >
         <Tabs value={activeTab} onValueChange={setActiveTab} className="flex flex-col flex-1 min-h-0 overflow-hidden">
@@ -593,6 +629,10 @@ export function CandidateDetailSheet({
               publicDescription={publicDescription}
               isDescriptionConfiable={isDescriptionConfiable}
             />
+
+            {/* Propuesta 09-12 — «Actividad reciente en HubSpot» debajo de los datos principales,
+                sólo si está en HubSpot (misma regla que «Ver en HubSpot»). Lee al abrir la ficha. */}
+            <CandidateHubSpotActivitySection hubspotCompanyId={candidate.matched_hubspot_company_id ?? null} />
 
             {/* Tamaño ICP */}
             <CandidateIcpSizeSection candidate={candidate} />
@@ -713,6 +753,7 @@ export function CandidateDetailSheet({
 
             {/* Identificador fiscal — estado automático */}
             <CandidateTaxIdSection
+              readOnly={readOnly}
               candidate={candidate}
               lookup={taxIdLookupState}
               sellupDupStatus={sellupDupStatus}
@@ -760,9 +801,6 @@ export function CandidateDetailSheet({
               dcMatches={dcMatches}
             />
 
-            {/* Feedback 04-12 — actividad de HubSpot (con llamadas) si ya está allí */}
-            <CandidateHubSpotActivitySection hubspotCompanyId={candidate.matched_hubspot_company_id ?? null} />
-
             {/* Riesgos e incertidumbres — abierta si hay alguno crítico o alto */}
             <CandidateRisksSection risks={risks} isChileOfficialCandidate={isChileOfficialCandidate} />
 
@@ -800,7 +838,9 @@ export function CandidateDetailSheet({
             {isAdmin && <CandidateTechnicalDetailSection candidate={candidate} searchTrace={searchTrace} />}
           </TabsContent>
           <TabsContent value="asociaciones" className="flex-1 overflow-y-auto px-7 py-6 min-h-0 space-y-4">
-            {activeTab === 'asociaciones' && <CorporateTreeTabContent state={corporateTree.state} />}
+            {activeTab === 'asociaciones' && (
+              <CorporateTreeTabContent state={corporateTree.state} onOpenCompany={openTreeCompany} />
+            )}
           </TabsContent>
         </Tabs>
       </DrawerShell>

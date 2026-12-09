@@ -28,12 +28,15 @@ import { CorporateTreeHierarchyList } from './corporate-tree-hierarchy-list';
  * vienen del árbol.
  */
 export function CorporateTreeBatchSections({
+  batchId = null,
   batchMetadata,
   candidates,
   relationships = [],
   parentTree = null,
   accountHubSpotIds,
 }: {
+  /** Propuesta 09-12 (árbol → ficha) — con él, el nombre de cada empresa abre su ficha. */
+  batchId?: string | null;
   batchMetadata: unknown;
   candidates: readonly CorporateTreeBatchCandidateInput[];
   relationships?: readonly CorporateTreeBatchRelationship[];
@@ -104,7 +107,11 @@ export function CorporateTreeBatchSections({
       {groups.length === 0 ? (
         <p className="text-sm text-muted-foreground">Ninguna empresa de este lote quedó marcada con su rama.</p>
       ) : (
-        <CorporateTreeHierarchyList nodes={buildCorporateTreeHierarchy(groups)} />
+        <CorporateTreeHierarchyList
+          nodes={buildCorporateTreeHierarchy(groups)}
+          batchId={batchId}
+          rootName={summary.rootName}
+        />
       )}
     </SurfaceCard>
   );

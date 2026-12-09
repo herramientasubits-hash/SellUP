@@ -57,6 +57,7 @@ import {
   ExternalLinkCell,
   HubSpotRecordCell,
   RowTitleButton,
+  TextCell,
   countryName,
 } from '@/components/shared/table-cells';
 import {
@@ -243,17 +244,6 @@ function CountCell({ value }: { value: number }) {
     <span className={`block text-right text-xs tabular-nums ${value > 0 ? 'text-foreground' : 'text-muted-foreground'}`}>
       {value}
     </span>
-  );
-}
-
-function TextCell({ value, empty }: { value: string | null | undefined; empty: string }) {
-  const text = value?.trim();
-  return text ? (
-    <span className="block truncate text-xs text-foreground" title={text}>
-      {text}
-    </span>
-  ) : (
-    <EmptyCell label={empty} />
   );
 }
 

@@ -13,6 +13,12 @@
 // No provider calls, no writes — this file only reads already-persisted data.
 
 import { isBankedByRescue } from './banked-by-rescue';
+import {
+  companyFromCandidateRow,
+  companyFromEvidence,
+  mergeDiscardedCompany,
+  type DiscardedCandidateCompanyRow,
+} from './discarded-company-fields';
 import { createClient } from '@/lib/supabase/server';
 import { loadDirectoryNames } from '@/modules/access/user-directory.server';
 import { canActOnCandidate } from '@/modules/access/record-scope.server';
@@ -188,7 +194,7 @@ export async function getDiscardedProspectsList(
   let dispositionQuery = supabase
     .from('prospect_discarded_dispositions')
     .select(
-      `*, batch:prospect_batches!prospect_discarded_dispositions_batch_id_fkey(name)`,
+      `*, batch:prospect_batches!prospect_discarded_dispositions_batch_id_fkey(name, owner_id, created_by)`,
     )
     .eq('status', 'discarded')
     // Dueña 14-11 — la que la IA rescató y se fue al banco (la búsqueda ya tenía sus
@@ -229,10 +235,17 @@ export async function getDiscardedProspectsList(
     throw new Error(`Error al consultar disposiciones descartadas: ${dispositionError.message}`);
   }
 
+  // Propuesta 09-12 — el dueño de la búsqueda de cada disposición (columna «Responsable»).
+  const batchOwnerByBatchId = new Map<string, string | null>();
   const dispositionItems = (dispositionRows ?? []).map((raw) => {
-    const batch = raw.batch as { name: string } | null;
-    return dispositionToItem(toDispositionRow(raw as Record<string, unknown>), batch?.name ?? null);
+    const batch = raw.batch as { name: string; owner_id?: string | null; created_by?: string | null } | null;
+    const row = toDispositionRow(raw as Record<string, unknown>);
+    batchOwnerByBatchId.set(row.batchId, batch?.owner_id ?? batch?.created_by ?? null);
+    return dispositionToItem(row, batch?.name ?? null);
   });
+  // Propuesta 09-12 — la ficha completa de cada candidato descartado (datos de empresa y
+  // responsable), para las columnas nuevas. La rellenan las fuentes B y C.
+  const candidateRowsById = new Map<string, CandidateListRow>();
 
   // ── Source B: manual discards already in prospect_candidates ───────────
   // 'manual_discard' filter means "show only Source B"; any other named
@@ -250,6 +263,7 @@ export async function getDiscardedProspectsList(
       limit,
       offset: 0,
     });
+    for (const c of candidates) candidateRowsById.set(c.id, c as unknown as CandidateListRow);
     candidateItems = candidates
       // Dueña 14-11 — la que la IA sacó por ser de otra industria y guardó en el banco
       // no es una descartada: espera en el banco para quien busque esa industria.
@@ -277,6 +291,7 @@ export async function getDiscardedProspectsList(
       limit,
       offset: 0,
     });
+    for (const c of importDuplicates) candidateRowsById.set(c.id, c as unknown as CandidateListRow);
     importDuplicateItems = importDuplicates
       .map((c) => c as unknown as ImportDuplicateCandidateRow)
       .filter(isImportDuplicateCandidate)
@@ -289,9 +304,89 @@ export async function getDiscardedProspectsList(
   );
 
   const offset = filters.offset ?? 0;
-  const page = await withDiscardedByNames(merged.slice(offset, offset + limit));
+  const page = await withCompanyAndResponsible(
+    await withDiscardedByNames(merged.slice(offset, offset + limit)),
+    { candidateRowsById, batchOwnerByBatchId, supabase },
+  );
 
   return { items: page, total: merged.length };
+}
+
+/** La ficha de un candidato tal como la devuelve la lista global (fila completa + responsable). */
+type CandidateListRow = DiscardedCandidateCompanyRow & {
+  id: string;
+  batch_id: string;
+  assigned_to?: string | null;
+  responsible?: { id: string; name: string } | null;
+};
+
+/** Columnas de la ficha que hacen falta para las columnas nuevas de «Descartadas». */
+const CANDIDATE_COMPANY_COLUMNS =
+  'id, batch_id, assigned_to, website, city, region, company_size, employee_count, linkedin_url, tax_identifier, tax_identifier_type, matched_hubspot_company_id, metadata';
+
+/**
+ * Propuesta 09-12 — datos de empresa y responsable de cada fila de la página:
+ *  - con candidato: de su ficha (si la disposición apunta a un candidato que no vino en la
+ *    lista, se lee con la sesión: está en una búsqueda del alcance);
+ *  - sin candidato: de su `evidence` (si no lo trae, «—»).
+ * Responsable: el del candidato o, si no hay, el dueño de la búsqueda. Sólo lee SellUp; si una
+ * lectura falla, la fila sale igual sin ese dato.
+ */
+async function withCompanyAndResponsible(
+  items: DiscardedProspectItem[],
+  ctx: {
+    candidateRowsById: Map<string, CandidateListRow>;
+    batchOwnerByBatchId: Map<string, string | null>;
+    supabase: Awaited<ReturnType<typeof createClient>>;
+  },
+): Promise<DiscardedProspectItem[]> {
+  if (items.length === 0) return items;
+  const missing = [
+    ...new Set(
+      items
+        .map((item) => item.candidateId)
+        .filter((id): id is string => !!id && !ctx.candidateRowsById.has(id)),
+    ),
+  ];
+  if (missing.length > 0) {
+    try {
+      const { data } = await ctx.supabase
+        .from('prospect_candidates')
+        .select(CANDIDATE_COMPANY_COLUMNS)
+        .in('id', missing.slice(0, 1000));
+      for (const row of (data ?? []) as unknown as CandidateListRow[]) ctx.candidateRowsById.set(row.id, row);
+    } catch {
+      // Sin la ficha queda lo que traiga la evidencia.
+    }
+  }
+
+  const responsibleIds = new Map<string, string | null>();
+  for (const item of items) {
+    const row = item.candidateId ? ctx.candidateRowsById.get(item.candidateId) : undefined;
+    responsibleIds.set(
+      item.itemId,
+      row?.responsible?.id ?? row?.assigned_to ?? ctx.batchOwnerByBatchId.get(item.batchId) ?? null,
+    );
+  }
+  let names = new Map<string, string>();
+  try {
+    names = await loadDirectoryNames([...responsibleIds.values()]);
+  } catch {
+    // Sin nombres, la columna «Responsable» sale vacía.
+  }
+
+  return items.map((item) => {
+    const row = item.candidateId ? ctx.candidateRowsById.get(item.candidateId) : undefined;
+    const fromEvidence = companyFromEvidence(item.evidence);
+    const company = row ? mergeDiscardedCompany(companyFromCandidateRow(row), fromEvidence) : fromEvidence;
+    const responsibleId = responsibleIds.get(item.itemId) ?? null;
+    return {
+      ...item,
+      company,
+      responsibleId,
+      responsibleName: row?.responsible?.name ?? (responsibleId ? (names.get(responsibleId) ?? null) : null),
+    };
+  });
 }
 
 /**

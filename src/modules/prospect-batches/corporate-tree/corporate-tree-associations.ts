@@ -44,6 +44,11 @@ export type CorporateTreeAssociationItem = {
   evidenceUrl: string | null;
   /** Es la empresa cuya ficha se está mirando. */
   isSelf: boolean;
+  /**
+   * Propuesta 09-12 (árbol → ficha) — la cuenta de SellUp de esa empresa (en la que se convirtió
+   * o de la que es duplicada): su nombre abre la ficha de cuenta.
+   */
+  accountId?: string | null;
 };
 
 export type CorporateTreeAssociationGroup = {
@@ -136,6 +141,7 @@ export function buildCorporateTreeViews(
   selfOrCandidateId: string | CorporateTreeSelf,
   statusById: ReadonlyMap<string, string>,
   hubspotIdByCandidateId: ReadonlyMap<string, string> = new Map(),
+  accountIdByCandidateId: ReadonlyMap<string, string> = new Map(),
 ): CorporateTreeView[] {
   const self: CorporateTreeSelf =
     typeof selfOrCandidateId === 'string' ? { candidateIds: new Set([selfOrCandidateId]) } : selfOrCandidateId;
@@ -173,6 +179,7 @@ export function buildCorporateTreeViews(
           relationDetail: r.relation_detail,
           evidenceUrl: r.evidence_url,
           isSelf: isSelfRow(r),
+          accountId: r.related_candidate_id ? (accountIdByCandidateId.get(r.related_candidate_id) ?? null) : null,
         }))
         .sort((a, b) => a.name.localeCompare(b.name, 'es')),
     })).filter((g) => g.items.length > 0);

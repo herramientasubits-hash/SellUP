@@ -58,8 +58,17 @@ import {
   EmptyCell,
   ExternalIconLink,
   RowTitleButton,
+  TextCell,
   countryName,
 } from '@/components/shared/table-cells';
+import {
+  PROSPECT_COMPANY_GROUP,
+  PROSPECT_SEARCH_GROUP,
+  buildProspectCompanyColumns,
+  prospectSizeLabel,
+  type ProspectCompanyFields,
+} from '@/components/prospects/prospect-company-columns';
+import { presenceFilter } from '@/components/data-table';
 import {
   ProspectStatusBadge,
   QualityCell,
@@ -91,6 +100,7 @@ import {
 import {
   LATAM_COUNTRIES,
   INDUSTRIES,
+  VENDOR_CANDIDATE_SOURCE_LABELS,
   VENDOR_STRUCTURED_SOURCE_LABELS,
   isStructuredCandidate,
   type ProspectCandidateWithReviewer,
@@ -153,6 +163,40 @@ function getOfficialSourceLabel(candidate: Row): string | null {
     return VENDOR_STRUCTURED_SOURCE_LABELS[candidate.source_primary ?? ''] ?? 'Fuente oficial';
   }
   return null;
+}
+
+// ── Columnas nuevas (propuesta 09-12) ─────────────────────────
+// Ocultas de entrada en «Configurar tabla»; todo sale de la fila (sin HubSpot).
+
+const ALREADY_IN_SELLUP_FILTER = presenceFilter('Ya está en SellUp', 'No está en SellUp');
+
+/** Los datos de empresa de la fila, como los leen las columnas compartidas con «Lista». */
+function companyFieldsOf(candidate: Row): ProspectCompanyFields {
+  return {
+    name: candidate.name,
+    website: candidate.website,
+    city: candidate.city,
+    region: candidate.region,
+    size: prospectSizeLabel(candidate.company_size, candidate.employee_count),
+    // Como hoy en la ficha: la columna o, si no, la que trae la metadata.
+    linkedinUrl: candidate.linkedin_url?.trim() || getCandidateLinkedInUrl(candidate.metadata),
+    taxIdentifier: candidate.tax_identifier,
+    taxIdentifierType: candidate.tax_identifier_type,
+    // El suyo o el de su cuenta, igual que «Ver en HubSpot» (#978).
+    hubspotCompanyId: candidate.matched_hubspot_company_id ?? candidate.account_hubspot_company_id ?? null,
+  };
+}
+
+/** «Origen»: la fuente de la empresa, con su nombre de siempre. */
+function sourceLabelOf(candidate: Row): string | null {
+  const key = candidate.source_primary ?? null;
+  if (!key) return null;
+  return VENDOR_STRUCTURED_SOURCE_LABELS[key] ?? VENDOR_CANDIDATE_SOURCE_LABELS[key] ?? key;
+}
+
+/** La cuenta de SellUp con la que ya coincide (o en la que se convirtió). */
+function sellupAccountIdOf(candidate: Row): string | null {
+  return candidate.matched_account_id ?? candidate.converted_account_id ?? null;
 }
 
 // AGENT1-CUT4-C — la política de entradas de fila vive AHORA en
@@ -708,6 +752,94 @@ export function ProspectsDataTableClient({
           ],
         },
       },
+      // ── Propuesta 09-12: columnas nuevas, ocultas de entrada ──
+      {
+        id: 'domain',
+        accessorFn: (row) => row.domain?.trim() || extractDomainFromUrl(row.website) || null,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Dominio" />,
+        cell: ({ row }) => (
+          <TextCell value={row.original.domain?.trim() || extractDomainFromUrl(row.original.website)} empty="Sin dominio" />
+        ),
+        size: 160,
+        minSize: 120,
+        meta: { label: 'Dominio', popoverTitle: 'Dominio', group: PROSPECT_COMPANY_GROUP, hiddenByDefault: true, filterVariant: 'text' },
+      },
+      {
+        id: 'legal_name',
+        accessorFn: (row) => row.legal_name?.trim() || null,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Razón social" />,
+        cell: ({ row }) => <TextCell value={row.original.legal_name} empty="Sin razón social" />,
+        size: 180,
+        minSize: 120,
+        meta: { label: 'Razón social', popoverTitle: 'Razón social', group: PROSPECT_COMPANY_GROUP, hiddenByDefault: true, filterVariant: 'text' },
+      },
+      {
+        id: 'source',
+        accessorFn: (row) => sourceLabelOf(row),
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Origen" />,
+        cell: ({ row }) => <TextCell value={sourceLabelOf(row.original)} empty="Sin origen" />,
+        size: 140,
+        minSize: 100,
+        meta: { label: 'Origen', popoverTitle: 'Origen', group: PROSPECT_COMPANY_GROUP, hiddenByDefault: true, unboundedFacets: true },
+      },
+      ...buildProspectCompanyColumns<Row>(companyFieldsOf),
+      {
+        id: 'search',
+        accessorFn: (row) => row.batch?.name?.trim() || null,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Búsqueda" />,
+        cell: ({ row }) => {
+          const c = row.original;
+          if (!c.batch_id || !c.batch?.name) return <EmptyCell label="Sin búsqueda" />;
+          return (
+            <Link
+              href={searchListHref(c.batch_id)}
+              title={`Ver la búsqueda «${c.batch.name}»`}
+              className="block truncate text-xs text-primary underline-offset-4 hover:underline"
+            >
+              {c.batch.name}
+            </Link>
+          );
+        },
+        size: 180,
+        minSize: 120,
+        meta: { label: 'Búsqueda', popoverTitle: 'Búsqueda', group: PROSPECT_SEARCH_GROUP, hiddenByDefault: true, unboundedFacets: true },
+      },
+      {
+        id: 'search_created_by',
+        accessorFn: (row) => row.search_created_by?.name ?? null,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Creada por" />,
+        cell: ({ row }) => <TextCell value={row.original.search_created_by?.name} empty="Sin dato" />,
+        size: 140,
+        minSize: 100,
+        meta: { label: 'Creada por', popoverTitle: 'Quién lanzó la búsqueda', group: PROSPECT_SEARCH_GROUP, hiddenByDefault: true, unboundedFacets: true },
+      },
+      {
+        id: 'already_in_sellup',
+        accessorFn: (row) => sellupAccountIdOf(row),
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Ya en SellUp" />,
+        cell: ({ row }) => {
+          const accountId = sellupAccountIdOf(row.original);
+          if (!accountId) return <EmptyCell label="No está en SellUp" />;
+          return (
+            <Link
+              href={`/accounts/${accountId}`}
+              title={`Ver la cuenta de ${row.original.name} en SellUp`}
+              className="block truncate text-xs text-primary underline-offset-4 hover:underline"
+            >
+              Ver cuenta
+            </Link>
+          );
+        },
+        size: 120,
+        minSize: 100,
+        meta: {
+          label: 'Ya en SellUp',
+          popoverTitle: 'Ya está en SellUp',
+          group: PROSPECT_SEARCH_GROUP,
+          hiddenByDefault: true,
+          ...ALREADY_IN_SELLUP_FILTER,
+        },
+      },
       {
         id: 'actions',
         header: () => <span className="sr-only">Acciones</span>,
@@ -1158,6 +1290,7 @@ export function ProspectsDataTableClient({
         <DataTable
           tableId="prospects"
           noun="prospectos"
+          columnObject={PROSPECT_COMPANY_GROUP}
           getRowLabel={(row) => row.name}
           ref={dataTableRef}
           columns={columns}
