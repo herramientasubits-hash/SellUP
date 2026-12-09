@@ -58,17 +58,28 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
  * Para quien no es Growth (o con la bandera apagada) la lista responde que no:
  * no pinta nada y no vuelve a preguntar.
  */
-export function BulkSearchRows({
+export type BulkSearchesState = {
+  /** Las que se pintan (en curso, en pausa o recién terminadas; hasta 3). */
+  visible: BulkSearchView[];
+  /** Hay una en curso: cuenta en el resumen y en el punto del Centro de procesos. */
+  active: boolean;
+  now: number;
+  driving: ReadonlySet<string>;
+  error: string | null;
+  control: (id: string, action: 'pause' | 'resume' | 'cancel') => Promise<void>;
+};
+
+/**
+ * La lógica del conductor, en un hook (spec 08-12): el Centro de procesos tiene la lista
+ * con sus fechas y pinta cada fila donde le toca. `BulkSearchRows` sigue existiendo encima.
+ */
+export function useBulkSearches({
   onActiveChange,
   onVisibleChange,
-  onNavigate,
 }: {
-  /** Hay una en curso: cuenta en el resumen y en el punto del Centro de procesos. */
   onActiveChange?: (active: boolean) => void;
-  /** Hay filas que pintar (el Centro de procesos deja de estar vacío). */
   onVisibleChange?: (visible: boolean) => void;
-  onNavigate?: () => void;
-}) {
+} = {}): BulkSearchesState {
   const [searches, setSearches] = React.useState<BulkSearchView[]>([]);
   const [driving, setDriving] = React.useState<ReadonlySet<string>>(new Set());
   const [error, setError] = React.useState<string | null>(null);
@@ -162,6 +173,32 @@ export function BulkSearchRows({
     if (action === 'resume') void drive(id);
   };
 
+  return { visible, active, now, driving, error, control };
+}
+
+/** El aviso de error de la masiva (en el Centro de procesos va al final de la lista). */
+export function BulkSearchErrorRow({ error }: { error: string }) {
+  return (
+    <li className="px-4 py-2" role="status">
+      <Text size="xs" tone="negative">
+        {error}
+      </Text>
+    </li>
+  );
+}
+
+export function BulkSearchRows({
+  onActiveChange,
+  onVisibleChange,
+  onNavigate,
+}: {
+  /** Hay una en curso: cuenta en el resumen y en el punto del Centro de procesos. */
+  onActiveChange?: (active: boolean) => void;
+  /** Hay filas que pintar (el Centro de procesos deja de estar vacío). */
+  onVisibleChange?: (visible: boolean) => void;
+  onNavigate?: () => void;
+}) {
+  const { visible, now, driving, error, control } = useBulkSearches({ onActiveChange, onVisibleChange });
   if (visible.length === 0) return null;
   return (
     <>
@@ -174,13 +211,7 @@ export function BulkSearchRows({
           onNavigate={onNavigate}
         />
       ))}
-      {error && (
-        <li className="px-4 py-2" role="status">
-          <Text size="xs" tone="negative">
-            {error}
-          </Text>
-        </li>
-      )}
+      {error && <BulkSearchErrorRow error={error} />}
     </>
   );
 }
@@ -213,7 +244,8 @@ export function BulkSearchRow({
         <Icon className={cn('size-4', state === 'searching' && 'animate-su-pulse')} />
       </span>
       <div className="min-w-0 flex-1 space-y-1">
-        <Text size="sm" weight="medium" truncate title={title}>
+        {/* Spec 08-12: hasta 2 líneas en vez de cortar con «…»; el texto completo sigue en `title`. */}
+        <Text size="sm" weight="medium" className="line-clamp-2 break-words" title={title}>
           {title}
         </Text>
         <Text size="xs" tone={state === 'failed' ? 'negative' : 'secondary'} className="line-clamp-2" title={summary}>

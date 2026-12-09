@@ -28,6 +28,7 @@ import { getContactsByAccount, getContactsSummary } from '@/modules/contacts/act
 import { getContactEnrichmentRunsByAccountId } from '@/modules/contact-enrichment/account-run-history-actions';
 import { AccountAgentsRunHistory } from '@/components/contact-enrichment/account-agents-run-history';
 import { CorporateTreeTabContent, useCorporateTreeTab } from '@/components/prospect-batches/corporate-tree/candidate-corporate-tree-tab';
+import { useAccountCorporateTreeSearch } from '@/components/prospect-batches/corporate-tree/account-corporate-tree-search';
 import type { AccountContactEnrichmentRun } from '@/modules/contact-enrichment/account-run-history-types';
 import {
   PIPELINE_STATUS_LABELS,
@@ -180,8 +181,24 @@ export function AccountDetailSheet({
   // Comentarios: complementarios. Sin la 168 aplicada, `available` es falso y
   // el panel queda como antes.
   const comments = useRecordComments('account', open ? accountId : null);
-  // «Árbol» sólo si hay empresas relacionadas (búsquedas en árbol o asociadas en HubSpot).
+  // «Árbol»: búsquedas en árbol y asociadas en HubSpot. Propuesta 08-12: la pestaña sale siempre
+  // y trae «Buscar árbol» (Rumbo se abre al lado, ya buscando; la ficha no se cierra).
   const corporateTree = useCorporateTreeTab({ accountId: open ? accountId : null });
+  const treeAccount = data?.account ?? null;
+  const treeRoot = React.useMemo(
+    () =>
+      treeAccount
+        ? {
+            name: treeAccount.name,
+            website: treeAccount.domain ?? undefined,
+            countryCode: treeAccount.country_code ?? undefined,
+            accountId: treeAccount.id,
+          }
+        : null,
+    [treeAccount],
+  );
+  const treeSearch = useAccountCorporateTreeSearch({ root: treeRoot, reload: corporateTree.reload, besideDetail: true });
+  const besideAgent = agentPanelOpen || treeSearch.panelOpen;
   const [commentPreset, setCommentPreset] = React.useState<CommentComposerPreset | null>(null);
   const openComments = React.useCallback(
     (fieldKey: RecordCommentFieldKey, fieldValue?: string | null) => {
@@ -324,13 +341,13 @@ export function AccountDetailSheet({
         onOpenChange={(v, details) => {
           if (v) return;
           // Bryan 01-12 — con Rumbo al lado, escribir o hacer clic en él no cierra la ficha.
-          if (shouldKeepDrawerBesideAgent(agentPanelOpen, details?.reason, details?.event?.target)) {
+          if (shouldKeepDrawerBesideAgent(besideAgent, details?.reason, details?.event?.target)) {
             details?.cancel?.();
             return;
           }
           guardNotes(onClose);
         }}
-        {...drawerBesideAgentProps(agentPanelOpen)}
+        {...drawerBesideAgentProps(besideAgent)}
         side="right"
         className="w-full sm:w-[58vw] sm:min-w-[660px] sm:!max-w-[900px]"
         icon={<Building2 className="h-4 w-4" />}
@@ -427,9 +444,7 @@ export function AccountDetailSheet({
                     <TabsTrigger value={FIRST_CALL_TAB_ID}><PhoneCall className="h-4 w-4" /> Primer contacto</TabsTrigger>
                     <TabsTrigger value="actividad"><Activity className="h-4 w-4" /> Actividad</TabsTrigger>
                     <TabsTrigger value="agentes"><Rumbo className="h-4 w-4" /> Rumbo</TabsTrigger>
-                    {corporateTree.visible && (
-                      <TabsTrigger value="asociaciones"><GitBranch className="h-4 w-4" /> Árbol</TabsTrigger>
-                    )}
+                    <TabsTrigger value="asociaciones"><GitBranch className="h-4 w-4" /> Árbol</TabsTrigger>
                     {comments.available && (
                       <TabsTrigger value={COMMENTS_TAB_ID}>
                         <MessageSquare className="h-4 w-4" /> Comentarios
@@ -593,7 +608,7 @@ export function AccountDetailSheet({
 
                   {/* AGENT1-CORPORATE-TREE-4 — su árbol: grupo, filiales y otros países. */}
                   <TabsContent value="asociaciones">
-                    <CorporateTreeTabContent state={corporateTree.state} />
+                    <CorporateTreeTabContent state={corporateTree.state} search={treeSearch.search} />
                   </TabsContent>
 
                   {/* Comentarios y alertas (168): de la empresa y de sus contactos */}
@@ -608,6 +623,7 @@ export function AccountDetailSheet({
       </DrawerShell>
 
       {notesDialog}
+      {treeSearch.panel}
 
       {/* Nested contact detail sheet */}
       <ContactDetailSheet

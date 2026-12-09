@@ -1036,7 +1036,12 @@ describe('D4. Cencosud (Prod 22-10): las del grupo sin ficha la buscan en HubSpo
 
   it('«Buscar de nuevo» abre la búsqueda en el agente (con su cargador)', () => {
     const source = readFileSync(join(__dirname, '../../../../components/prospect-batches/corporate-tree/corporate-tree-flow.tsx'), 'utf8');
-    assert.match(source, /if \(refresh && store\) openAgentRun\(id, \(href\) => router\.push\(href\)\);/);
+    // Desde el aviso (panel cerrado) se abre en el agente; desde el botón de la pestaña Árbol
+    // (propuesta 08-12) el panel ya está abierto y no se vuelve a abrir.
+    assert.match(source, /async function launch\(refresh = false, openInAgent = refresh\)/);
+    assert.match(source, /if \(openInAgent && store\) openAgentRun\(id, \(href\) => router\.push\(href\)\);/);
+    assert.match(source, /onClick: \(\) => void launch\(true\)/);
+    assert.match(source, /void launch\(refreshOnAutoLaunch, false\);/);
   });
 });
 

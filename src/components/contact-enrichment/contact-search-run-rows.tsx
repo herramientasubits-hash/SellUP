@@ -42,7 +42,8 @@ export function contactSearchRunSummary(run: ContactSearchRun): string {
   return run.found === 1 ? '1 contacto para revisar.' : `${run.found} contactos para revisar.`;
 }
 
-function ContactSearchRunRow({ run, onView }: { run: ContactSearchRun; onView: () => void }) {
+/** Una búsqueda de contactos (el Centro de procesos la intercala por fecha con las demás). */
+export function ContactSearchRunRow({ run, onView }: { run: ContactSearchRun; onView: () => void }) {
   const running = run.status === 'running';
   const progress = useContactSearchProgress(run.requestId, running);
   const Icon = ICON[run.status];
@@ -54,7 +55,8 @@ function ContactSearchRunRow({ run, onView }: { run: ContactSearchRun; onView: (
         <Icon className="size-4" />
       </span>
       <div className="min-w-0 flex-1 space-y-1">
-        <Text size="sm" weight="medium" truncate title={title}>
+        {/* Spec 08-12: hasta 2 líneas en vez de cortar con «…»; el texto completo sigue en `title`. */}
+        <Text size="sm" weight="medium" className="line-clamp-2 break-words" title={title}>
           {title}
         </Text>
         {running ? (
@@ -70,7 +72,7 @@ function ContactSearchRunRow({ run, onView }: { run: ContactSearchRun; onView: (
             <Progress value={progress.percent} aria-label={`Avance: ${title}`} className="h-1.5" />
           </>
         ) : (
-          <Text size="xs" tone={run.status === 'failed' ? 'negative' : 'secondary'} className="line-clamp-2 whitespace-pre-line" title={meta}>
+          <Text size="xs" tone={run.status === 'failed' ? 'negative' : 'secondary'} className="line-clamp-3 whitespace-pre-line" title={meta}>
             {meta}
           </Text>
         )}
@@ -84,10 +86,9 @@ function ContactSearchRunRow({ run, onView }: { run: ContactSearchRun; onView: (
   );
 }
 
-export function ContactSearchRunRows({ runs, onNavigate }: { runs: readonly ContactSearchRun[]; onNavigate: () => void }) {
-  const router = useRouter();
+/** Tras recargar, una búsqueda desligada se da por cerrada al pasar el tope de una invocación. */
+export function useContactSearchTicker(runs: readonly ContactSearchRun[]): void {
   const hasDetached = runs.some((run) => run.status === 'running' && run.detached);
-  // Tras recargar, una búsqueda desligada se da por cerrada al pasar el tope de una invocación.
   React.useEffect(() => {
     if (!hasDetached) return undefined;
     const store = getContactSearchRunsStore();
@@ -95,6 +96,11 @@ export function ContactSearchRunRows({ runs, onNavigate }: { runs: readonly Cont
     const timer = setInterval(() => store?.expireStaleDetached(), 30_000);
     return () => clearInterval(timer);
   }, [hasDetached]);
+}
+
+export function ContactSearchRunRows({ runs, onNavigate }: { runs: readonly ContactSearchRun[]; onNavigate: () => void }) {
+  const router = useRouter();
+  useContactSearchTicker(runs);
   return (
     <>
       {runs.map((run) => (
