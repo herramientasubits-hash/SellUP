@@ -9,7 +9,16 @@
 // Aquí sólo hay decisiones y textos: sin E/S, para probarlos sin base ni proveedores.
 
 /** Campos que el pedido intenta completar, en el orden en que se muestran. */
-export const ENRICHMENT_FIELDS = ['tax_identifier', 'legal_name', 'country', 'industry', 'company_size'] as const;
+// ACCOUNT-WEB-PRESENCE-1 (10-12): también sitio web y LinkedIn, en todo el motor compartido.
+export const ENRICHMENT_FIELDS = [
+  'tax_identifier',
+  'legal_name',
+  'country',
+  'industry',
+  'company_size',
+  'website',
+  'linkedin_url',
+] as const;
 export type EnrichmentField = (typeof ENRICHMENT_FIELDS)[number];
 
 export const ENRICHMENT_FIELD_LABELS: Record<EnrichmentField, string> = {
@@ -18,6 +27,8 @@ export const ENRICHMENT_FIELD_LABELS: Record<EnrichmentField, string> = {
   country: 'país',
   industry: 'industria',
   company_size: 'tamaño',
+  website: 'sitio web',
+  linkedin_url: 'LinkedIn',
 };
 
 /** Un pedido en curso más reciente que esto bloquea otro igual (doble clic, dos pestañas). */

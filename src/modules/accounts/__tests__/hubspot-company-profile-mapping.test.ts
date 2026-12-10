@@ -41,10 +41,23 @@ describe('mapHubSpotCompanyProfile', () => {
       industry: 'Salud & Farmacéuticos',
       company_size: '825',
       tax_identifier: '900123456',
-      linkedin_url: 'https://linkedin.com/company/galderma',
+      linkedin_url: 'https://www.linkedin.com/company/galderma',
     });
     assert.equal(mapped.hubspotOwnerId, '777');
     assert.equal(mapped.hubspotOwnerEmail, 'vendedora@ubits.co');
+  });
+
+  it('LinkedIn de HubSpot: sólo una página de empresa; un perfil personal o texto suelto no se copia', () => {
+    assert.equal(
+      mapHubSpotCompanyProfile({ linkedin_company_page: 'https://www.linkedin.com/in/juan-perez' }, toCode).fields.linkedin_url,
+      null,
+    );
+    assert.equal(mapHubSpotCompanyProfile({ linkedin_company_page: 'N/A' }, toCode).fields.linkedin_url, null);
+    assert.equal(
+      mapHubSpotCompanyProfile({ linkedin_company_page: 'co.linkedin.com/company/Alpina/?trk=x' }, toCode).fields
+        .linkedin_url,
+      'https://www.linkedin.com/company/alpina',
+    );
   });
 
   it('sólo acepta la macro industria del catálogo de 12, nunca un valor libre', () => {

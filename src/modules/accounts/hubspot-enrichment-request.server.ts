@@ -2,7 +2,7 @@
 //
 // Corre, en orden y esperando cada paso, las tres piezas que ya completan empresas:
 //   1. Ficha de HubSpot (sólo lectura): lo vacío y el responsable (`syncAccountFromHubSpotProfile`).
-//   2. País e industria (`completeAccountProfile`), con `writeHubSpot: false`.
+//   2. País, industria, sitio web y LinkedIn (`completeAccountProfile`), con `writeHubSpot: false`.
 //   3. Catálogos oficiales gratuitos: número fiscal, razón social y tamaño
 //      (`enrichAccountWithOfficialSources`). Va después del país porque lo necesita.
 // Luego deja constancia en `metadata.hubspot_enrichment_request` y devuelve el resumen.
@@ -24,7 +24,7 @@ import {
 } from './hubspot-enrichment-request';
 
 const SNAPSHOT_SELECT =
-  'id, name, owner_id, hubspot_company_id, tax_identifier, legal_name, country, industry, company_size, metadata';
+  'id, name, owner_id, hubspot_company_id, tax_identifier, legal_name, country, industry, company_size, website, linkedin_url, metadata';
 
 interface AccountRow extends EnrichmentSnapshot {
   id: string;
@@ -74,6 +74,8 @@ function snapshotOf(row: AccountRow): EnrichmentSnapshot {
     country: row.country,
     industry: row.industry,
     company_size: row.company_size,
+    website: row.website,
+    linkedin_url: row.linkedin_url,
   };
 }
 

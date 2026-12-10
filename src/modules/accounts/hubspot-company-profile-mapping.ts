@@ -8,6 +8,7 @@
 // Sin red, sin Supabase: lo que llega de HubSpot entra como datos y sale como un parche.
 
 import { resolveMacroIndustryByDisplayName } from '@/modules/macro-industry-catalog/macro-industries';
+import { normalizeLinkedInCompanyUrl } from '@/server/agents/prospecting-toolkit/linkedin-company-enrichment';
 import { accountAdditionalDomainsFromHubSpot } from './account-domain-filter';
 import { macroIndustryFromHubSpotIndustry } from './account-profile-completion';
 
@@ -116,10 +117,23 @@ function sameCountryName(a: string | null | undefined, b: string | null | undefi
  * `countryNameToCode` se inyecta (el mapa de países vive en el resolutor de empresas del
  * Agente 2A) para que este núcleo no arrastre módulos de servidor.
  */
+/**
+ * ACCOUNT-WEB-PRESENCE-1 — el «LinkedIn» de HubSpot lo escribe una persona: a veces es un
+ * perfil personal (/in/…) o texto suelto («N/A»). Sólo se copia una página de empresa,
+ * normalizada; lo demás queda vacío y el completado lo busca con las reglas de siempre.
+ */
+function cleanLinkedInCompanyPage(value: string | null | undefined): string | null {
+  const raw = clean(value);
+  if (!raw) return null;
+  const normalized = normalizeLinkedInCompanyUrl(raw);
+  return normalized.rejected ? null : normalized.normalized;
+}
+
 export function mapHubSpotCompanyProfile(
   properties: HubSpotCompanyProfileProperties,
   countryNameToCode: (country: string | null) => string | null,
 ): HubSpotCompanyProfileMapping {
+  // ACCOUNT-WEB-PRESENCE-1 — ver `cleanLinkedInCompanyPage`.
   const country = clean(properties.pais) ?? clean(properties.country);
   // El código sale del MISMO país que se guarda. `hs_country_code` lo llena HubSpot por su
   // cuenta (su enriquecimiento) y puede contradecir el «País» de UBITS: Sencia quedó con
@@ -146,7 +160,7 @@ export function mapHubSpotCompanyProfile(
       industry: macro?.displayName ?? null,
       company_size: cleanEmployees(properties.numberofemployees),
       tax_identifier: clean(properties.identificaci_n_fiscal) ?? clean(properties.rfc_mx_),
-      linkedin_url: clean(properties.linkedin_company_page),
+      linkedin_url: cleanLinkedInCompanyPage(properties.linkedin_company_page),
     },
     additionalDomains: accountAdditionalDomainsFromHubSpot(properties, null),
     hubspotOwnerId: clean(properties.hubspot_owner_id),
