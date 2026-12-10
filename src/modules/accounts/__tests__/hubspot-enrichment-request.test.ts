@@ -20,6 +20,8 @@ const EMPTY: EnrichmentSnapshot = {
   country: null,
   industry: null,
   company_size: null,
+  website: null,
+  linkedin_url: null,
 };
 
 const FULL: EnrichmentSnapshot = {
@@ -29,13 +31,16 @@ const FULL: EnrichmentSnapshot = {
   country: 'México',
   industry: 'Bienes raíces',
   company_size: '120',
+  website: 'https://lvp.mx',
+  linkedin_url: 'https://www.linkedin.com/company/lvp',
 };
 
 describe('enriquecer empresa de HubSpot — campos', () => {
   it('un texto en blanco cuenta como vacío', () => {
-    assert.deepEqual(missingEnrichmentFields({ ...FULL, legal_name: '   ', company_size: null }), [
+    assert.deepEqual(missingEnrichmentFields({ ...FULL, legal_name: '   ', company_size: null, linkedin_url: ' ' }), [
       'legal_name',
       'company_size',
+      'linkedin_url',
     ]);
     assert.deepEqual(missingEnrichmentFields(FULL), []);
   });
@@ -90,24 +95,32 @@ describe('enriquecer empresa de HubSpot — resumen', () => {
   it('completó todo y quedó a nombre de quien pidió', () => {
     const summary = summarizeEnrichmentRequest({ before: EMPTY, after: FULL, requesterId: REQUESTER });
     assert.equal(summary.status, 'completed');
-    assert.deepEqual(summary.filled, ['tax_identifier', 'legal_name', 'country', 'industry', 'company_size']);
+    assert.deepEqual(summary.filled, [
+      'tax_identifier',
+      'legal_name',
+      'country',
+      'industry',
+      'company_size',
+      'website',
+      'linkedin_url',
+    ]);
     assert.deepEqual(summary.stillMissing, []);
     assert.equal(summary.ownership, 'assigned_to_requester');
     assert.equal(
       summary.message,
-      'Completé número fiscal, razón social, país, industria y tamaño. Quedó a tu nombre.',
+      'Completé número fiscal, razón social, país, industria, tamaño, sitio web y LinkedIn. Quedó a tu nombre.',
     );
   });
 
   it('parcial: dice qué completó y qué no encontró', () => {
-    const after = { ...FULL, tax_identifier: null, legal_name: null };
+    const after = { ...FULL, tax_identifier: null, legal_name: null, linkedin_url: null };
     const summary = summarizeEnrichmentRequest({ before: EMPTY, after, requesterId: REQUESTER });
     assert.equal(summary.status, 'partial');
-    assert.deepEqual(summary.filled, ['country', 'industry', 'company_size']);
-    assert.deepEqual(summary.stillMissing, ['tax_identifier', 'legal_name']);
+    assert.deepEqual(summary.filled, ['country', 'industry', 'company_size', 'website']);
+    assert.deepEqual(summary.stillMissing, ['tax_identifier', 'legal_name', 'linkedin_url']);
     assert.equal(
       summary.message,
-      'Completé país, industria y tamaño. No encontré número fiscal y razón social. Quedó a tu nombre.',
+      'Completé país, industria, tamaño y sitio web. No encontré número fiscal, razón social y LinkedIn. Quedó a tu nombre.',
     );
   });
 
@@ -124,7 +137,7 @@ describe('enriquecer empresa de HubSpot — resumen', () => {
     assert.equal(summary.ownership, 'kept_other_owner');
     assert.equal(
       summary.message,
-      'No encontré número fiscal, razón social, industria y tamaño en HubSpot ni en las fuentes oficiales. ' +
+      'No encontré número fiscal, razón social, industria, tamaño, sitio web y LinkedIn en HubSpot ni en las fuentes oficiales. ' +
         'Sigue a nombre de Carla Pía: una empresa tiene un solo responsable.',
     );
   });

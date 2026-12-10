@@ -1330,3 +1330,16 @@ export const ACCOUNT_OWNER_FROM_ACTIVITY_FLAG = 'ENABLE_ACCOUNT_OWNER_FROM_ACTIV
 export function isAccountOwnerFromActivityEnabled(): boolean {
   return isEnvFlagEnabled(process.env[ACCOUNT_OWNER_FROM_ACTIVITY_FLAG]);
 }
+
+/**
+ * ACCOUNT-WEB-PRESENCE-1 (10-12) — el motor de completar empresas llena siempre en SellUp el
+ * sitio web y el LinkedIn; esta bandera decide si además los escribe en HubSpot (sólo si allá
+ * están vacíos). País e industria siguen como siempre.
+ *
+ * 🔴 Fail-closed y por defecto APAGADA: subir datos nuevos a HubSpot lo enciende la dueña.
+ */
+export const HUBSPOT_WEB_PRESENCE_WRITEBACK_FLAG = 'ENABLE_HUBSPOT_WEB_PRESENCE_WRITEBACK';
+
+export function isHubSpotWebPresenceWritebackEnabled(): boolean {
+  return isEnvFlagEnabled(process.env[HUBSPOT_WEB_PRESENCE_WRITEBACK_FLAG]);
+}

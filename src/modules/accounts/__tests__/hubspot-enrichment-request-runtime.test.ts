@@ -62,6 +62,8 @@ function baseAccount(overrides: Row = {}): Row {
     country: null,
     industry: null,
     company_size: null,
+    website: null,
+    linkedin_url: null,
     metadata: {},
     ...overrides,
   };
@@ -104,11 +106,16 @@ function recordingDeps(
 const fixedNow = () => new Date('2026-11-17T12:00:00.000Z');
 
 describe('runHubSpotEnrichmentRequest', () => {
-  it('corre HubSpot → país/industria → fuentes oficiales, sin escribir en HubSpot, y asigna a quien pidió', async () => {
+  it('corre HubSpot → país/industria/web/LinkedIn → fuentes oficiales, sin escribir en HubSpot, y asigna a quien pidió', async () => {
     const admin = fakeAdmin(baseAccount());
     const { deps, calls } = recordingDeps(admin, {
       sync: { owner_id: REQUESTER, company_size: '120' },
-      profile: { country: 'México', industry: 'Bienes raíces' },
+      profile: {
+        country: 'México',
+        industry: 'Bienes raíces',
+        website: 'https://lvp.mx',
+        linkedin_url: 'https://www.linkedin.com/company/lvp',
+      },
       official: { tax_identifier: 'LVP123456AB1', legal_name: 'LVP REAL ESTATE INVESTMENT S.A. DE C.V.' },
     });
 

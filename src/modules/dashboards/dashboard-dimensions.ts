@@ -190,6 +190,8 @@ export const COMPANY_FILLED_FIELD_LABELS: Readonly<Record<string, string>> = {
   country: 'País',
   industry: 'Industria',
   company_size: 'Tamaño',
+  website: 'Sitio web',
+  linkedin_url: 'LinkedIn',
 };
 
 /** Propiedades de contacto de HubSpot que SellUp llenó (vacías allá), agrupadas por dato. */
