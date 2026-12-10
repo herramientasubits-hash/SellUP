@@ -177,6 +177,58 @@ describe('Usuarios — la lista', () => {
   });
 });
 
+/** Los nombres de las personas que quedan en la tabla, en orden. */
+function visiblePeople(): string[] {
+  return ['Ana Ruiz', 'Bea Soto', 'Cam Díaz'].filter((name) =>
+    Array.from(document.querySelectorAll('tbody tr')).some((row) =>
+      Array.from(row.querySelectorAll('p')).some((node) => node.textContent === name),
+    ),
+  );
+}
+
+describe('Usuarios — filtro en todas las columnas', () => {
+  it('cada columna con dato trae su embudo', () => {
+    renderList();
+
+    for (const name of ['Persona', 'Rol', 'Grupo', 'Jefe directo', 'Estado', 'Fecha']) {
+      assert.ok(screen.getByRole('button', { name: `Filtrar por ${name}` }), `sin embudo: ${name}`);
+    }
+  });
+
+  it('«Jefe directo» por jefe: deja a quienes le reportan', async () => {
+    renderList();
+    fireEvent.click(screen.getByRole('button', { name: 'Filtrar por Jefe directo' }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: /^Ana Ruiz/ }));
+
+    await waitFor(() => assert.deepEqual(visiblePeople(), ['Bea Soto']));
+  });
+
+  it('«Jefe directo» → «Sin jefe directo» deja a quienes no tienen jefe', async () => {
+    renderList();
+    fireEvent.click(screen.getByRole('button', { name: 'Filtrar por Jefe directo' }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: /^Sin jefe directo/ }));
+
+    await waitFor(() => assert.deepEqual(visiblePeople(), ['Ana Ruiz', 'Cam Díaz']));
+  });
+
+  it('«Persona» por texto, en nombre o correo', async () => {
+    renderList();
+    fireEvent.click(screen.getByRole('button', { name: 'Filtrar por Persona' }));
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Persona contiene' }), { target: { value: 'cam@' } });
+
+    await waitFor(() => assert.deepEqual(visiblePeople(), ['Cam Díaz']));
+  });
+
+  it('«Fecha» → «Sin fecha» deja a quien no tiene fecha en su estado', async () => {
+    const sinFecha = user({ id: 'u-cam', email: 'cam@ubits.co', full_name: 'Cam Díaz', approved_at: null });
+    renderList({ users: [ANA, BEA, sinFecha] });
+    fireEvent.click(screen.getByRole('button', { name: 'Filtrar por Fecha' }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: /^Sin fecha/ }));
+
+    await waitFor(() => assert.deepEqual(visiblePeople(), ['Cam Díaz']));
+  });
+});
+
 describe('Usuarios — permisos', () => {
   it('🔴 quien no es administrador no puede marcar filas ni ve acciones', () => {
     renderList({ isAdmin: false });
