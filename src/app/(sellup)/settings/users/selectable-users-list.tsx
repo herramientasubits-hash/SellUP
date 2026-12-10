@@ -12,6 +12,7 @@ import { FieldLabel } from '@/components/forms/field';
 import {
   DataTable,
   DataTableColumnHeader,
+  compareDateCells,
   type DataTableBulkAction,
 } from '@/components/data-table';
 import { StatusBadge, type StatusType } from '@/components/data-display/status-badge';
@@ -71,11 +72,18 @@ function getStatusDate(user: InternalUser): string | null {
   }
 }
 
+/** Nombre del jefe directo; vacío si no tiene (la celda pinta «—»). */
 function getManagerLabel(managerId: string | null, users: InternalUser[]): string {
-  if (!managerId) return NO_VALUE;
+  if (!managerId) return '';
   const m = users.find(u => u.id === managerId);
-  return m ? (m.full_name ?? m.email) : NO_VALUE;
+  return m ? (m.full_name ?? m.email) : '';
 }
+
+const NO_MANAGER_LABEL = 'Sin jefe directo';
+/** Clave del embudo para quienes no tienen jefe (reemplaza el «(Vacío)» genérico). */
+const NO_MANAGER_KEY = '__sin_jefe__';
+const managerFilterKey = (value: unknown): string =>
+  typeof value === 'string' && value.trim() !== '' ? value : NO_MANAGER_KEY;
 
 // ─── Bulk action definitions per tab mode ─────────────────────────────────────
 
@@ -264,6 +272,17 @@ export function SelectableUsersList({
     const groupOptions = Array.from(new Set(users.map((u) => formatGroupLabel(u.group_id, groups))))
       .sort((a, b) => a.localeCompare(b, 'es'))
       .map((label) => ({ label, value: label }));
+    // Jefe directo: los jefes que aparecen en la pestaña y, primero, quienes no
+    // tienen jefe (para encontrar rápido a quién falta asignarle uno).
+    const managerLabels = users.map((u) => getManagerLabel(u.manager_id, allUsers));
+    const managerOptions = [
+      ...(managerLabels.some((label) => label === '')
+        ? [{ label: NO_MANAGER_LABEL, value: NO_MANAGER_KEY }]
+        : []),
+      ...Array.from(new Set(managerLabels.filter((label) => label !== '')))
+        .sort((a, b) => a.localeCompare(b, 'es'))
+        .map((label) => ({ label, value: label })),
+    ];
     const statusOptions = Array.from(new Set(users.map((u) => u.access_status))).map((status) => ({
       label: STATUS_PRESENTATION[status]?.label ?? status,
       value: status,
@@ -292,7 +311,8 @@ export function SelectableUsersList({
         size: 280,
         minSize: 220,
         enableHiding: false,
-        meta: { label: 'Persona', disableFilter: true },
+        // Embudo de texto: «contiene» sobre nombre + correo (p. ej. un apellido o un dominio).
+        meta: { label: 'Persona', popoverTitle: 'Persona', filterVariant: 'text' },
       },
       {
         id: 'role',
@@ -319,10 +339,10 @@ export function SelectableUsersList({
         accessorFn: (user) => getManagerLabel(user.manager_id, allUsers),
         header: ({ column }) => <DataTableColumnHeader column={column} title="Jefe directo" />,
         cell: ({ getValue }) => (
-          <span className="whitespace-nowrap text-sm text-muted-foreground">{getValue<string>()}</span>
+          <span className="whitespace-nowrap text-sm text-muted-foreground">{getValue<string>() || NO_VALUE}</span>
         ),
         size: 170,
-        meta: { label: 'Jefe directo', disableFilter: true },
+        meta: { label: 'Jefe directo', filterOptions: managerOptions, filterKey: managerFilterKey },
       },
       {
         id: 'status',
@@ -353,7 +373,10 @@ export function SelectableUsersList({
           );
         },
         size: 140,
-        meta: { label: 'Fecha', disableFilter: true },
+        // Ordena por instante, no por texto; las vacías al final.
+        sortingFn: (a, b, id) => compareDateCells(a.getValue(id), b.getValue(id)),
+        // Rango, atajos de fechas pasadas y «sin fecha», sobre la fecha del estado de cada persona.
+        meta: { label: 'Fecha', popoverTitle: 'Fecha', filterVariant: 'date' },
       },
     ];
 
