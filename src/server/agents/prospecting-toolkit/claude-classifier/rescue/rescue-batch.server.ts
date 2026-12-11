@@ -12,7 +12,7 @@
 
 import { withCorporateTreeGroupOpportunity } from '@/modules/prospect-batches/corporate-tree/corporate-tree-group-signal';
 import { resolveMacroIndustryKey } from '@/modules/macro-industry-catalog/macro-industry-resolution';
-import { isDeliveryCapExemptBatch } from '@/modules/prospect-batches/delivery-cap';
+import { isDeliveryCapExemptBatch, isRescueRecoveryUncappedBatch } from '@/modules/prospect-batches/delivery-cap';
 import { resolveApolloCompanyBankPort } from '@/server/prospect-batches/company-bank/apollo-company-bank-port.server';
 import { isAgent1ClaudeDomainFinderEnabled } from '@/lib/feature-flags.server';
 import { buildLiveRescueOfficialIdentityResolver } from './rescue-official-identity.server';
@@ -419,6 +419,8 @@ export function buildLiveRescueBatchDeps(triggeredBy: string | null): RescueBatc
         .eq('id', batchId)
         .maybeSingle();
       if (isDeliveryCapExemptBatch((batch as { metadata?: unknown } | null)?.metadata)) return null;
+      // Dueña 10-12 — recuperación puntual de descartadas: entra todo (la marca vence).
+      if (isRescueRecoveryUncappedBatch((batch as { metadata?: unknown } | null)?.metadata, Date.now())) return null;
       const { count, error } = await createSupabaseAdminClient()
         .from('prospect_candidates')
         .select('id', { count: 'exact', head: true })
