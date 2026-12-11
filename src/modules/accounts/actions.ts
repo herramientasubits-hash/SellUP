@@ -350,6 +350,7 @@ export async function getAccountsList(
         now,
       ),
       personal_view: personalView.get(row.id) ?? null,
+      llamaton_label: row.llamaton_label ?? null,
     };
   });
 }
@@ -358,7 +359,8 @@ const ACCOUNT_LIST_COLUMNS = `id, name, country, country_code, industry, website
        pipeline_status, source, created_at, owner_id,
        hubspot_company_id, city, company_size, linkedin_url,
        tax_identifier, tax_identifier_type, created_by,
-       hubspot_owner:metadata->hubspot_owner`;
+       hubspot_owner:metadata->hubspot_owner,
+       llamaton_label:metadata->llamaton->>label`;
 
 /** Migración 175: el estado comercial (si la base todavía no la tiene, la lista sigue sin ellas). */
 const ACCOUNT_LIST_SALES_COLUMNS = 'sales_status, sales_status_reason, sales_status_at, sales_status_retry_at';
@@ -387,6 +389,8 @@ interface AccountListRow {
   tax_identifier_type: string | null;
   created_by: string | null;
   hubspot_owner: unknown;
+  /** LLAMATON-1 — etiqueta del último llamatón que la trajo (`metadata.llamaton.label`). */
+  llamaton_label?: string | null;
   sales_status?: string | null;
   sales_status_reason?: string | null;
   sales_status_at?: string | null;

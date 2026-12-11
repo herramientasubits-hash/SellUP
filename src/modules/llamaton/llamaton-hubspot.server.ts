@@ -31,7 +31,12 @@ export type LlamatonHubSpotFailure = {
 
 export type LlamatonHubSpotOwner = { id: string; name: string | null; email: string | null; archived: boolean };
 
-type Options = { fetchFn?: HubSpotFetch; resolveToken?: () => Promise<string | null> };
+type Options = {
+  fetchFn?: HubSpotFetch;
+  resolveToken?: () => Promise<string | null>;
+  /** Otra opción de la misma propiedad (los estados finales del modo real). */
+  valueLabel?: string;
+};
 
 async function get(token: string, path: string, fetchFn: HubSpotFetch): Promise<Response> {
   return fetchHubSpotWithRetry(
@@ -53,7 +58,8 @@ export async function readLlamatonStatusFilter(
 ): Promise<{ ok: true; filter: LlamatonStatusFilter } | { ok: false; failure: LlamatonHubSpotFailure }> {
   const fetchFn = options.fetchFn ?? fetch;
   const wantedName = process.env[LLAMATON_STATUS_PROPERTY_ENV]?.trim() || LLAMATON_DEFAULT_STATUS_PROPERTY;
-  const wantedValue = process.env[LLAMATON_STATUS_VALUE_LABEL_ENV]?.trim() || LLAMATON_DEFAULT_STATUS_VALUE_LABEL;
+  const wantedValue =
+    options.valueLabel?.trim() || process.env[LLAMATON_STATUS_VALUE_LABEL_ENV]?.trim() || LLAMATON_DEFAULT_STATUS_VALUE_LABEL;
   try {
     let property: HubSpotPropertyDefinition | null = null;
     const direct = await get(token, `/crm/v3/properties/companies/${encodeURIComponent(wantedName)}`, fetchFn);

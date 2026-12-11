@@ -11,7 +11,10 @@ import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { FlaskConical, PhoneCall } from '@/icons';
 import { formatAppDateTime } from '@/lib/format-date';
-import type { LlamatonShadowActionResult } from '@/modules/llamaton/actions';
+import type { LlamatonMode, LlamatonShadowActionResult } from '@/modules/llamaton/actions';
+import type { LlamatonRealRun } from '@/modules/llamaton/llamaton-history';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { LlamatonRealRuns } from './llamaton-real-runs';
 import type { LlamatonShadowPlanRow, LlamatonShadowReport } from '@/modules/llamaton/llamaton-shadow.server';
 import { LLAMATON_NOTICE_LABELS, LLAMATON_OUTCOME_LABELS, type LlamatonOutcome } from '@/modules/llamaton/llamaton-plan';
 import {
@@ -33,9 +36,28 @@ type OkReport = Extract<LlamatonShadowReport, { status: 'ok' }>;
 
 interface LlamatonViewProps {
   runShadow: () => Promise<LlamatonShadowActionResult>;
+  mode: LlamatonMode;
+  runs: LlamatonRealRun[];
 }
 
-export function LlamatonView({ runShadow }: LlamatonViewProps) {
+function onOff(on: boolean): string {
+  return on ? 'encendido' : 'apagado';
+}
+
+function ModeAlert({ mode }: { mode: LlamatonMode }) {
+  return (
+    <Alert variant={mode.enabled ? 'info' : 'warning'}>
+      <AlertTitle>{mode.enabled ? 'Modo real encendido: corre cada día a las 8:00' : 'Modo real apagado: sólo existe el ensayo'}</AlertTitle>
+      <AlertDescription>
+        Búsqueda de 1 contacto: {onOff(mode.contactSearch)} · Estado en HubSpot: {onOff(mode.hubspotStatus)}
+        {mode.statusValuesDefined ? '' : ' (faltan definir «Enriquecido parcial» y «Completa»)'} · Datos en HubSpot: {onOff(mode.hubspotData)}.
+      </AlertDescription>
+    </Alert>
+  );
+}
+
+export function LlamatonView({ runShadow, mode, runs }: LlamatonViewProps) {
+  const [tab, setTab] = useState<string>(runs.length > 0 ? 'runs' : 'shadow');
   const [report, setReport] = useState<OkReport | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -53,6 +75,7 @@ export function LlamatonView({ runShadow }: LlamatonViewProps) {
         return;
       }
       setReport(result.report);
+      setTab('shadow');
     });
   };
 
@@ -69,24 +92,38 @@ export function LlamatonView({ runShadow }: LlamatonViewProps) {
         }
       />
 
-      {error && (
-        <Alert variant="destructive">
-          <AlertTitle>No se pudo hacer el ensayo</AlertTitle>
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
-      )}
+      <ModeAlert mode={mode} />
 
-      {report ? (
-        <LlamatonReport report={report} />
-      ) : (
-        !pending && (
-          <EmptyState
-            icon={PhoneCall}
-            title="Ensaya el llamatón"
-            description="Lee en HubSpot las empresas marcadas con «Envío SellUp» y muestra, para cada una, a quién llegaría, qué datos le faltan y qué avisos se mandarían. No cambia nada ni gasta créditos."
-          />
-        )
-      )}
+      <Tabs value={tab} onValueChange={(value) => setTab(String(value))}>
+        <TabsList variant="segmented" className="mb-5">
+          <TabsTrigger value="runs">Corridas reales</TabsTrigger>
+          <TabsTrigger value="shadow">Ensayo</TabsTrigger>
+        </TabsList>
+        <TabsContent value="runs">
+          <LlamatonRealRuns runs={runs} />
+        </TabsContent>
+        <TabsContent value="shadow">
+          <div className="flex flex-col gap-6">
+            {error && (
+              <Alert variant="destructive">
+                <AlertTitle>No se pudo hacer el ensayo</AlertTitle>
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            )}
+            {report ? (
+              <LlamatonReport report={report} />
+            ) : (
+              !pending && (
+                <EmptyState
+                  icon={PhoneCall}
+                  title="Ensaya el llamatón"
+                  description="Lee en HubSpot las empresas marcadas con «Envío SellUp» y muestra, para cada una, a quién llegaría, qué datos le faltan y qué avisos se mandarían. No cambia nada ni gasta créditos."
+                />
+              )
+            )}
+          </div>
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }

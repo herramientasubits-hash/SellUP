@@ -3,6 +3,7 @@
 import { ENRICHMENT_FIELD_LABELS } from '@/modules/accounts/hubspot-enrichment-request';
 import type { LlamatonHubSpotFailure } from './llamaton-hubspot.server';
 import type { LlamatonCompanyPlan } from './llamaton-plan';
+import type { LlamatonApplyResult } from './llamaton-apply';
 
 export function describeAccountAction(plan: LlamatonCompanyPlan): string {
   if (plan.account.action === 'create') return 'Se crea en SellUp';
@@ -65,4 +66,47 @@ export function describeFailure(failure: LlamatonHubSpotFailure): string {
   const base = FAILURE_STAGE_TEXT[failure.stage];
   const detail = failure.message ?? (failure.httpStatus ? `HubSpot respondió ${failure.httpStatus}.` : null);
   return detail && detail !== base ? `${base} ${detail}` : base;
+}
+
+// ── Corridas reales (modo real) ─────────────────────────────────────────────
+
+
+export function describeApplyStatusTone(result: LlamatonApplyResult): 'done' | 'held' | 'recent' | 'error' {
+  return result.status;
+}
+
+export function describeApplyStatus(result: LlamatonApplyResult): string {
+  if (result.status === 'error') return `Falló: ${result.error ?? 'error'}`;
+  if (result.status === 'recent') return 'Ya la tomó otro llamatón';
+  if (result.status === 'held') return result.accountId ? 'Enriquecida, en espera' : 'En espera (sin ficha)';
+  const parts = [result.created ? 'Ficha creada' : 'Ficha existente'];
+  if (result.restored) parts.push('volvió a la lista');
+  if (result.hubspotStatus === 'written') parts.push('estado escrito en HubSpot');
+  if (result.hubspotStatus === 'failed') parts.push('no se pudo escribir el estado en HubSpot');
+  return parts.join(' · ');
+}
+
+export function describeApplyOwner(result: LlamatonApplyResult): string {
+  const owner = result.owner;
+  if (owner.action === 'assign') return `Asignada a ${owner.toName}`;
+  if (owner.action === 'keep') return `Sigue con ${owner.name}`;
+  if (owner.action === 'reassign') return `De ${owner.fromName ?? 'otra persona'} a ${owner.toName}`;
+  return 'Sin responsable';
+}
+
+export function describeApplyContact(result: LlamatonApplyResult): string {
+  switch (result.contactSearch) {
+    case 'not_needed':
+      return 'Ya tenía contacto';
+    case 'pending_owner':
+      return 'Espera responsable';
+    case 'off':
+      return 'Búsqueda apagada';
+    case 'searched':
+      return `${result.candidates} por revisar`;
+    case 'no_results':
+      return 'Apollo no encontró';
+    default:
+      return 'Falló la búsqueda';
+  }
 }

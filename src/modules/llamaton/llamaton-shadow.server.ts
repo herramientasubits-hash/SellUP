@@ -163,7 +163,7 @@ export async function buildLlamatonShadowReport(deps: LlamatonShadowDeps): Promi
 // ── Lecturas de SellUp (sólo SELECT) ─────────────────────────────────────────
 
 const ACCOUNT_SELECT =
-  'id, name, owner_id, archived_at, sales_status, sales_status_reason, sales_status_at, hubspot_company_id, tax_identifier, legal_name, country, industry, company_size, website, linkedin_url, owner:internal_users!accounts_owner_id_fkey(full_name)';
+  'id, name, owner_id, archived_at, sales_status, sales_status_reason, sales_status_at, hubspot_company_id, tax_identifier, legal_name, country, industry, company_size, website, linkedin_url, llamaton:metadata->llamaton, owner:internal_users!accounts_owner_id_fkey(full_name)';
 
 type AccountRow = {
   id: string;
@@ -181,6 +181,7 @@ type AccountRow = {
   company_size: string | null;
   website: string | null;
   linkedin_url: string | null;
+  llamaton: { processed_at?: string | null; pending_since?: string | null } | null;
   owner: { full_name: string | null } | Array<{ full_name: string | null }> | null;
 };
 
@@ -207,6 +208,8 @@ function toExisting(row: AccountRow, matchedBy: 'hubspot_id' | 'domain', hubspot
       website: row.website,
       linkedin_url: row.linkedin_url,
     },
+    lastLlamatonAt: typeof row.llamaton?.processed_at === 'string' ? row.llamaton.processed_at : null,
+    llamatonPendingSince: typeof row.llamaton?.pending_since === 'string' ? row.llamaton.pending_since : null,
   };
 }
 

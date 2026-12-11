@@ -1,6 +1,6 @@
 import { redirect } from 'next/navigation';
 import { PageShell } from '@/components/layout/page-shell';
-import { canSeeLlamaton, runLlamatonShadow } from '@/modules/llamaton/actions';
+import { canSeeLlamaton, loadLlamatonOverview, runLlamatonShadow } from '@/modules/llamaton/actions';
 import { LlamatonView } from './llamaton-view';
 
 export const dynamic = 'force-dynamic';
@@ -17,9 +17,10 @@ export const metadata = {
  */
 export default async function LlamatonPage() {
   if (!(await canSeeLlamaton())) redirect('/pipeline');
+  const { mode, runs } = await loadLlamatonOverview();
   return (
     <PageShell width="wide">
-      <LlamatonView runShadow={runLlamatonShadow} />
+      <LlamatonView runShadow={runLlamatonShadow} mode={mode} runs={runs} />
     </PageShell>
   );
 }

@@ -140,6 +140,8 @@ export interface AccountListItem {
   sales_status_returned?: boolean;
   /** La vista tuya en la que está (si está en alguna). */
   personal_view?: { id: string; name: string } | null;
+  /** LLAMATON-1 — «Llamatón dd/mm» del último llamatón que la trajo (decisión 4). */
+  llamaton_label?: string | null;
 }
 
 export interface CreateAccountInput {

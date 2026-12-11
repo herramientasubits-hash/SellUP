@@ -46,6 +46,10 @@ export type LlamatonExistingAccount = {
   salesStatusReason: string | null;
   salesStatusAt: string | null;
   snapshot: EnrichmentSnapshot;
+  /** Cuándo la tomó el último llamatón (`metadata.llamaton.processed_at`). */
+  lastLlamatonAt?: string | null;
+  /** Desde cuándo espera usuario/dueño (`metadata.llamaton.pending_since`). */
+  llamatonPendingSince?: string | null;
 };
 
 /** Una descartada de «Por revisar» con el mismo dominio (cuando no hay ficha). */
@@ -126,6 +130,10 @@ export type LlamatonCompanyPlan = {
   contacts: LlamatonContactCounts & { withReach: number; willSearch: boolean };
   notices: LlamatonNotice[];
   outcome: LlamatonOutcome;
+  /** Cuándo la tomó el último llamatón; el modo real no la repite dentro de la ventana. */
+  lastLlamatonAt: string | null;
+  /** Desde cuándo espera usuario/dueño: mientras siga esperando no se vuelve a enriquecer. */
+  llamatonPendingSince: string | null;
 };
 
 const EMPTY_SNAPSHOT: EnrichmentSnapshot = {
@@ -147,13 +155,17 @@ function decideOwner(owner: LlamatonOwnerResolution, existing: LlamatonExistingA
   return { action: 'reassign', toUserId: owner.userId, toName: owner.userName, fromUserId: current, fromName: existing?.ownerName ?? null };
 }
 
+/** Estados que vienen de HubSpot (negocio abierto, cliente): no se quitan al volver. */
+const HUBSPOT_SALES_STATUSES = new Set(['open_deal', 'customer']);
+
 function decideRestore(existing: LlamatonExistingAccount | null): LlamatonCompanyPlan['restore'] {
   if (!existing) return null;
-  if (!existing.archivedAt && !existing.salesStatus) return null;
+  const manualStatus = existing.salesStatus && !HUBSPOT_SALES_STATUSES.has(existing.salesStatus) ? existing.salesStatus : null;
+  if (!existing.archivedAt && !manualStatus) return null;
   return {
     archivedAt: existing.archivedAt,
-    salesStatus: existing.salesStatus,
-    reason: existing.salesStatusReason,
+    salesStatus: manualStatus,
+    reason: manualStatus ? existing.salesStatusReason : null,
     at: existing.salesStatusAt ?? existing.archivedAt,
   };
 }
@@ -200,6 +212,8 @@ export function planLlamatonCompany(input: LlamatonCompanyInput): LlamatonCompan
     contacts: { ...input.contacts, withReach, willSearch },
     notices,
     outcome,
+    lastLlamatonAt: existing?.lastLlamatonAt ?? null,
+    llamatonPendingSince: existing?.llamatonPendingSince ?? null,
   };
 }
 

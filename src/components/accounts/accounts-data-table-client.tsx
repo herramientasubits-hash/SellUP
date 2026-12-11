@@ -22,6 +22,7 @@ import {
   Folder,
   Tag,
   RotateCcw,
+  PhoneCall,
 } from "@/icons";
 import Link from 'next/link';
 import { requestOpenCompetitorsInChat } from '@/modules/prospect-batches/agent-runs/agent-chat-events';
@@ -555,6 +556,26 @@ export function AccountsDataTableClient({
           group: COMPANY_GROUP,
           filterOptions: SALES_STATUS_FILTER_OPTIONS,
         },
+      },
+      {
+        // LLAMATON-1 (decisión 4): la etiqueta del último llamatón, con filtro por corrida para todos.
+        id: 'llamaton',
+        accessorFn: (account) => account.llamaton_label ?? null,
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title="Llamatón" />
+        ),
+        cell: ({ row }) =>
+          row.original.llamaton_label ? (
+            <Badge variant="secondary" className="gap-1">
+              <PhoneCall className="size-3" aria-hidden />
+              {row.original.llamaton_label}
+            </Badge>
+          ) : (
+            <EmptyCell label="No vino de un llamatón" />
+          ),
+        size: 140,
+        minSize: 110,
+        meta: { label: 'Llamatón', popoverTitle: 'Llamatón (corrida que la trajo)', group: COMPANY_GROUP, unboundedFacets: true },
       },
       {
         // Propuesta 03-12: la vista tuya en la que está (solo tú la ves).
