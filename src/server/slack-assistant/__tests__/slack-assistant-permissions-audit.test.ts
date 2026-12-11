@@ -143,7 +143,7 @@ describe('«mi equipo» / «el equipo de X» = grupo ∪ reportes (como la plata
   it('🔴 líder «mi equipo»: exactamente su alcance (no la cascada por manager_id)', async () => {
     const { client, calls } = fakeSupabase({ internal_users: PEOPLE });
     await createAssistantDataSource(client, LEADER, { ...OPTIONS, askerId: 'lead' }).accounts({ de: 'mi_equipo', periodo: 'todo' }, 10);
-    assert.equal(ors(calls, 'accounts')[0], 'owner_id.in.(lead,v1,v2),created_by.in.(lead,v1,v2)');
+    assert.equal(ors(calls, 'accounts')[0], 'owner_id.in.(lead,v1,v2)');
   });
 
   it('🔴 admin «mi equipo»: su cascada calculada con la regla de equipo', async () => {
@@ -158,7 +158,7 @@ describe('«mi equipo» / «el equipo de X» = grupo ∪ reportes (como la plata
       },
     }).accounts({ de: 'mi_equipo', periodo: 'todo' }, 10);
     assert.deepEqual(asked, ['elkin']);
-    assert.equal(ors(calls, 'accounts')[0], 'owner_id.in.(elkin,carla,g1),created_by.in.(elkin,carla,g1)');
+    assert.equal(ors(calls, 'accounts')[0], 'owner_id.in.(elkin,carla,g1)');
   });
 
   it('🔴 «el equipo de Victor» para un líder: la cascada de Victor ∩ su alcance', async () => {
@@ -168,14 +168,14 @@ describe('«mi equipo» / «el equipo de X» = grupo ∪ reportes (como la plata
       askerId: 'lead',
       resolveTeam: async () => ['v1', 'v2', 'fuera'],
     }).accounts({ responsable: 'victor', equipo: true, periodo: 'todo' }, 10);
-    assert.equal(ors(calls, 'accounts')[0], 'owner_id.in.(v1,v2),created_by.in.(v1,v2)');
+    assert.equal(ors(calls, 'accounts')[0], 'owner_id.in.(v1,v2)');
   });
 
   it('vendedor «mi equipo»: sólo lo suyo y el alcance lo dice', async () => {
     const { client, calls } = fakeSupabase({ internal_users: PEOPLE });
     const summary = await createAssistantDataSource(client, SELLER, { ...OPTIONS, askerId: 'me' }).summary({ de: 'mi_equipo' });
     assert.equal(summary.alcance, 'sólo lo tuyo');
-    assert.equal(ors(calls, 'accounts')[0], 'owner_id.in.(me),created_by.in.(me)');
+    assert.equal(ors(calls, 'accounts')[0], 'owner_id.in.(me)');
   });
 });
 
