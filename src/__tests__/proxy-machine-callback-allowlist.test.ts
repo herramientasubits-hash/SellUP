@@ -73,6 +73,11 @@ describe('proxy — callbacks de máquina excluidos de la sesión', () => {
     assert.equal(proxyRunsFor('/api/cron/claude-rescue-continuation-otro'), true);
   });
 
+  it('las rondas del llamatón NO pasan por el proxy (LLAMATON-1, CRON_SECRET)', () => {
+    assert.equal(proxyRunsFor('/api/cron/llamaton'), false);
+    assert.equal(proxyRunsFor('/api/cron/llamaton-otro'), true);
+  });
+
   it('los eventos de Slack NO pasan por el proxy (Slack no trae sesión; los protege la firma)', () => {
     assert.equal(proxyRunsFor('/api/integrations/slack/events'), false);
     assert.equal(proxyRunsFor('/api/integrations/slack/events-otro'), true);

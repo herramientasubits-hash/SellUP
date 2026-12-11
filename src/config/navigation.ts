@@ -9,6 +9,7 @@ import {
   Database,
   LayoutDashboard,
   MessageSquare,
+  PhoneCall,
   ReceiptText,
   Settings,
   Target,
@@ -124,6 +125,12 @@ export const SOURCE_CATALOG_BATCHES_ROUTE = "/source-catalog/socrata-batches";
  */
 export const GROWTH_ROUTE = "/growth";
 
+/**
+ * Llamatón (dueña 10-12): las empresas que Growth envía desde HubSpot con «Envío SellUp».
+ * La trazabilidad la ven sólo admin y Growth; los vendedores las reciben en su lista.
+ */
+export const LLAMATON_ROUTE = "/llamaton";
+
 /** Calculadora de ROI de UBITS, solo el ejercicio de proyección de venta. */
 export const ROI_CALCULATOR_ROUTE = "/roi-calculator";
 
@@ -181,6 +188,13 @@ export const mainNavItems: NavItem[] = [
     title: "Tableros",
     href: DASHBOARDS_ROUTE,
     icon: BarChart3,
+  },
+  {
+    title: "Llamatón",
+    href: LLAMATON_ROUTE,
+    icon: PhoneCall,
+    // Decisión 4 (10-12): sólo admin y Growth; la página repite la guarda.
+    access: "growth",
   },
   // Q3F-5AZ.2D-1 — "Revisión de prospectos" removed from the sidebar. Human
   // review now lives inside the official Prospectos surface

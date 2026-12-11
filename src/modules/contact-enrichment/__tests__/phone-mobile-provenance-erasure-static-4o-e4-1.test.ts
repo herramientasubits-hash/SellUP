@@ -163,6 +163,11 @@ const EXPECTED_MOBILE_PHONE_FILES: Record<string, string> = {
   // procedencia y no entra en ninguna erasure.
   'server/slack-assistant/data-source.server.ts':
     'lectura — el asistente de Slack muestra el teléfono del contacto',
+  // LLAMATON-1 (11-12) — sólo LECTURA: el ensayo cuenta los contactos con correo o teléfono
+  // (decisión 10) y el celular cuenta. No escribe (guarda llamaton-shadow-no-writes-static),
+  // no atribuye procedencia y no entra en ninguna erasure.
+  'modules/llamaton/llamaton-shadow.server.ts':
+    'lectura — el llamatón cuenta contactos con correo o teléfono',
 };
 
 function listSourceFiles(dir: string, acc: string[] = []): string[] {

@@ -24,6 +24,7 @@
 // nombre / empresa / API key / token ni el payload crudo de Apollo.
 
 import { NextRequest, NextResponse } from 'next/server';
+import { readLlamatonSwitches } from '@/modules/llamaton/llamaton-flags';
 import { isApolloPhoneRevealRecoveryCronEnabled } from '@/lib/feature-flags.server';
 import {
   recoverApolloPhoneRevealForCandidate,
@@ -143,6 +144,13 @@ async function handleCronRequest(request: NextRequest): Promise<NextResponse> {
   }
 
   console.info('[phone-reveal-recovery-cron]', responseBody(result));
+  // LLAMATON-1 — dueña 11-12: el llamatón arranca a las 8:00 Bogotá dentro de esta tarea
+  // (ya autorizada arriba). Sólo pide la primera ronda; corre en su propia función.
+  if (!dryRun && readLlamatonSwitches().enabled) {
+    const { triggerLlamatonRound } = await import('@/modules/llamaton/llamaton-run.server');
+    const started = await triggerLlamatonRound({ round: 0, chainId: null, label: null, skipIds: [] });
+    console.info('[phone-reveal-recovery-cron] llamaton', { started });
+  }
   return NextResponse.json(responseBody(result), { status: result.httpStatus });
 }
 

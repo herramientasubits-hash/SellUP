@@ -1,5 +1,6 @@
 import { AccountSalesStatusChip } from '@/components/accounts/sales-status/account-sales-status-chip';
 import { AccountOwnerHubSpotNotice } from '@/components/accounts/account-owner-hubspot-notice';
+import { AccountLlamatonNotice } from '@/components/accounts/account-llamaton-notice';
 import { formatInAppZone } from '@/lib/format-date';
 import { notFound } from 'next/navigation';
 import {
@@ -232,6 +233,7 @@ export default async function AccountDetailPage({ params, searchParams }: Accoun
         <AccountPageRumboSync accountId={account.id} />
 
         <AccountOwnerHubSpotNotice ownerId={account.owner_id ?? null} metadata={safeMetadata} />
+        <AccountLlamatonNotice metadata={safeMetadata} />
 
         {isRolledBack && (
           <RollbackBanner

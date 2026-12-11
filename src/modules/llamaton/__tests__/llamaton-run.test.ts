@@ -1,0 +1,134 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { parseLlamatonRoundRequest, runLlamatonRound, type LlamatonRunDeps } from '../llamaton-run';
+import type { LlamatonApplyResult } from '../llamaton-apply';
+import { planLlamatonCompany } from '../llamaton-plan';
+import { buildLlamatonNotices } from '../llamaton-notices';
+import { readLlamatonSwitches, canWriteLlamatonStatus } from '../llamaton-flags';
+
+const CHAIN = '11111111-2222-3333-4444-555555555555';
+
+function plans(n: number) {
+  return Array.from({ length: n }, (_, i) =>
+    planLlamatonCompany({
+      company: { hubspotCompanyId: String(i + 1), name: `E${i + 1}`, domain: null, hubspotOwnerId: '9', associatedContacts: 0 },
+      owner: { kind: 'sellup_user', userId: 'u-ana', userName: 'Ana', hubspotOwnerName: null },
+      existing: null, discarded: null, contacts: { sellup: 1, hubspotOnly: 0 },
+    }),
+  );
+}
+
+function result(id: string, status: LlamatonApplyResult['status'] = 'done'): LlamatonApplyResult {
+  return {
+    hubspotCompanyId: id, name: `E${id}`, accountId: `acc-${id}`, status, outcome: 'ready', created: true, restored: false,
+    owner: { action: 'assign', toUserId: 'u-ana', toName: 'Ana' }, filled: [], stillMissing: [], contactSearch: 'not_needed',
+    candidates: 0, hubspotStatus: 'off', error: status === 'error' ? 'x' : null,
+  };
+}
+
+function deps(over: Partial<LlamatonRunDeps> & { total?: number; tickMs?: number } = {}) {
+  let clock = 0;
+  const log = { records: [] as unknown[], triggers: [] as unknown[], notices: [] as Array<{ ids: string[]; title: string }> };
+  const d: LlamatonRunDeps = {
+    switches: () => ({ enabled: true, contactSearch: false, hubspotStatus: false, hubspotData: false, partialValueLabel: null, completeValueLabel: null }),
+    buildReport: async () => ({
+      status: 'ok', generatedAt: '', label: 'Llamatón 12/12',
+      filter: { propertyName: 'p', propertyLabel: 'P', value: 'v', valueLabel: 'V' },
+      truncated: false, plans: plans(over.total ?? 3).map((p) => ({ ...p, error: null })),
+      summary: { total: 0, byOutcome: { ready: 0, pending_user: 0, no_owner: 0 }, toCreate: 0, restored: 0, reassigned: 0, contactSearches: 0, perSeller: [] },
+      failed: [],
+    }),
+    resolveStatusValues: async () => null,
+    apply: async (plan) => { clock += over.tickMs ?? 10; return result(plan.hubspotCompanyId, plan.hubspotCompanyId === '1' ? 'error' : 'done'); },
+    recordRound: async (record) => { log.records.push(record); return record.chainId ? 'round-x' : CHAIN; },
+    loadChainResults: async () => [result('9')],
+    triggerNextRound: async (req) => { log.triggers.push(req); return true; },
+    growthRecipients: async () => ['u-growth'],
+    notify: async (ids, input) => { log.notices.push({ ids, title: input.title }); return ids.length; },
+    now: () => new Date('2026-12-12T13:00:00Z'),
+    nowMs: () => clock,
+    ...over,
+  };
+  return { d, log };
+}
+
+describe('llamatón · corrida por rondas', () => {
+  it('apagado ⇒ no hace nada', async () => {
+    const { d, log } = deps({ switches: () => ({ ...readLlamatonSwitches({}), enabled: false }) });
+    assert.deepEqual(await runLlamatonRound({ round: 0, chainId: null, label: null, skipIds: [] }, { deadlineMs: 1000 }, d), { status: 'disabled' });
+    assert.equal(log.records.length, 0);
+  });
+
+  it('HubSpot no disponible ⇒ queda registrado el fallo, sin avisos', async () => {
+    const { d, log } = deps({ buildReport: async () => ({ status: 'unavailable', failure: { stage: 'option', httpStatus: null, message: 'falta' } }) });
+    const out = await runLlamatonRound({ round: 0, chainId: null, label: null, skipIds: [] }, { deadlineMs: 1000 }, d);
+    assert.equal(out.status, 'unavailable');
+    assert.equal(log.records.length, 1);
+    assert.equal(log.notices.length, 0);
+  });
+
+  it('se acaba el plazo ⇒ pide la siguiente ronda con los errores para no reintentarlos hoy, y no avisa todavía', async () => {
+    const { d, log } = deps({ total: 5, tickMs: 50 });
+    const out = await runLlamatonRound({ round: 0, chainId: null, label: null, skipIds: [] }, { deadlineMs: 100 }, d);
+    assert.equal(out.status === 'ok' && out.processed, 2);
+    assert.equal(out.status === 'ok' && out.remaining, 3);
+    assert.deepEqual(log.triggers, [{ round: 1, chainId: CHAIN, label: 'Llamatón 12/12', skipIds: ['1'] }]);
+    assert.equal(log.notices.length, 0);
+  });
+
+  it('última ronda ⇒ un aviso por persona con lo de todas las rondas', async () => {
+    const { d, log } = deps({ total: 3 });
+    const out = await runLlamatonRound({ round: 2, chainId: CHAIN, label: 'Llamatón 12/12', skipIds: ['1'] }, { deadlineMs: 10_000 }, d);
+    assert.equal(out.status === 'ok' && out.notified, true);
+    assert.equal(log.triggers.length, 0);
+    const seller = log.notices.find((n) => n.ids[0] === 'u-ana');
+    // E2, E3 (esta ronda) + E9 (ronda anterior).
+    assert.match(seller!.title, /3 empresas/);
+    assert.ok(log.notices.some((n) => n.ids.includes('u-growth')));
+  });
+
+  it('si no se puede pedir la siguiente ronda, avisa con lo que hay', async () => {
+    const { d, log } = deps({ total: 5, tickMs: 50, triggerNextRound: async () => false });
+    await runLlamatonRound({ round: 0, chainId: null, label: null, skipIds: [] }, { deadlineMs: 100 }, d);
+    assert.ok(log.notices.length > 0);
+  });
+
+  it('una ronda sin tiempo para ninguna empresa no pide otra', async () => {
+    const { d, log } = deps({ total: 3, tickMs: 50 });
+    await runLlamatonRound({ round: 0, chainId: null, label: null, skipIds: [] }, { deadlineMs: 0 }, d);
+    assert.equal(log.triggers.length, 0);
+  });
+
+  it('valida el pedido de ronda (id de corrida, números de HubSpot, tope de rondas)', () => {
+    assert.deepEqual(parseLlamatonRoundRequest({ round: 0 }), { round: 0, chainId: null, label: null, skipIds: [] });
+    assert.equal(parseLlamatonRoundRequest({ round: 1 }), null);
+    assert.equal(parseLlamatonRoundRequest({ round: 1, chainId: "x'),id.neq.(" }), null);
+    assert.equal(parseLlamatonRoundRequest({ round: 99, chainId: CHAIN }), null);
+    assert.deepEqual(parseLlamatonRoundRequest({ round: 1, chainId: CHAIN, skipIds: ['12', 'a,b', 3] })?.skipIds, ['12']);
+  });
+});
+
+describe('llamatón · avisos y banderas', () => {
+  it('reasignada ⇒ aviso al nuevo y al anterior; en espera y errores al resumen de Growth', () => {
+    const moved: LlamatonApplyResult = { ...result('1'), owner: { action: 'reassign', toUserId: 'u-ana', toName: 'Ana', fromUserId: 'u-luis', fromName: 'Luis' } };
+    const held: LlamatonApplyResult = { ...result('2', 'held'), outcome: 'pending_user', owner: { action: 'none' } };
+    const notices = buildLlamatonNotices('Llamatón 12/12', [moved, held, result('3', 'error')]);
+    assert.deepEqual(notices.sellers.map((s) => s.userId), ['u-ana']);
+    assert.deepEqual(notices.previousOwners.map((s) => s.userId), ['u-luis']);
+    assert.match(notices.previousOwners[0]!.input.message, /E1 → Ana/);
+    assert.match(notices.growth!.message, /1 espera/);
+    assert.match(notices.growth!.message, /1 falló/);
+  });
+
+  it('todo apagado por defecto; el estado necesita bandera y las dos etiquetas', () => {
+    const none = readLlamatonSwitches({});
+    assert.deepEqual([none.enabled, none.contactSearch, none.hubspotStatus, none.hubspotData], [false, false, false, false]);
+    assert.equal(canWriteLlamatonStatus(readLlamatonSwitches({ ENABLE_LLAMATON_HUBSPOT_STATUS: 'true' })), false);
+    assert.equal(
+      canWriteLlamatonStatus(
+        readLlamatonSwitches({ ENABLE_LLAMATON_HUBSPOT_STATUS: 'true', LLAMATON_HUBSPOT_PARTIAL_VALUE_LABEL: 'Enriquecido parcial', LLAMATON_HUBSPOT_COMPLETE_VALUE_LABEL: 'Completa' }),
+      ),
+      true,
+    );
+  });
+});
