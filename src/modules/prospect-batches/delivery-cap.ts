@@ -129,3 +129,24 @@ export function isDeliveryCapExemptBatch(metadata: unknown): boolean {
   if (DELIVERY_CAP_EXEMPT_BATCH_KEYS.some((key) => record[key] != null)) return true;
   return record.search_mode === 'suppliers' || record.search_mode === 'competitors';
 }
+
+/**
+ * Dueña 10-12 — recuperación de descartadas sin el tope de 10: en una corrección
+ * puntual (empresas que SellUp descartó por error y que se le devuelven al vendedor
+ * que hizo la búsqueda), lo que el rescate admita entra TODO a su «Por revisar».
+ *
+ * La marca va en la metadata del lote (`rescue_recovery_uncapped`) y VENCE (`until`):
+ * nunca deja una búsqueda sin tope para siempre. Sólo la mira el rescate con IA; las
+ * búsquedas normales siguen con su tope de siempre.
+ */
+export const RESCUE_RECOVERY_UNCAPPED_KEY = 'rescue_recovery_uncapped' as const;
+
+export function isRescueRecoveryUncappedBatch(metadata: unknown, nowMs: number): boolean {
+  if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return false;
+  const mark = (metadata as Record<string, unknown>)[RESCUE_RECOVERY_UNCAPPED_KEY];
+  if (!mark || typeof mark !== 'object' || Array.isArray(mark)) return false;
+  const until = (mark as { until?: unknown }).until;
+  if (typeof until !== 'string') return false;
+  const untilMs = Date.parse(until);
+  return Number.isFinite(untilMs) && nowMs < untilMs;
+}
