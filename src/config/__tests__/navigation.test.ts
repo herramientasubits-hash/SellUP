@@ -20,6 +20,7 @@ import {
   DASHBOARDS_ROUTE,
   PROSPECTOS_TAB_ROUTE,
   GROWTH_ROUTE,
+  LLAMATON_ROUTE,
   QUOTES_ROUTE,
   ROI_CALCULATOR_ROUTE,
   SOURCE_CATALOG_ROUTE,
@@ -154,5 +155,16 @@ describe('Q3F-5AZ.2D-1 — Prospectos review consolidated into Empresas', () => 
     // Q3F-5AZ.2F — the retired /prospect-batches/review route redirects here, so
     // this canonical constant is the single source of truth for the surface.
     assert.equal(PROSPECTOS_TAB_ROUTE, '/accounts?tab=prospectos');
+  });
+});
+
+describe('Llamatón (dueña 10-12, decisión 4)', () => {
+  it('lo ven admin y Growth; vendedores y líderes no', () => {
+    const sees = (ctx: NavAccessContext) => hrefs(getVisibleNavItems(mainNavItems, ctx)).includes(LLAMATON_ROUTE);
+    assert.equal(sees({ isAdmin: true, roleKey: 'admin' }), true);
+    assert.equal(sees({ isAdmin: false, roleKey: 'growth' }), true);
+    for (const roleKey of ['seller_bd', 'commercial_lead', 'commercial_manager']) {
+      assert.equal(sees({ isAdmin: false, roleKey }), false, roleKey);
+    }
   });
 });

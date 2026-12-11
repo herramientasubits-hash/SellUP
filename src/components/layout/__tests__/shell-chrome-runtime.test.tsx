@@ -439,6 +439,7 @@ describe('Menú lateral — secciones plegables', () => {
         'Contactos',
         'Comentarios y alertas',
         'Tableros',
+        'Llamatón',
         'Uso de IA y costos',
         'Catálogo de fuentes',
         'Calculadora de ROI',

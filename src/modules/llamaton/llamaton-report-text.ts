@@ -1,0 +1,68 @@
+// LLAMATON-1 — Textos del reporte del ensayo (puro, para la tabla de la pantalla Llamatón).
+
+import { ENRICHMENT_FIELD_LABELS } from '@/modules/accounts/hubspot-enrichment-request';
+import type { LlamatonHubSpotFailure } from './llamaton-hubspot.server';
+import type { LlamatonCompanyPlan } from './llamaton-plan';
+
+export function describeAccountAction(plan: LlamatonCompanyPlan): string {
+  if (plan.account.action === 'create') return 'Se crea en SellUp';
+  const how = plan.account.matchedBy === 'hubspot_id' ? 'vinculada a HubSpot' : 'encontrada por dominio';
+  return plan.account.linkHubSpotId ? `Ya existe (${how}, se vincula)` : `Ya existe (${how})`;
+}
+
+export function describeOwnerAction(plan: LlamatonCompanyPlan): string {
+  switch (plan.owner.action) {
+    case 'assign':
+      return `Se asigna a ${plan.owner.toName}`;
+    case 'keep':
+      return `Sigue con ${plan.owner.name}`;
+    case 'reassign':
+      return `Pasa de ${plan.owner.fromName ?? 'otra persona'} a ${plan.owner.toName}`;
+    case 'none':
+      return plan.outcome === 'pending_user'
+        ? `Espera usuario de ${plan.hubspotOwnerName ?? 'su dueño en HubSpot'}`
+        : 'Espera dueño en HubSpot';
+  }
+}
+
+export function describeRestore(plan: LlamatonCompanyPlan): string | null {
+  if (plan.restore) {
+    const parts: string[] = [];
+    if (plan.restore.archivedAt) parts.push('archivada');
+    if (plan.restore.salesStatus) parts.push(`estado «${plan.restore.salesStatus}»`);
+    return `Vuelve a la lista (estaba ${parts.join(' y ')})`;
+  }
+  if (plan.previouslyDiscarded) {
+    const who = plan.previouslyDiscarded.searchOwnerName ? ` en una búsqueda de ${plan.previouslyDiscarded.searchOwnerName}` : '';
+    return `Estaba descartada${who}`;
+  }
+  return null;
+}
+
+export function describeMissingFields(plan: LlamatonCompanyPlan): string {
+  if (plan.missingFields.length === 0) return 'Completa';
+  return plan.missingFields.map((field) => ENRICHMENT_FIELD_LABELS[field]).join(', ');
+}
+
+export function describeContacts(plan: LlamatonCompanyPlan): string {
+  const { withReach, willSearch } = plan.contacts;
+  const have = withReach === 1 ? '1 con correo o teléfono' : `${withReach} con correo o teléfono`;
+  if (willSearch) return `${have} · se busca 1 en Apollo`;
+  if (withReach === 0 && plan.outcome !== 'ready') return `${have} · se busca cuando tenga responsable`;
+  return have;
+}
+
+const FAILURE_STAGE_TEXT: Record<LlamatonHubSpotFailure['stage'], string> = {
+  token: 'HubSpot no está conectado.',
+  property: 'No se encontró la propiedad «Enrichment status» en HubSpot.',
+  option: 'La propiedad «Enrichment status» no tiene la opción «Envío SellUp».',
+  owners: 'No se pudieron leer los dueños de HubSpot.',
+  search: 'HubSpot no respondió a la búsqueda de empresas.',
+  exception: 'Hubo un error al leer HubSpot.',
+};
+
+export function describeFailure(failure: LlamatonHubSpotFailure): string {
+  const base = FAILURE_STAGE_TEXT[failure.stage];
+  const detail = failure.message ?? (failure.httpStatus ? `HubSpot respondió ${failure.httpStatus}.` : null);
+  return detail && detail !== base ? `${base} ${detail}` : base;
+}
