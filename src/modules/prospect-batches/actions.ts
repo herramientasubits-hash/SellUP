@@ -142,6 +142,7 @@ import {
 } from '@/modules/assignment/assignment-core';
 import { hasCandidateAssignmentColumn } from '@/modules/assignment/assignment.server';
 import { isBatchInScope } from '@/modules/prospect-discards/batch-in-scope.server';
+import { resolveApprovalAccountOwner } from './approval-hubspot-owner-guard.server';
 import { requireOwnerForCreate } from '@/lib/ownership/resolve-owner-for-create';
 import {
   APPROVE_BLOCK_MESSAGES,
@@ -2123,21 +2124,29 @@ export async function convertCandidateToAccount(id: string): Promise<{ accountId
     | null
     | undefined;
   const convertAssignedTo = (candidate as Record<string, unknown>).assigned_to as string | null | undefined;
+  const convertProposedOwnerId = resolveConversionOwnerUserId({
+    assignedTo: convertAssignedTo,
+    batchOwnerId: convertBatchRow?.owner_id,
+    batchCreatedBy: convertBatchRow?.created_by,
+    approverUserId: internalUserId,
+    isActiveUser: await loadActiveUserPredicate([
+      convertAssignedTo,
+      convertBatchRow?.owner_id,
+      convertBatchRow?.created_by,
+    ]),
+  });
+  // HUBSPOT-OWNER-GUARD-1 — misma regla que la aprobación: si en HubSpot es de otra persona
+  // y no está libre, nace a nombre de esa persona; si no se puede comprobar, no se crea.
+  const convertOwnerDecision = await resolveApprovalAccountOwner(createSupabaseAdminClient(), {
+    companyName: candidate.name ?? null,
+    domain: candidate.domain ?? null,
+    proposedOwnerId: convertProposedOwnerId,
+    linkedHubSpotCompanyId: (candidate.matched_hubspot_company_id as string | null | undefined) ?? null,
+    freePoolLink: null,
+  });
+  if (!convertOwnerDecision.ok) throw new Error(convertOwnerDecision.message);
   const convertedAccountOwnerId = requireOwnerForCreate(
-    {
-      chosenOwnerId: resolveConversionOwnerUserId({
-        assignedTo: convertAssignedTo,
-        batchOwnerId: convertBatchRow?.owner_id,
-        batchCreatedBy: convertBatchRow?.created_by,
-        approverUserId: internalUserId,
-        isActiveUser: await loadActiveUserPredicate([
-          convertAssignedTo,
-          convertBatchRow?.owner_id,
-          convertBatchRow?.created_by,
-        ]),
-      }),
-      actorUserId: internalUserId,
-    },
+    { chosenOwnerId: convertOwnerDecision.ownerId, actorUserId: internalUserId },
     'la empresa',
   );
 
@@ -2726,6 +2735,48 @@ async function convertClaimedCandidate(ctx: {
     isActiveUser: await loadActiveUserPredicate([candidateAssignedTo, batchRow?.owner_id, batchRow?.created_by]),
   });
 
+  // 4a. HUBSPOT-OWNER-GUARD-1 — la ficha de HubSpot se resuelve ANTES de crear la empresa,
+  // para que nunca nazca a nombre de quien buscó si en HubSpot es de otra persona.
+  const hsCheck = (trustedValidation.hubspot_duplicate_check || {}) as Record<string, unknown>;
+  const hsStatus = hsCheck.status as string | undefined;
+  const matchedCompanyId = (hsCheck.matched_company_id ||
+    (duplicateCheckStale ? null : candidate.matched_hubspot_company_id)) as string | null | undefined;
+  const matchedCompanyName = hsCheck.matched_company_name as string | null | undefined;
+  // HUBSPOT-FREE-POOL-SOURCE-1 — la empresa estaba LIBRE en HubSpot: se enlaza a esa
+  // ficha (nunca se crea otra). Con la bandera apagada, `null` y todo como antes.
+  const freePoolLink = await resolveLiveFreePoolApprovalLink({
+    candidateMetadata: trustedCandidateMetadata,
+    matchedCompanyId,
+    hubspotCheckStatus: hsStatus,
+    name: candidate.name,
+    domain: candidate.domain,
+    taxIdentifier: candidate.tax_identifier,
+    countryCode: candidate.country_code,
+  });
+  // AGENT1-AUDIT-WS4 — la ficha que YA tiene la cuenta de SellUp manda; si no, la
+  // ficha libre marcada (con la que se cambia el dueño); si no, la de siempre.
+  const linkTarget = resolveApprovalHubSpotLinkTarget({
+    existingAccountHubSpotCompanyId,
+    freePoolLinkCompanyId: freePoolLink?.kind === 'link' ? freePoolLink.hubspotCompanyId : null,
+    matchedCompanyId,
+  });
+  const linkedHubSpotCompanyId = linkTarget.companyId;
+
+  // HUBSPOT-OWNER-GUARD-1 (dueña 11-12) — empresa NUEVA: si en HubSpot es de una persona y
+  // no está libre, nace a nombre de esa persona; si no se puede comprobar, no se crea.
+  let newAccountOwnerId = searcherUserId;
+  if (!accountId) {
+    const ownerDecision = await resolveApprovalAccountOwner(accountsDb, {
+      companyName: candidate.name ?? null,
+      domain: candidate.domain ?? null,
+      proposedOwnerId: searcherUserId,
+      linkedHubSpotCompanyId,
+      freePoolLink,
+    });
+    if (!ownerDecision.ok) return buildApprovalFailure(ownerDecision.message, 'hubspot_owner_guard');
+    newAccountOwnerId = ownerDecision.ownerId;
+  }
+
   if (!accountId) {
     const batchSource = (candidate.batch as { source?: string })?.source ?? 'manual';
     const accountSource = batchSource === 'agent_1' ? 'agent_1' : 'manual';
@@ -2772,7 +2823,7 @@ async function convertClaimedCandidate(ctx: {
         source: accountSource,
         pipeline_status: 'new',
         owner_id: requireOwnerForCreate(
-          { chosenOwnerId: searcherUserId, actorUserId: internalUserId },
+          { chosenOwnerId: newAccountOwnerId, actorUserId: internalUserId },
           'la empresa',
         ),
         created_by: internalUserId,
@@ -2804,31 +2855,8 @@ async function convertClaimedCandidate(ctx: {
     searcherUserId,
   });
 
-  // 4. Resolver sincronización / vinculación a HubSpot
-  const hsCheck = (trustedValidation.hubspot_duplicate_check || {}) as Record<string, unknown>;
-  const hsStatus = hsCheck.status as string | undefined;
-  const matchedCompanyId = (hsCheck.matched_company_id ||
-    (duplicateCheckStale ? null : candidate.matched_hubspot_company_id)) as string | null | undefined;
-  const matchedCompanyName = hsCheck.matched_company_name as string | null | undefined;
-  // HUBSPOT-FREE-POOL-SOURCE-1 — la empresa estaba LIBRE en HubSpot: se enlaza a esa
-  // ficha (nunca se crea otra). Con la bandera apagada, `null` y todo como antes.
-  const freePoolLink = await resolveLiveFreePoolApprovalLink({
-    candidateMetadata: trustedCandidateMetadata,
-    matchedCompanyId,
-    hubspotCheckStatus: hsStatus,
-    name: candidate.name,
-    domain: candidate.domain,
-    taxIdentifier: candidate.tax_identifier,
-    countryCode: candidate.country_code,
-  });
-  // AGENT1-AUDIT-WS4 — la ficha que YA tiene la cuenta de SellUp manda; si no, la
-  // ficha libre marcada (con la que se cambia el dueño); si no, la de siempre.
-  const linkTarget = resolveApprovalHubSpotLinkTarget({
-    existingAccountHubSpotCompanyId,
-    freePoolLinkCompanyId: freePoolLink?.kind === 'link' ? freePoolLink.hubspotCompanyId : null,
-    matchedCompanyId,
-  });
-  const linkedHubSpotCompanyId = linkTarget.companyId;
+  // 4. Resolver sincronización / vinculación a HubSpot (la ficha ya se resolvió antes de
+  // crear la empresa: HUBSPOT-OWNER-GUARD-1).
 
   let isHubSpotConfigured = false;
   let hasWriteScope = false;

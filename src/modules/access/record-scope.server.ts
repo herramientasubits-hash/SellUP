@@ -35,9 +35,10 @@ export function anyInScope(scopeIds: readonly string[] | null, people: ReadonlyA
 
 type Admin = ReturnType<typeof createSupabaseAdminClient>;
 
+/** HUBSPOT-OWNER-GUARD-1 (dueña 11-12): haber CREADO la empresa ya no da acceso; sólo ser su responsable (o tener al responsable en tu alcance). */
 async function accountPeople(admin: Admin, accountId: string): Promise<Array<string | null> | null> {
-  const { data } = await admin.from('accounts').select('owner_id, created_by').eq('id', accountId).maybeSingle();
-  return data ? [data.owner_id as string | null, data.created_by as string | null] : null;
+  const { data } = await admin.from('accounts').select('owner_id').eq('id', accountId).maybeSingle();
+  return data ? [data.owner_id as string | null] : null;
 }
 
 async function batchPeople(admin: Admin, batchId: string): Promise<Array<string | null> | null> {

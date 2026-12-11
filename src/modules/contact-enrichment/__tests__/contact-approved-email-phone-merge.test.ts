@@ -111,11 +111,11 @@ describe('planMergeFollowUp', () => {
     ownerId: '900',
   };
 
-  it('LinkedIn y cargo REEMPLAZAN; propietario = quien confirma', () => {
+  it('LinkedIn y cargo REEMPLAZAN; propietario = quien confirma si el dueño era de la bolsa', () => {
     const plan = planMergeFollowUp({
       sellup: { linkedinUrl: 'https://linkedin.com/in/ana-perez', jobTitle: 'Gerente de Talento' },
       actorOwnerId: '901',
-      merged,
+      merged: { ...merged, ownerTakeable: true },
       sellupPhones: [],
     });
     assert.deepEqual(plan.replace, {
@@ -123,6 +123,27 @@ describe('planMergeFollowUp', () => {
       jobtitle: 'Gerente de Talento',
       hubspot_owner_id: '901',
     });
+  });
+
+  // HUBSPOT-OWNER-GUARD-1 (dueña 11-12) — nunca encima de un vendedor activo.
+  it('dueño activo de otro vendedor: la fusión NO le quita el contacto', () => {
+    const plan = planMergeFollowUp({
+      sellup: { linkedinUrl: null, jobTitle: null },
+      actorOwnerId: '901',
+      merged,
+      sellupPhones: [],
+    });
+    assert.equal(plan.replace.hubspot_owner_id, undefined);
+  });
+
+  it('contacto sin dueño: queda a nombre de quien confirma', () => {
+    const plan = planMergeFollowUp({
+      sellup: { linkedinUrl: null, jobTitle: null },
+      actorOwnerId: '901',
+      merged: { ...merged, ownerId: null },
+      sellupPhones: [],
+    });
+    assert.equal(plan.replace.hubspot_owner_id, '901');
   });
 
   it('el mismo LinkedIn (otra forma de URL), el mismo cargo y el mismo dueño no se reenvían', () => {
@@ -194,7 +215,7 @@ function fakeDeps(overrides: Partial<HubSpotMergeDeps> = {}) {
       calls.push(`repoint:${fromIds.join(',')}->${toId}`);
       return { ok: true, otherContactIds: ['otro-contacto'] };
     },
-    readMerged: async () => ({ properties: { phone: '+57 300 111 2233', mobilephone: null, jobtitle: 'Analista' }, ownerId: '900' }),
+    readMerged: async () => ({ properties: { phone: '+57 300 111 2233', mobilephone: null, jobtitle: 'Analista' }, ownerId: '900', ownerTakeable: true }),
     readPrimaryEmail: async () => NEW_EMAIL,
     loadSellupPhones: async () => [{ phone: '+57 310 555 6677' }],
     resolveActorOwnerId: async () => '901',

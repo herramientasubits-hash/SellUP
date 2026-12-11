@@ -54,7 +54,9 @@ describe('sincronización con HubSpot (código)', () => {
   it('guarda el dueño de HubSpot aunque no haya nada que completar, salvo empresas libres', () => {
     assert.match(source, /if \(columns\.length === 0 && !profile\)/);
     assert.match(source, /hubspot_owner: hubspotOwner/);
-    assert.match(source, /input\.ignoreHubSpotOwner !== true/);
+    // HUBSPOT-OWNER-GUARD-1 — «ignorar el dueño» sólo vale si la empresa sigue libre en vivo.
+    assert.match(source, /shouldIgnoreHubSpotOwner\(input\.ignoreHubSpotOwner, profile\?\.ownership \?\? null\)/);
+    assert.match(source, /hubspotOwner = profile && !ignoreHubSpotOwner/);
   });
   it('guarda de dónde salió el responsable sólo cuando esta sincronización lo eligió', () => {
     assert.match(source, /ownerSource \? \{ owner_origin: \{ source: ownerSource, decided_at: input\.nowIso \} \} : \{\}/);

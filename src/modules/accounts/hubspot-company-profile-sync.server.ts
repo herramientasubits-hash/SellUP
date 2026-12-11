@@ -24,9 +24,19 @@ import { safeAccountDomain, sameDomainList } from './account-domain-filter';
 import { loadHubSpotActivityOwner } from './account-owner-recent-activity.server';
 import { decideActivityOwnerChange } from './account-owner-recent-activity';
 import { isAccountOwnerFromActivityEnabled } from '@/lib/feature-flags.server';
+import { getHubSpotToken } from '@/server/integrations/hubspot-company-create';
+import { HUBSPOT_FREE_POLICY_PROPERTIES } from '@/server/integrations/hubspot-free-company-policy';
+import { loadHubSpotOwnerDirectory } from '@/server/integrations/hubspot-free-company-pool.server';
+import { classifyHubSpotCompanyOwnership, type HubSpotCompanyOwnership } from './hubspot-owner-guard';
 
 export type HubSpotAccountProfileLoad =
-  | { status: 'found'; mapping: HubSpotCompanyProfileMapping; hubspotOwnerUserId: string | null }
+  | {
+      status: 'found';
+      mapping: HubSpotCompanyProfileMapping;
+      hubspotOwnerUserId: string | null;
+      /** HUBSPOT-OWNER-GUARD-1 — libre / de una persona / no se pudo comprobar. */
+      ownership: HubSpotCompanyOwnership;
+    }
   | { status: 'not_found' }
   | { status: 'unavailable'; reason: string };
 
@@ -53,16 +63,52 @@ export async function findActiveInternalUserIdByEmail(
   return (data?.id as string | undefined) ?? null;
 }
 
+/** Ficha + lo que la regla de «libre» necesita, en UNA sola lectura. */
+const PROFILE_AND_POLICY_PROPERTIES: readonly string[] = [
+  ...new Set<string>([...HUBSPOT_COMPANY_PROFILE_PROPERTIES, ...HUBSPOT_FREE_POLICY_PROPERTIES]),
+];
+
+/** Directorio de dueños de HubSpot (activos, bolsas, desactivados), o `null` si no responde. */
+async function loadOwnerDirectoryOrNull() {
+  const token = await getHubSpotToken();
+  if (!token) return null;
+  return loadHubSpotOwnerDirectory(token);
+}
+
 /** Lee la ficha de HubSpot y la traduce. Nunca escribe en HubSpot. */
 export async function loadHubSpotAccountProfile(
   admin: SupabaseClient,
   hubspotCompanyId: string,
 ): Promise<HubSpotAccountProfileLoad> {
-  const result = await getHubSpotCompanyProfileById(hubspotCompanyId, HUBSPOT_COMPANY_PROFILE_PROPERTIES);
+  const result = await getHubSpotCompanyProfileById(hubspotCompanyId, PROFILE_AND_POLICY_PROPERTIES);
   if (result.status !== 'found') return result;
   const mapping = mapHubSpotCompanyProfile(result.properties, mapCountryToCode, getCountryNameFromCode);
-  const hubspotOwnerUserId = await findActiveInternalUserIdByEmail(admin, mapping.hubspotOwnerEmail);
-  return { status: 'found', mapping, hubspotOwnerUserId };
+  const [hubspotOwnerUserId, owners] = await Promise.all([
+    findActiveInternalUserIdByEmail(admin, mapping.hubspotOwnerEmail),
+    loadOwnerDirectoryOrNull(),
+  ]);
+  const ownership = classifyHubSpotCompanyOwnership({
+    properties: result.properties,
+    owners,
+    ownerEmail: mapping.hubspotOwnerEmail,
+    ownerUserId: hubspotOwnerUserId,
+    now: new Date(),
+  });
+  return { status: 'found', mapping, hubspotOwnerUserId, ownership };
+}
+
+/**
+ * HUBSPOT-OWNER-GUARD-1 — ¿de quién es esta empresa en HubSpot? Una ficha que ya no existe
+ * en HubSpot no tiene dueño que proteger; si HubSpot no responde, `unknown` (se frena).
+ */
+export async function loadHubSpotCompanyOwnership(
+  admin: SupabaseClient,
+  hubspotCompanyId: string,
+): Promise<HubSpotCompanyOwnership> {
+  const load = await loadHubSpotAccountProfile(admin, hubspotCompanyId);
+  if (load.status === 'found') return load.ownership;
+  if (load.status === 'not_found') return { kind: 'open', reason: 'not_in_hubspot' };
+  return { kind: 'unknown', reason: load.reason };
 }
 
 export interface AccountProfileSnapshot {
@@ -118,12 +164,20 @@ export function buildAccountProfileUpdate(
   // AUDIT-HARDENING-1 — una empresa que estaba LIBRE en HubSpot (Recycled, bolsa,
   // dueño desactivado) sigue a nombre del vendedor anterior mientras la toma no se
   // escriba. Ese dueño no manda: el responsable es quien la aprobó.
-  const hubspotOwnerUserId = options.ignoreHubSpotOwner ? null : (profile?.hubspotOwnerUserId ?? null);
+  // HUBSPOT-OWNER-GUARD-1 — pero SÓLO si sigue libre: si al leerla ahora es de una persona
+  // (dejó de estar libre), manda ese dueño.
+  const ownership = profile?.ownership ?? null;
+  const ignoreHubSpotOwner = shouldIgnoreHubSpotOwner(options.ignoreHubSpotOwner, ownership);
+  const hubspotOwnerUserId = ignoreHubSpotOwner ? null : (profile?.hubspotOwnerUserId ?? null);
   if (account.owner_id) {
     const hubspotOwner = hubspotOwnerUserId;
     if (options.ownerIsProvisional && hubspotOwner && hubspotOwner !== account.owner_id) {
       return { patch: { ...fill, owner_id: hubspotOwner }, ownerSource: 'hubspot_owner' };
     }
+    return { patch: fill, ownerSource: null };
+  }
+  // De una persona en HubSpot que no usa SellUp: nunca se le da a quien buscó.
+  if (ownership?.kind === 'person' && !ownership.ownerUserId && !ignoreHubSpotOwner) {
     return { patch: fill, ownerSource: null };
   }
   const owner = decideAccountOwner({
@@ -134,6 +188,14 @@ export function buildAccountProfileUpdate(
     patch: owner.ownerId ? { ...fill, owner_id: owner.ownerId } : fill,
     ownerSource: owner.source,
   };
+}
+
+/** La toma de una empresa libre sólo ignora al dueño de HubSpot si sigue sin ser de una persona. */
+export function shouldIgnoreHubSpotOwner(
+  requested: boolean | undefined,
+  ownership: HubSpotCompanyOwnership | null,
+): boolean {
+  return requested === true && ownership?.kind !== 'person';
 }
 
 export interface SyncAccountFromHubSpotResult {
@@ -172,15 +234,16 @@ export async function syncAccountFromHubSpotProfile(
     ? await loadHubSpotAccountProfile(admin, input.hubspotCompanyId)
     : null;
   const profile = load?.status === 'found' ? load : null;
+  const ignoreHubSpotOwner = shouldIgnoreHubSpotOwner(input.ignoreHubSpotOwner, profile?.ownership ?? null);
   const decided = buildAccountProfileUpdate(account, profile, input.searcherUserId, {
     ownerIsProvisional: input.ownerIsProvisional === true,
-    ignoreHubSpotOwner: input.ignoreHubSpotOwner === true,
+    ignoreHubSpotOwner,
   });
-  // Regla comercial 04-12: quien trabajó la empresa en HubSpot en los últimos 3 meses manda
-  // sobre el dueño que figura allí. Se guarda siempre; sólo cambia el responsable con la
-  // bandera. Una empresa LIBRE tomada (`ignoreHubSpotOwner`) queda con quien la tomó.
+  // Regla comercial 04-12: quien trabajó la empresa en HubSpot en los últimos 3 meses puede
+  // quedar de responsable, con la bandera. HUBSPOT-OWNER-GUARD-1: SÓLO si la empresa está
+  // libre (o sin persona dueña); si es de una persona en HubSpot, manda ese dueño.
   const activityOwner =
-    profile && input.hubspotCompanyId && input.ignoreHubSpotOwner !== true
+    profile && input.hubspotCompanyId && !ignoreHubSpotOwner
       ? await loadHubSpotActivityOwner(admin, input.hubspotCompanyId, input.nowIso)
       : null;
   const ownerChange = decideActivityOwnerChange({
@@ -189,6 +252,7 @@ export async function syncAccountFromHubSpotProfile(
       ? { hubspotOwnerId: activityOwner.hubspot_owner_id, count: activityOwner.count, total: activityOwner.total, lastActivityAt: activityOwner.last_activity_at }
       : null,
     activityOwnerUserId: activityOwner?.sellup_user_id ?? null,
+    ownership: profile?.ownership ?? null,
   });
   const byActivity = ownerChange.change && isAccountOwnerFromActivityEnabled() ? ownerChange.ownerId : null;
   const patch = byActivity ? { ...decided.patch, owner_id: byActivity } : decided.patch;
@@ -203,7 +267,7 @@ export async function syncAccountFromHubSpotProfile(
   }
   // Una empresa LIBRE en HubSpot (toma no escrita) sigue a nombre del vendedor anterior: ese
   // dueño no cuenta y no se guarda para no avisar de más.
-  const hubspotOwner = profile && input.ignoreHubSpotOwner !== true
+  const hubspotOwner = profile && !ignoreHubSpotOwner
     ? buildHubSpotOwnerSnapshot({
         hubspotOwnerId: profile.mapping.hubspotOwnerId,
         hubspotOwnerEmail: profile.mapping.hubspotOwnerEmail,
@@ -240,5 +304,33 @@ export async function syncAccountFromHubSpotProfile(
     });
     return { status: 'account_unavailable', columns: [], ownerSource: null };
   }
+  if (patch.owner_id && patch.owner_id !== account.owner_id) {
+    await insertOwnerChangeAudit(admin, {
+      accountId: input.accountId,
+      actorUserId: input.actorUserId,
+      from: account.owner_id,
+      to: patch.owner_id,
+      source: ownerSource,
+    });
+  }
   return { status: columns.length > 0 ? 'updated' : 'unchanged', columns, ownerSource };
+}
+
+/**
+ * HUBSPOT-OWNER-GUARD-1 — todo cambio automático de responsable queda en la historia de la
+ * empresa (el de Coppel por actividad, 09-12, no dejó rastro). Nunca tumba la sincronización.
+ */
+export async function insertOwnerChangeAudit(
+  admin: SupabaseClient,
+  row: { accountId: string; actorUserId: string | null; from: string | null; to: string; source: string | null },
+): Promise<void> {
+  const { error } = await admin.from('account_audit').insert({
+    account_id: row.accountId,
+    actor_user_id: row.actorUserId,
+    action_type: 'account_owner_changed',
+    details: { from: row.from, to: row.to, source: row.source ?? 'hubspot_sync', automatic: true },
+  });
+  if (error) {
+    console.error('[hubspot-company-profile-sync] owner change audit failed', { accountId: row.accountId, error: error.message });
+  }
 }
