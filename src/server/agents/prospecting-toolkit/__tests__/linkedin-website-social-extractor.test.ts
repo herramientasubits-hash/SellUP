@@ -36,6 +36,7 @@ import {
   extractLinkedInCompanyUrlsFromHtml,
   extractLinkedInFromOfficialWebsite,
   runWebsiteLinkedInExtraction,
+  extractSocialHandlesFromHtml,
 } from '../linkedin-website-social-extractor';
 import type {
   WebsiteLinkedInBatchCandidate,
@@ -644,5 +645,21 @@ describe('extractLinkedInFromOfficialWebsite multi-page v2', () => {
 
     assert.equal(typeof batchSummary.suggested_count, 'number');
     assert.equal(typeof batchSummary.pages_attempted_count, 'number');
+  });
+});
+
+describe('extractSocialHandlesFromHtml (ENRICH-ACCURACY-1)', () => {
+  it('saca los usuarios de Facebook, Instagram y X, sin repetir y en minúsculas', () => {
+    const html =
+      '<a href="https://www.facebook.com/OasisHotels">f</a><a href="https://instagram.com/oasishotels/">i</a>' +
+      '<a href="https://x.com/OasisHotels">x</a><a href="https://twitter.com/@lucky_peru">t</a>';
+    assert.deepEqual(extractSocialHandlesFromHtml(html), ['oasishotels', 'lucky_peru']);
+  });
+
+  it('ignora botones de compartir y rutas que no son una cuenta', () => {
+    const html =
+      '<a href="https://www.facebook.com/sharer/sharer.php?u=x">s</a><a href="https://twitter.com/intent/tweet">t</a>' +
+      '<a href="https://www.instagram.com/p/abc123">p</a>';
+    assert.deepEqual(extractSocialHandlesFromHtml(html), []);
   });
 });

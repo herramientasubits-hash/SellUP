@@ -64,4 +64,75 @@ describe('verifyLinkedInCompany', () => {
     });
     assert.equal(r.linkedin, null);
   });
+
+  it('guarda la dirección rechazada para poder revisarla', () => {
+    const r = verifyLinkedInCompany({
+      ...base,
+      claimedUrl: 'https://www.linkedin.com/company/banco-de-credito',
+      searchResultUrls: ['https://www.linkedin.com/company/banco-de-credito'],
+    });
+    assert.equal(r.rejected?.url, 'https://www.linkedin.com/company/banco-de-credito');
+  });
 });
+
+describe('verifyLinkedInCompany · nombre escrito de otra forma (Oasis, 10-12)', () => {
+  const found = (companyName: string, companyDomain: string, url: string, extra: Record<string, unknown> = {}) =>
+    verifyLinkedInCompany({
+      officialSiteLinks: [],
+      searchResultUrls: [url],
+      companyName,
+      companyDomain,
+      countryCode: 'MX',
+      claimedUrl: url,
+      ...extra,
+    });
+
+  it('acepta el nombre escrito todo junto: «oasishotels» para «Oasis Hotels & Resorts»', () => {
+    const r = found('Oasis Hotels & Resorts', 'oasishoteles.com', 'https://www.linkedin.com/company/oasishotels');
+    assert.equal(r.linkedin?.slug, 'oasishotels');
+  });
+
+  it('acepta la dirección igual al dominio: «oasishoteles»', () => {
+    const r = found('Oasis Hotels & Resorts', 'oasishoteles.com', 'https://www.linkedin.com/company/oasishoteles');
+    assert.equal(r.linkedin?.slug, 'oasishoteles');
+  });
+
+  it('ignora palabras genéricas de la razón social: «agricola-cato» para «SOCIEDAD AGRICOLA CATO S.A.»', () => {
+    const r = found('SOCIEDAD AGRICOLA CATO S.A.', 'agricolacato.com', 'https://www.linkedin.com/company/agricola-cato');
+    assert.equal(r.linkedin?.slug, 'agricola-cato');
+  });
+
+  it('acepta el mismo usuario que el sitio oficial usa en Facebook, Instagram o X', () => {
+    const r = found('Grupo Lucky', 'grupolucky.com', 'https://www.linkedin.com/company/luckyperu', {
+      officialSiteSocialHandles: ['luckyperu', 'grupolucky'],
+    });
+    assert.equal(r.linkedin?.slug, 'luckyperu');
+  });
+
+  it('sigue rechazando otra empresa que sólo comparte la primera palabra', () => {
+    assert.equal(
+      found('Oasis Hotels & Resorts', 'oasishoteles.com', 'https://www.linkedin.com/company/oasis-consulting').linkedin,
+      null,
+    );
+    assert.equal(
+      found('Grupo Lucky', 'grupolucky.com', 'https://www.linkedin.com/company/grupo-bimbo', {
+        officialSiteSocialHandles: ['grupolucky'],
+      }).linkedin,
+      null,
+    );
+  });
+
+  it('compartir sólo una palabra genérica no es coincidir: «grupo-nutresa» no es «Grupo Mariposa»', () => {
+    assert.equal(found('Grupo Mariposa', 'grupomariposa.com', 'https://www.linkedin.com/company/grupo-nutresa').linkedin, null);
+    assert.equal(found('Industrias Michelin', 'michelin.com.mx', 'https://www.linkedin.com/company/industrias-bachoco').linkedin, null);
+    assert.equal(found('Grupo Mariposa', 'grupomariposa.com', 'https://www.linkedin.com/company/grupo-mariposa').linkedin?.slug, 'grupo-mariposa');
+  });
+
+  it('un usuario de redes demasiado corto o genérico no alcanza', () => {
+    const r = found('Grupo Lucky', 'grupolucky.com', 'https://www.linkedin.com/company/home', {
+      officialSiteSocialHandles: ['home'],
+    });
+    assert.equal(r.linkedin, null);
+  });
+});
+

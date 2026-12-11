@@ -132,13 +132,23 @@ function cleanLinkedInCompanyPage(value: string | null | undefined): string | nu
 export function mapHubSpotCompanyProfile(
   properties: HubSpotCompanyProfileProperties,
   countryNameToCode: (country: string | null) => string | null,
+  /** ENRICH-ACCURACY-1 — nombre canónico de SellUp para un código («CL» → «Chile»). */
+  countryCodeToName: (code: string) => string | null = () => null,
 ): HubSpotCompanyProfileMapping {
   // ACCOUNT-WEB-PRESENCE-1 — ver `cleanLinkedInCompanyPage`.
-  const country = clean(properties.pais) ?? clean(properties.country);
+  const rawCountry = clean(properties.pais) ?? clean(properties.country);
+  // ENRICH-ACCURACY-1 — «CL» o «Rep. Dominicana» en HubSpot quedaban tal cual y no
+  // contaban en los filtros por país: el país se guarda con el nombre de SellUp.
+  const codeFromName =
+    countryNameToCode(rawCountry) ??
+    (rawCountry && /^[A-Za-z]{2}$/.test(rawCountry) && countryCodeToName(rawCountry.toUpperCase())
+      ? rawCountry.toUpperCase()
+      : null);
+  const country = (codeFromName ? countryCodeToName(codeFromName) : null) ?? rawCountry;
   // El código sale del MISMO país que se guarda. `hs_country_code` lo llena HubSpot por su
   // cuenta (su enriquecimiento) y puede contradecir el «País» de UBITS: Sencia quedó con
   // «Colombia» e «IN». Sólo se usa cuando el nombre no está en el mapa o no hay nombre.
-  const countryCode = countryNameToCode(country) ?? cleanCountryCode(properties.hs_country_code);
+  const countryCode = codeFromName ?? cleanCountryCode(properties.hs_country_code);
   const domain = cleanDomain(properties.domain) ?? cleanDomain(properties.website);
   const website = clean(properties.website) ?? (domain ? `https://${domain}` : null);
   // Manda la Macro industria (`industriaespecifica`): es la misma taxonomía de 12 que usa

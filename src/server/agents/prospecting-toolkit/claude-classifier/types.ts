@@ -139,6 +139,8 @@ export type RejectedField = {
    * por qué no aparece en la página. Sólo diagnóstico: nunca se usa como evidencia.
    */
   quote?: string;
+  /** ENRICH-ACCURACY-1 — la dirección rechazada (LinkedIn), sólo para diagnóstico y revisión. */
+  url?: string;
 };
 
 export type ClassifierUsage = {

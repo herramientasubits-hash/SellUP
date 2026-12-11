@@ -73,6 +73,27 @@ export type WebsiteExtractionBatchSummary = {
  *   (delegado a normalizeLinkedInCompanyUrl).
  * - Deduplica por URL normalizada.
  */
+/**
+ * ENRICH-ACCURACY-1 — usuarios de Facebook, Instagram y X que enlaza el sitio
+ * oficial («facebook.com/OasisHotels» → «oasishotels»). Sirven de prueba de marca
+ * para un LinkedIn con el mismo usuario. Sin repetir, en minúsculas.
+ */
+const SOCIAL_HANDLE_RE =
+  /(?:facebook\.com|instagram\.com|twitter\.com|x\.com)\/(?:#!\/)?(?:pg\/)?@?([A-Za-z0-9_.-]{3,60})/gi;
+const NON_HANDLE_PATHS = new Set([
+  'share', 'sharer', 'sharer.php', 'intent', 'home', 'pages', 'profile.php', 'groups', 'watch', 'login',
+  'explore', 'p', 'reel', 'reels', 'stories', 'hashtag', 'tr', 'plugins', 'dialog', 'events', 'i', 'search',
+]);
+
+export function extractSocialHandlesFromHtml(html: string): string[] {
+  const handles = new Set<string>();
+  for (const match of html.matchAll(SOCIAL_HANDLE_RE)) {
+    const handle = match[1].toLowerCase().replace(/[.]+$/, '');
+    if (!NON_HANDLE_PATHS.has(handle)) handles.add(handle);
+  }
+  return [...handles];
+}
+
 export function extractLinkedInCompanyUrlsFromHtml(html: string): string[] {
   if (!html || typeof html !== 'string') return [];
 

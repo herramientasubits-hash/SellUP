@@ -192,6 +192,25 @@ describe('completeAccountProfile — sitio web y LinkedIn', () => {
     assert.equal(second.calls.siteFetch, 0);
   });
 
+  it('guarda el LinkedIn que Claude propuso y no pasó, para revisarlo', async () => {
+    const admin = fakeAdmin(baseAccount({ website: 'https://oasishoteles.com', industry: 'Retail' }));
+    const rec = recorder({
+      claude: {
+        industry: null,
+        linkedin: null,
+        attempted: true,
+        linkedinRejected: { url: 'https://www.linkedin.com/company/oasis-consulting', reason: 'linkedin_slug_name_mismatch' },
+      },
+    });
+    await completeAccountProfile(admin.client, { accountId: ACCOUNT_ID, actorUserId: ACTOR, nowIso: NOW }, rec.deps);
+    const completion = (admin.state.account.metadata as Row).profile_completion as Row;
+    assert.deepEqual(completion.linkedin_rejected, {
+      url: 'https://www.linkedin.com/company/oasis-consulting',
+      reason: 'linkedin_slug_name_mismatch',
+      at: NOW,
+    });
+  });
+
   it('con useClaude: false no consulta a Claude', async () => {
     const admin = fakeAdmin(baseAccount({ website: 'https://alpina.com' }));
     const { deps, calls } = recorder({});
