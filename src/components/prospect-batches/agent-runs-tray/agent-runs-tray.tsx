@@ -46,6 +46,8 @@ import { openAgentRun } from './agent-run-opener';
 import { useRefreshOnFinishedRuns } from './finished-runs';
 import { FirstContactRunRow, useFirstContactLiveStages } from '@/components/first-call/first-contact-run-rows';
 import { FirstContactGlobalPanelHost } from '@/components/first-call/first-contact-global-panel-host';
+import { RescueProgressGlobalHost, RescueRunRow } from '@/components/prospects/rescue-progress-panel';
+import { clearRescueRun, useRescueProgress, useRescueProgressDriver, useRescueRun } from '@/modules/prospect-discards/rescue-run-client';
 import { getFirstContactRunsStore, useFirstContactRuns } from '@/modules/speech/first-contact-runs-client';
 import { ContactSearchRunRow, useContactSearchTicker } from '@/components/contact-enrichment/contact-search-run-rows';
 import {
@@ -267,6 +269,11 @@ export function AgentRunsProcessCenter({ className }: { className?: string }) {
   const firstContactRuns = useFirstContactRuns();
   // Y las búsquedas de contactos con Rumbo (dueña 20-10).
   const contactSearchRuns = useContactSearchRuns();
+  // Y el rescate con IA de descartadas (dueña 10-12). Su avance lo pregunta este centro.
+  const rescueRun = useRescueRun();
+  useRescueProgressDriver(rescueRun);
+  const rescueView = useRescueProgress(rescueRun);
+  const rescueWorking = rescueRun !== null && !(rescueView?.finished ?? false);
   const [open, setOpen] = React.useState(false);
   const [isCollapsed, setIsCollapsed] = React.useState(false);
   const [continuationActive, setContinuationActive] = React.useState(false);
@@ -298,10 +305,11 @@ export function AgentRunsProcessCenter({ className }: { className?: string }) {
   if (bulkSearchActive) counts.running += 1;
   for (const run of firstContactRuns) counts[run.status === 'running' ? 'running' : run.status === 'succeeded' ? 'done' : 'failed'] += 1;
   for (const run of contactSearchRuns) counts[run.status === 'running' ? 'running' : run.status === 'succeeded' ? 'done' : 'failed'] += 1;
+  if (rescueRun) counts[rescueWorking ? 'running' : 'done'] += 1;
   const running = counts.running;
   const finished = counts.done + counts.failed;
   const isEmpty =
-    runs.length === 0 && firstContactRuns.length === 0 && contactSearchRuns.length === 0 && !continuationActive && !bulkSearchVisible;
+    runs.length === 0 && firstContactRuns.length === 0 && contactSearchRuns.length === 0 && !continuationActive && !bulkSearchVisible && !rescueRun;
   const summary = processCenterSummary(counts);
   const store = getAgentRunsStore();
   const router = useRouter();
@@ -348,6 +356,7 @@ export function AgentRunsProcessCenter({ className }: { className?: string }) {
     <>
     {/* «Abrir» una preparación del Agente 3 en curso abre su panel aquí mismo. */}
     <FirstContactGlobalPanelHost />
+    <RescueProgressGlobalHost />
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         render={
@@ -443,6 +452,7 @@ export function AgentRunsProcessCenter({ className }: { className?: string }) {
                 pausedRunSignal={pausedRunSignal}
                 onActiveChange={setContinuationActive}
               />
+              {rescueRun && <RescueRunRow run={rescueRun} view={rescueView} onNavigate={close} />}
               {orderedItems.map((item) => {
                 if ('firstContact' in item) {
                   return (
@@ -493,6 +503,7 @@ export function AgentRunsProcessCenter({ className }: { className?: string }) {
                       store?.dismissFinished();
                       getFirstContactRunsStore()?.dismissFinished();
                       getContactSearchRunsStore()?.dismissFinished();
+                      if (rescueRun && !rescueWorking) clearRescueRun();
                     }}>
                     {AGENT_RUNS_TRAY_COPY.clearFinished}
                   </Button>
