@@ -12,11 +12,13 @@ import {
   type RescuePendingRow,
   type RescueProgressView,
 } from '@/modules/prospect-discards/rescue-progress';
-import { RESCUABLE_DISPOSITION_REASON_CODES, needsDispositionRescue, type RescuableDispositionRow } from './rescue-dispositions';
-import { WEBSITE_SEARCH_REASON_CODES, asWebsiteSearchRow } from './domain-search';
+import { needsDispositionRescue } from './rescue-dispositions';
+import { asWebsiteSearchRow } from './domain-search';
+import { readRescuableDispositionRows } from './rescue-dispositions-read.server';
 import { CLAUDE_RESCUE_METADATA_KEY, RESCUE_STALE_AFTER_MS } from './rescue-patch';
 
-const MAX_ROWS = 2_000;
+/** La API entrega como mucho 1.000 filas por consulta: lo decidido en un rescate cabe de sobra. */
+const MAX_ROWS = 1_000;
 
 function isReviewingNow(evidence: Record<string, unknown> | null, nowMs: number): boolean {
   const rescue = evidence?.[CLAUDE_RESCUE_METADATA_KEY] as { decision?: unknown; started_at?: unknown } | undefined;
@@ -27,19 +29,11 @@ function isReviewingNow(evidence: Record<string, unknown> | null, nowMs: number)
 
 async function readPending(nowMs: number): Promise<RescuePendingRow[]> {
   const domainSearchEnabled = isAgent1ClaudeDomainFinderEnabled();
-  const reasonCodes = domainSearchEnabled
-    ? [...RESCUABLE_DISPOSITION_REASON_CODES, ...WEBSITE_SEARCH_REASON_CODES]
-    : [...RESCUABLE_DISPOSITION_REASON_CODES];
-  const { data, error } = await createSupabaseAdminClient()
-    .from('prospect_discarded_dispositions')
-    .select('id, batch_id, candidate_id, status, name, domain, country_code, industry, reason_code, evidence, round_origin, provider_identifier')
-    .eq('status', 'discarded')
-    .in('reason_code', reasonCodes)
-    .order('created_at', { ascending: false })
-    .limit(MAX_ROWS);
-  if (error) throw new Error(`pending read failed: ${error.message}`);
+  // Por páginas, como el barrido del botón (la API corta en 1.000 filas).
+  const data = await readRescuableDispositionRows();
+  if (!data) throw new Error('pending read failed');
   const out: RescuePendingRow[] = [];
-  for (const raw of (data ?? []) as RescuableDispositionRow[]) {
+  for (const raw of data) {
     const row = asWebsiteSearchRow(raw);
     const reviewing = isReviewingNow(row.evidence, nowMs);
     if (reviewing || needsDispositionRescue(row, nowMs, domainSearchEnabled)) out.push({ batchId: row.batch_id, reviewing });

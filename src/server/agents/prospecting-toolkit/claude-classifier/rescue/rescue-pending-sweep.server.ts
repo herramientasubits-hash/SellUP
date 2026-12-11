@@ -10,8 +10,9 @@
 
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 import { isAgent1ClaudeDomainFinderEnabled, isAgent1ClaudeRescueEnabled } from '@/lib/feature-flags.server';
-import { RESCUABLE_DISPOSITION_REASON_CODES, needsDispositionRescue, type RescuableDispositionRow } from './rescue-dispositions';
-import { WEBSITE_SEARCH_REASON_CODES, asWebsiteSearchRow } from './domain-search';
+import { needsDispositionRescue } from './rescue-dispositions';
+import { asWebsiteSearchRow } from './domain-search';
+import { readRescuableDispositionRows } from './rescue-dispositions-read.server';
 import { RESCUE_CONTINUATION_PATH, rescueContinuationBaseUrl, triggerRescueContinuation } from './rescue-chain.server';
 import { RESCUE_SWEEP_BACKGROUND_WINDOW_MS, shouldContinueSweep, type RescueSweepRequest } from './rescue-sweep-chain';
 import { RESCUE_BATCH_MAX_COST_USD } from './rescue-batch';
@@ -25,9 +26,6 @@ function isFreshInProgress(evidence: Record<string, unknown> | null, nowMs: numb
   const at = Date.parse(rescue.started_at);
   return Number.isFinite(at) && nowMs - at < RESCUE_STALE_AFTER_MS;
 }
-
-/** Tope de filas leídas por pasada. */
-const MAX_ROWS = 2_000;
 
 export type PendingRescueSweep = {
   batches: number;
@@ -50,29 +48,15 @@ export async function schedulePendingDiscardRescues(options: {
   if (!isAgent1ClaudeRescueEnabled()) return null;
   try {
     const domainSearchEnabled = isAgent1ClaudeDomainFinderEnabled();
-    const reasonCodes = domainSearchEnabled
-      ? [...RESCUABLE_DISPOSITION_REASON_CODES, ...WEBSITE_SEARCH_REASON_CODES]
-      : [...RESCUABLE_DISPOSITION_REASON_CODES];
-    let query = createSupabaseAdminClient()
-      .from('prospect_discarded_dispositions')
-      .select('id, batch_id, candidate_id, status, name, domain, country_code, industry, reason_code, evidence, round_origin, provider_identifier')
-      .eq('status', 'discarded')
-      .in('reason_code', reasonCodes)
-      // Lo más reciente primero: con más filas que el tope, lo nuevo no se queda fuera.
-      .order('created_at', { ascending: false })
-      .limit(MAX_ROWS);
-    if (options.sinceHours) {
-      query = query.gte('created_at', new Date(Date.now() - options.sinceHours * 3_600_000).toISOString());
-    }
-    const { data, error } = await query;
-    if (error) {
-      console.error('[claude-rescue] pending sweep read failed:', error.message);
-      return null;
-    }
+    // Dueña 11-12 — por páginas: la API corta en 1.000 filas y dejaba fuera las más viejas.
+    const data = await readRescuableDispositionRows({
+      sinceIso: options.sinceHours ? new Date(Date.now() - options.sinceHours * 3_600_000).toISOString() : undefined,
+    });
+    if (!data) return null;
     const now = Date.now();
     const perBatch = new Map<string, number>();
     const busy = new Set<string>();
-    for (const raw of (data ?? []) as RescuableDispositionRow[]) {
+    for (const raw of data) {
       const row = asWebsiteSearchRow(raw);
       // Revisión 16-11 — una vuelta ya en curso en ese lote: no se lanza otra en paralelo
       // (gastaría el doble y podría pasar del tope de 10).

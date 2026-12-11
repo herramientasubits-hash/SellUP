@@ -22,7 +22,10 @@ describe('rescatar descartadas con IA', () => {
   it('elige las filas con la misma regla del rescate y lanza cada búsqueda en su función', () => {
     assert.match(sweep, /needsDispositionRescue\(row, now, domainSearchEnabled\)/);
     assert.match(sweep, /triggerRescueContinuation\(\{ batchId, continuation: 1, spentUsd: 0, triggeredBy: options\.triggeredBy \}\)/);
-    assert.match(sweep, /\.eq\('status', 'discarded'\)/);
+    // Dueña 11-12 — la consulta vive en el lector por páginas (la API corta en 1.000 filas).
+    const reader = read('src/server/agents/prospecting-toolkit/claude-classifier/rescue/rescue-dispositions-read.server.ts');
+    assert.match(reader, /\.eq\('status', 'discarded'\)/);
+    assert.match(sweep, /readRescuableDispositionRows\(/);
   });
 
   it('🔴 dueña 16-11: el cron diario barre las descartadas de los últimos 3 días sin revisar', () => {
@@ -87,7 +90,8 @@ describe('rescatar descartadas con IA', () => {
     const sweep = read('src/server/agents/prospecting-toolkit/claude-classifier/rescue/rescue-pending-sweep.server.ts');
     assert.match(sweep, /for \(const batchId of busy\) perBatch\.delete\(batchId\);/);
     assert.match(sweep, /spent >= RESCUE_BATCH_MAX_COST_USD\) perBatch\.delete\(batchId\)/);
-    assert.match(sweep, /\.order\('created_at', \{ ascending: false \}\)/);
+    const reader = read('src/server/agents/prospecting-toolkit/claude-classifier/rescue/rescue-dispositions-read.server.ts');
+    assert.match(reader, /\.order\('created_at', \{ ascending: false \}\)/);
   });
 
   it('🔴 revisión 16-11: sin poder contar la búsqueda con tope, no hay lugar', () => {
