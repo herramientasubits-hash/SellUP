@@ -111,13 +111,20 @@ function withinRetryWindow(raw: unknown, nowMs: number): boolean {
   return Number.isFinite(at) && nowMs - at < CLAUDE_RETRY_AFTER_MS;
 }
 
+/** ENRICH-ACCURACY-1 — el LinkedIn que se propuso y no pasó las reglas, para revisarlo. */
+export interface RejectedLinkedIn {
+  url: string;
+  reason: string;
+}
+
 export interface ClaudeProfileOutcome {
   industry: string | null;
   linkedin: VerifiedLinkedInCompany | null;
   attempted: boolean;
+  linkedinRejected?: RejectedLinkedIn | null;
 }
 
-const NO_CLAUDE: ClaudeProfileOutcome = { industry: null, linkedin: null, attempted: false };
+const NO_CLAUDE: ClaudeProfileOutcome = { industry: null, linkedin: null, attempted: false, linkedinRejected: null };
 
 /** Una sola consulta a Claude (lee el sitio oficial): industria y LinkedIn verificado. */
 async function classifyWithClaude(
@@ -175,7 +182,13 @@ async function classifyWithClaude(
 
   // Sólo una macro del catálogo vigente: lo demás no se escribe en ningún lado.
   const macro = result.sector ? resolveMacroIndustryByDisplayName(result.sector.industryName) : null;
-  return { industry: macro?.displayName ?? null, linkedin: result.linkedin ?? null, attempted: true };
+  const rejected = result.rejected.find((entry) => entry.field === 'linkedin' && entry.url);
+  return {
+    industry: macro?.displayName ?? null,
+    linkedin: result.linkedin ?? null,
+    attempted: true,
+    linkedinRejected: rejected?.url ? { url: rejected.url, reason: rejected.reason } : null,
+  };
 }
 
 interface HubSpotClues {
@@ -352,6 +365,7 @@ export async function completeAccountProfile(
   const needsIndustry = missing.includes('industry') && !patch.industry;
   const needsLinkedIn = webMissing.includes('linkedin') && !linkedin;
   let claudeAttempted = false;
+  let linkedinRejected: RejectedLinkedIn | null = null;
   if ((needsIndustry || needsLinkedIn) && input.useClaude !== false && !recentClaudeAttempt(account.metadata, Date.now())) {
     const code = patch.country_code ?? account.country_code;
     const name = patch.country ?? cleanCountryLabel(account.country);
@@ -363,6 +377,9 @@ export async function completeAccountProfile(
     }
     if (needsLinkedIn && outcome.linkedin) {
       linkedin = pickVerifiedLinkedIn({ ...linkedinBase, hubspotValue: null, siteLinks: [], claude: outcome.linkedin });
+      if (!linkedin) linkedinRejected = { url: outcome.linkedin.url, reason: 'linkedin_auto_generated_page' };
+    } else if (needsLinkedIn) {
+      linkedinRejected = outcome.linkedinRejected ?? null;
     }
   }
   const linkedinSource: LinkedInSource | null = linkedin?.source ?? null;
@@ -398,6 +415,8 @@ export async function completeAccountProfile(
           linkedin_source: linkedinSource ?? previous.linkedin_source ?? null,
           ...(claudeAttempted ? { claude_attempted_at: input.nowIso } : {}),
           ...(siteLinksChecked ? { site_links_checked_at: input.nowIso } : {}),
+          // Lo que se propuso y no pasó: sirve para revisar el caso y, más adelante, confirmarlo a mano.
+          ...(linkedinRejected && !linkedin ? { linkedin_rejected: { ...linkedinRejected, at: input.nowIso } } : {}),
         },
       },
     })

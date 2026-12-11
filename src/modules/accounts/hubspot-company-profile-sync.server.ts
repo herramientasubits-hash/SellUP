@@ -8,6 +8,7 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getHubSpotCompanyProfileById } from '@/server/integrations/hubspot-company-search';
+import { getCountryNameFromCode } from '@/server/integrations/hubspot-company-create';
 import { mapCountryToCode } from '@/server/agents/contact-enrichment-toolkit/company-resolver-core';
 import {
   HUBSPOT_COMPANY_PROFILE_PROPERTIES,
@@ -59,7 +60,7 @@ export async function loadHubSpotAccountProfile(
 ): Promise<HubSpotAccountProfileLoad> {
   const result = await getHubSpotCompanyProfileById(hubspotCompanyId, HUBSPOT_COMPANY_PROFILE_PROPERTIES);
   if (result.status !== 'found') return result;
-  const mapping = mapHubSpotCompanyProfile(result.properties, mapCountryToCode);
+  const mapping = mapHubSpotCompanyProfile(result.properties, mapCountryToCode, getCountryNameFromCode);
   const hubspotOwnerUserId = await findActiveInternalUserIdByEmail(admin, mapping.hubspotOwnerEmail);
   return { status: 'found', mapping, hubspotOwnerUserId };
 }

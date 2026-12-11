@@ -27,7 +27,7 @@ import {
   verifySubmission,
 } from './evidence-verifier';
 import { normalizeDomain } from '../normalization';
-import { extractLinkedInCompanyUrlsFromHtml } from '../linkedin-website-social-extractor';
+import { extractLinkedInCompanyUrlsFromHtml, extractSocialHandlesFromHtml } from '../linkedin-website-social-extractor';
 import { linkedInCompanyUrlsFromEvidence, verifyLinkedInCompany } from './linkedin-verifier';
 import { extractVisibleText } from './page-text';
 import {
@@ -226,6 +226,7 @@ export async function classifyCompany(
   // LinkedIn: sólo con fuente (enlace en el sitio oficial o resultado de búsqueda con slug coincidente).
   const linkedinInput = {
     officialSiteLinks: page.html ? extractLinkedInCompanyUrlsFromHtml(page.html) : [],
+    officialSiteSocialHandles: page.html ? extractSocialHandlesFromHtml(page.html) : [],
     searchResultUrls: extractSearchResultUrls(conversation.content),
     companyName: params.company.name,
     companyDomain: normalizeDomain(website),

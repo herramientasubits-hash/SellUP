@@ -60,6 +60,20 @@ describe('mapHubSpotCompanyProfile', () => {
     );
   });
 
+  it('guarda el país con el nombre de SellUp: «CL» → Chile, «Rep. Dominicana» → República Dominicana', () => {
+    const names: Record<string, string> = { CL: 'Chile', DO: 'República Dominicana', CO: 'Colombia' };
+    const nameToCode = (country: string | null): string | null =>
+      country === 'Rep. Dominicana' ? 'DO' : country === 'Colombia' ? 'CO' : null;
+    const codeToName = (code: string): string | null => names[code] ?? null;
+    const cl = mapHubSpotCompanyProfile({ pais: 'CL' }, nameToCode, codeToName);
+    assert.equal(cl.fields.country, 'Chile');
+    assert.equal(cl.fields.country_code, 'CL');
+    assert.equal(mapHubSpotCompanyProfile({ pais: 'Rep. Dominicana' }, nameToCode, codeToName).fields.country, 'República Dominicana');
+    // Un país que SellUp no conoce queda como vino, y el código de HubSpot no lo reemplaza.
+    const other = mapHubSpotCompanyProfile({ pais: 'China', hs_country_code: 'MX' }, nameToCode, codeToName);
+    assert.equal(other.fields.country, 'China');
+  });
+
   it('sólo acepta la macro industria del catálogo de 12, nunca un valor libre', () => {
     const mapped = mapHubSpotCompanyProfile({ industriaespecifica: 'Cosas varias' }, toCode);
     assert.equal(mapped.fields.industry, null);
