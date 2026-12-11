@@ -16,6 +16,7 @@ import {
 } from '@/modules/contact-enrichment/phone-reveal-recovery-cron-core';
 import { isAgent1ClaudeRescueEnabled } from '@/lib/feature-flags.server';
 import { parseRescueContinuationRequest } from '@/server/agents/prospecting-toolkit/claude-classifier/rescue/rescue-chain';
+import { parseRescueSweepRequest } from '@/server/agents/prospecting-toolkit/claude-classifier/rescue/rescue-sweep-chain';
 import { computeBackgroundRescueDeadlineMs } from '@/server/agents/prospecting-toolkit/claude-classifier/rescue/rescue-time-budget';
 
 export const dynamic = 'force-dynamic';
@@ -41,6 +42,18 @@ export async function POST(request: NextRequest) {
   } catch {
     return NextResponse.json({ error: 'Cuerpo inválido' }, { status: 400 });
   }
+  // Dueña 11-12 — una ronda del barrido de «Rescatar con IA» (una sola pulsada, rondas internas).
+  const sweep = parseRescueSweepRequest(body);
+  if (sweep) {
+    after(async () => {
+      const { runRescueSweepRound } = await import(
+        '@/server/agents/prospecting-toolkit/claude-classifier/rescue/rescue-pending-sweep.server'
+      );
+      await runRescueSweepRound({ round: sweep.round, triggeredBy: sweep.triggeredBy });
+    });
+    return NextResponse.json({ accepted: true, sweepRound: sweep.round }, { status: 202 });
+  }
+
   const parsed = parseRescueContinuationRequest(body);
   if (parsed === null) return NextResponse.json({ error: 'Cuerpo inválido' }, { status: 400 });
 
