@@ -6,11 +6,14 @@
 //
 // Regla comercial 04-12: guarda quién trabajó la empresa en los últimos 3 meses y, SÓLO con
 // `ENABLE_ACCOUNT_OWNER_FROM_ACTIVITY` encendida, le pasa el responsable a esa persona.
+// HUBSPOT-OWNER-GUARD-1 (dueña 11-12, caso Coppel): y SÓLO si la empresa está libre en
+// HubSpot. Si es de una persona activa, la actividad de otro nunca se la quita.
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { buildAccountFillPatch } from './hubspot-company-profile-mapping';
 import {
   ACCOUNT_PROFILE_SNAPSHOT_SELECT,
+  insertOwnerChangeAudit,
   loadHubSpotAccountProfile,
   type AccountProfileSnapshot,
 } from './hubspot-company-profile-sync.server';
@@ -52,6 +55,7 @@ export async function refreshAccountFromHubSpotIfStale(
     currentOwnerId: account.owner_id,
     activity: activityOwner ? { hubspotOwnerId: activityOwner.hubspot_owner_id, count: activityOwner.count, total: activityOwner.total, lastActivityAt: activityOwner.last_activity_at } : null,
     activityOwnerUserId: activityOwner?.sellup_user_id ?? null,
+    ownership: load.ownership,
   });
   const newOwnerId = ownerChange.change && isAccountOwnerFromActivityEnabled() ? ownerChange.ownerId : null;
   const previous =
@@ -89,6 +93,13 @@ export async function refreshAccountFromHubSpotIfStale(
     return { filled: [], status: 'unavailable' };
   }
   if (newOwnerId) {
+    await insertOwnerChangeAudit(admin, {
+      accountId: input.accountId,
+      actorUserId: null,
+      from: account.owner_id,
+      to: newOwnerId,
+      source: 'recent_activity',
+    });
     console.info('[account-hubspot-refresh] responsable por actividad reciente', { accountId: input.accountId, from: account.owner_id, to: newOwnerId });
   }
   return { filled, status: filled.length > 0 || newOwnerId ? 'filled' : 'unchanged' };

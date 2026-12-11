@@ -7,7 +7,12 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { HubSpotAccountResolutionDeps } from '@/modules/contact-enrichment/hubspot-account-resolver';
-import { syncAccountFromHubSpotProfile } from '@/modules/accounts/hubspot-company-profile-sync.server';
+import {
+  insertOwnerChangeAudit,
+  loadHubSpotCompanyOwnership,
+  syncAccountFromHubSpotProfile,
+} from '@/modules/accounts/hubspot-company-profile-sync.server';
+import { decideAllowedAccountOwner, describeHubSpotOwnerBlock } from '@/modules/accounts/hubspot-owner-guard';
 import { scheduleAccountOfficialEnrichment } from '@/modules/accounts/account-official-enrichment.server';
 import { scheduleAccountProfileCompletion } from '@/modules/accounts/account-profile-completion.server';
 import { requireOwnerForCreate } from '@/lib/ownership/resolve-owner-for-create';
@@ -85,6 +90,21 @@ export function buildHubSpotAccountResolutionDeps(
         : null;
     },
     createAccount: async (input) => {
+      // HUBSPOT-OWNER-GUARD-1 (dueña 11-12) — una empresa de HubSpot que no está libre nace
+      // a nombre de su dueño en HubSpot, nunca de quien busca. Si ese dueño no usa SellUp o
+      // HubSpot no responde, no se crea: quien busca no se la queda.
+      const proposedOwnerId = searcherUserId ?? internalUserId;
+      let allowedOwnerId = proposedOwnerId;
+      if (input.hubspot_company_id) {
+        const ownership = await loadHubSpotCompanyOwnership(admin, input.hubspot_company_id);
+        const allowed = decideAllowedAccountOwner(ownership, proposedOwnerId);
+        if (!allowed.ok) return { error: describeHubSpotOwnerBlock(input.name, ownership) };
+        allowedOwnerId = allowed.ownerId;
+      }
+      const ownerId = requireOwnerForCreate(
+        { chosenOwnerId: allowedOwnerId, actorUserId: internalUserId },
+        'la empresa',
+      );
       const { data, error } = await admin
         .from('accounts')
         .insert({
@@ -115,11 +135,9 @@ export function buildHubSpotAccountResolutionDeps(
               ...(fromApproval ? { applied_on_candidate_approval: true } : {}),
             },
           },
-          // ALWAYS-OWNER-ON-CREATE-1 — quien buscó los contactos; si no, quien actúa.
-          owner_id: requireOwnerForCreate(
-            { chosenOwnerId: searcherUserId, actorUserId: internalUserId },
-            'la empresa',
-          ),
+          // ALWAYS-OWNER-ON-CREATE-1 — quien buscó los contactos (si no, quien actúa), salvo que
+          // la empresa sea de una persona en HubSpot: entonces, esa persona.
+          owner_id: ownerId,
           created_by: internalUserId,
           updated_by: internalUserId,
         })
@@ -130,10 +148,32 @@ export function buildHubSpotAccountResolutionDeps(
       return { id: data.id as string };
     },
     linkHubspotId: async (accountId, hubspotId) => {
+      // HUBSPOT-OWNER-GUARD-1 — al vincular una empresa de SellUp (hallada por dominio) a una
+      // ficha de HubSpot que es de una persona y no está libre, queda a nombre de ese dueño.
+      const [{ data: current }, ownership] = await Promise.all([
+        admin.from('accounts').select('owner_id').eq('id', accountId).maybeSingle(),
+        loadHubSpotCompanyOwnership(admin, hubspotId),
+      ]);
+      const currentOwnerId = (current?.owner_id as string | null | undefined) ?? null;
+      const hubspotOwnerId = ownership.kind === 'person' ? ownership.ownerUserId : null;
+      const moveToHubSpotOwner = hubspotOwnerId !== null && hubspotOwnerId !== currentOwnerId;
       await admin
         .from('accounts')
-        .update({ hubspot_company_id: hubspotId, updated_by: internalUserId })
+        .update({
+          hubspot_company_id: hubspotId,
+          updated_by: internalUserId,
+          ...(moveToHubSpotOwner ? { owner_id: hubspotOwnerId } : {}),
+        })
         .eq('id', accountId);
+      if (moveToHubSpotOwner) {
+        await insertOwnerChangeAudit(admin, {
+          accountId,
+          actorUserId: internalUserId,
+          from: currentOwnerId,
+          to: hubspotOwnerId,
+          source: 'hubspot_owner_on_link',
+        });
+      }
     },
     completeAccount: async (accountId, hubspotId) => {
       await syncAccountFromHubSpotProfile(admin, {

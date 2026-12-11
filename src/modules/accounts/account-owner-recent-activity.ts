@@ -4,8 +4,14 @@
  * empresa en HubSpot (llamadas, reuniones, correos, notas) es de OTRA persona, la empresa
  * es de quien está trabajándola.
  *
+ * HUBSPOT-OWNER-GUARD-1 (dueña 11-12, caso Coppel): sólo vale para empresas LIBRES (o sin una
+ * persona como dueña). Si en HubSpot es de una persona activa y no está libre, manda ese dueño:
+ * la actividad de otro nunca se la quita.
+ *
  * Núcleo puro: recibe la actividad ya leída y decide. No lee ni escribe nada.
  */
+
+import { canAssignHubSpotCompanyTo, type HubSpotCompanyOwnership } from './hubspot-owner-guard';
 
 export const RECENT_ACTIVITY_OWNER_DAYS = 90;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -67,20 +73,26 @@ export function decideRecentActivityOwner(
 }
 
 export type ActivityOwnerChange =
-  | { change: false; reason: 'no_activity' | 'same_owner' | 'not_sellup_user' }
+  | { change: false; reason: 'no_activity' | 'same_owner' | 'not_sellup_user' | 'not_free' }
   | { change: true; ownerId: string };
 
 /**
  * ¿Hay que cambiar el responsable de SellUp? Sólo si quien trabajó la empresa es un usuario
- * ACTIVO de SellUp (`activityOwnerUserId`) y no es ya el responsable.
+ * ACTIVO de SellUp (`activityOwnerUserId`), no es ya el responsable y la empresa puede pasar a
+ * esa persona (`ownership`: libre, o es su dueño en HubSpot). Sin `ownership` (no se pudo
+ * comprobar HubSpot) no cambia nada.
  */
 export function decideActivityOwnerChange(input: {
   currentOwnerId: string | null;
   activity: RecentActivityOwner | null;
   activityOwnerUserId: string | null;
+  ownership: HubSpotCompanyOwnership | null;
 }): ActivityOwnerChange {
   if (!input.activity) return { change: false, reason: 'no_activity' };
   if (!input.activityOwnerUserId) return { change: false, reason: 'not_sellup_user' };
   if (input.activityOwnerUserId === input.currentOwnerId) return { change: false, reason: 'same_owner' };
+  if (!input.ownership || !canAssignHubSpotCompanyTo(input.ownership, input.activityOwnerUserId)) {
+    return { change: false, reason: 'not_free' };
+  }
   return { change: true, ownerId: input.activityOwnerUserId };
 }

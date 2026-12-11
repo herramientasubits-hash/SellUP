@@ -131,8 +131,11 @@ export interface MergeFollowUpInput {
   sellup: { linkedinUrl: string | null; jobTitle: string | null };
   /** Propietario de HubSpot de quien confirma (null si no se encontró). */
   actorOwnerId: string | null;
-  /** El contacto fusionado, leído de HubSpot. */
-  merged: { properties: HubSpotExistingContactProperties; ownerId: string | null } | null;
+  /**
+   * El contacto fusionado, leído de HubSpot. `ownerTakeable` (HUBSPOT-OWNER-GUARD-1): su dueño
+   * es una bolsa o una persona desactivada. Sin el dato, un dueño que ya existe no se toca.
+   */
+  merged: { properties: HubSpotExistingContactProperties; ownerId: string | null; ownerTakeable?: boolean } | null;
   /** Números vivos del contacto en SellUp (colección oficial, principal primero). */
   sellupPhones: readonly RevealedPhoneForHubSpot[];
 }
@@ -158,8 +161,12 @@ export function planMergeFollowUp(input: MergeFollowUpInput): MergeFollowUpPlan 
   const title = clean(input.sellup.jobTitle);
   if (title && clean(props.jobtitle ?? null)?.toLowerCase() !== title.toLowerCase()) replace.jobtitle = title;
 
+  // HUBSPOT-OWNER-GUARD-1 (dueña 11-12) — quien confirma queda de dueño SÓLO si el contacto no
+  // tiene dueño, o es de una bolsa / de alguien desactivado. Nunca encima de un vendedor activo.
   const owner = clean(input.actorOwnerId);
-  if (owner && clean(input.merged?.ownerId ?? null) !== owner) replace.hubspot_owner_id = owner;
+  const mergedOwner = clean(input.merged?.ownerId ?? null);
+  const ownerFree = input.merged !== null && (mergedOwner === null || input.merged.ownerTakeable === true);
+  if (owner && mergedOwner !== owner && ownerFree) replace.hubspot_owner_id = owner;
 
   // Sin poder leer el contacto fusionado no se afirma qué campos están vacíos: no viaja ningún
   // teléfono (fail closed, igual que el completado de vacíos).

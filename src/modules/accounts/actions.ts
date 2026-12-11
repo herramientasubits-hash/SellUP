@@ -1,5 +1,6 @@
 'use server';
 
+import { checkAccountsAssignableTo } from './account-owner-assign-guard.server';
 import { createClient } from '@/lib/supabase/server';
 import { redirect } from 'next/navigation';
 import { isCurrentUserAdmin } from '@/modules/access/actions';
@@ -113,9 +114,9 @@ async function requireActiveUser(): Promise<{ internalUserId: string }> {
 // ============================================================
 
 // Columns on `accounts` that attribute a row to an internal user. A non-admin
-// sees an account when they (or someone in their scope) either own it or
-// created it.
-const ACCOUNT_OWNER_COLUMNS = ['owner_id', 'created_by'] as const;
+// sees an account when they (or someone in their scope) own it.
+// HUBSPOT-OWNER-GUARD-1 (dueña 11-12): haber CREADO la empresa ya no da acceso; sólo ser su responsable (o tener al responsable en tu alcance).
+const ACCOUNT_OWNER_COLUMNS = ['owner_id'] as const;
 
 /**
  * Resolve the internal_users.ids whose accounts the current user may see.
@@ -456,8 +457,8 @@ export async function getAccountById(id: string): Promise<AccountWithOwner | nul
     const allowed = new Set(scopeIds);
     const acct = data as unknown as AccountWithOwner;
     const ownerInScope = acct.owner_id != null && allowed.has(acct.owner_id);
-    const creatorInScope = acct.created_by != null && allowed.has(acct.created_by);
-    if (!ownerInScope && !creatorInScope) return null;
+    // HUBSPOT-OWNER-GUARD-1 — haber creado la empresa ya no da acceso.
+    if (!ownerInScope) return null;
   }
 
   // Responsable y creador por el directorio, DESPUÉS del alcance (la RLS no deja
@@ -700,6 +701,13 @@ export async function updateAccount(
     const assigner = await loadAssignmentActor();
     const check = assigner ? await loadAssignmentTarget(assigner, input.owner_id) : null;
     if (!check?.ok) return { success: false, error: check?.error ?? 'Tu sesión no está activa. Vuelve a entrar.' };
+    // HUBSPOT-OWNER-GUARD-1 — si en HubSpot es de una persona y no está libre, sólo a esa persona.
+    const hubspotGuard = await checkAccountsAssignableTo(
+      createSupabaseAdminClient(),
+      [{ id, name: current.name ?? null, hubspot_company_id: current.hubspot_company_id ?? null }],
+      input.owner_id,
+    );
+    if (hubspotGuard.blocked.length > 0) return { success: false, error: hubspotGuard.blocked[0].message };
   }
   const statusChanged =
     input.pipeline_status !== undefined && input.pipeline_status !== current.pipeline_status;
@@ -1062,12 +1070,11 @@ async function allAccountsInScope(ids: string[]): Promise<boolean> {
   if (scopeIds === null) return true;
   const { data, error } = await createSupabaseAdminClient()
     .from('accounts')
-    .select('id, owner_id, created_by')
+    .select('id, owner_id')
     .in('id', ids);
   if (error || !data || data.length !== ids.length) return false;
-  return (data as Array<{ owner_id: string | null; created_by: string | null }>).every((row) =>
-    anyInScope(scopeIds, [row.owner_id, row.created_by]),
-  );
+  // HUBSPOT-OWNER-GUARD-1 — sólo el responsable (haber creado la empresa ya no da acceso).
+  return (data as Array<{ owner_id: string | null }>).every((row) => anyInScope(scopeIds, [row.owner_id]));
 }
 
 /**
@@ -1187,7 +1194,7 @@ export async function assignAccountsToUser(
 
   const { data: rows, error: loadError } = await supabase
     .from('accounts')
-    .select('id, name, owner_id, created_by')
+    .select('id, name, owner_id, hubspot_company_id')
     .in('id', request.ids)
     .is('archived_at', null);
   if (loadError) return { success: false, error: loadError.message };
@@ -1197,8 +1204,8 @@ export async function assignAccountsToUser(
   const visible = (rows ?? []).filter(
     (row) =>
       allowed === null ||
-      (row.owner_id != null && allowed.has(row.owner_id as string)) ||
-      (row.created_by != null && allowed.has(row.created_by as string)),
+      // HUBSPOT-OWNER-GUARD-1 — sólo el responsable (haber creado la empresa ya no da acceso).
+      (row.owner_id != null && allowed.has(row.owner_id as string)),
   );
 
   const { toChange, alreadyOwned } = partitionByCurrentOwner(
@@ -1210,21 +1217,42 @@ export async function assignAccountsToUser(
     target.id,
   );
 
+  // HUBSPOT-OWNER-GUARD-1 — las que en HubSpot son de otra persona (y no están libres) no se
+  // reasignan; si ninguna se pudo, se dice por qué.
+  const hubspotGuard = await checkAccountsAssignableTo(
+    createSupabaseAdminClient(),
+    toChange.map((row) => {
+      const source = visible.find((v) => v.id === row.id);
+      return { id: row.id, name: row.name, hubspot_company_id: (source?.hubspot_company_id as string | null) ?? null };
+    }),
+    target.id,
+  );
+  if (toChange.length > 0 && hubspotGuard.allowedIds.size === 0) {
+    return {
+      success: false,
+      error:
+        hubspotGuard.blocked.length === 1
+          ? hubspotGuard.blocked[0].message
+          : `Ninguna se reasignó: ${hubspotGuard.blocked.length} empresas son de otra persona en HubSpot y no están libres (o no se pudo comprobar).`,
+    };
+  }
+  const assignable = toChange.filter((row) => hubspotGuard.allowedIds.has(row.id));
+
   let changed: typeof toChange = [];
-  if (toChange.length > 0) {
+  if (assignable.length > 0) {
     // Migración 166: reasignar a alguien de fuera saca la empresa del alcance de quien
     // asigna, y con la sesión Postgres lo rechaza. El alcance ya se filtró arriba
     // (`visible`) y la regla de a quién se puede asignar también (`loadAssignmentTarget`).
     const { data: updated, error: updateError } = await createSupabaseAdminClient()
       .from('accounts')
       .update({ owner_id: target.id, updated_by: internalUserId })
-      .in('id', toChange.map((row) => row.id))
+      .in('id', assignable.map((row) => row.id))
       .is('archived_at', null)
       .select('id');
     if (updateError) return { success: false, error: updateError.message };
 
     const updatedIds = new Set((updated ?? []).map((row) => row.id as string));
-    changed = toChange.filter((row) => updatedIds.has(row.id));
+    changed = assignable.filter((row) => updatedIds.has(row.id));
 
     if (changed.length > 0) {
       const { error: auditError } = await supabase.from('account_audit').insert(

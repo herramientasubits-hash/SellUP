@@ -65,16 +65,38 @@ describe('decideRecentActivityOwner', () => {
 describe('decideActivityOwnerChange', () => {
   const activity = { hubspotOwnerId: '111', count: 3, total: 4, lastActivityAt: daysAgo(2) };
 
-  it('cambia el responsable cuando quien trabajó es otro usuario activo de SellUp', () => {
+  const open = { kind: 'open', reason: 'recycled' } as const;
+  const chantal = { kind: 'person', hubspotOwnerId: '999', ownerEmail: 'croldan@ubits.co', ownerUserId: 'u-chantal' } as const;
+
+  it('empresa libre: cambia el responsable a quien la trabajó si es usuario activo de SellUp', () => {
     assert.deepEqual(
-      decideActivityOwnerChange({ currentOwnerId: 'u-hubspot', activity, activityOwnerUserId: 'u-activity' }),
+      decideActivityOwnerChange({ currentOwnerId: 'u-hubspot', activity, activityOwnerUserId: 'u-activity', ownership: open }),
       { change: true, ownerId: 'u-activity' },
     );
   });
 
+  // HUBSPOT-OWNER-GUARD-1 — caso Coppel: dueña activa en HubSpot y no libre.
+  it('empresa de una persona en HubSpot (no libre): la actividad de otro nunca se la quita', () => {
+    assert.deepEqual(
+      decideActivityOwnerChange({ currentOwnerId: 'u-chantal', activity, activityOwnerUserId: 'u-jl', ownership: chantal }),
+      { change: false, reason: 'not_free' },
+    );
+  });
+
+  it('sin poder comprobar HubSpot, no cambia nada', () => {
+    assert.deepEqual(
+      decideActivityOwnerChange({ currentOwnerId: 'u1', activity, activityOwnerUserId: 'u2', ownership: null }),
+      { change: false, reason: 'not_free' },
+    );
+    assert.deepEqual(
+      decideActivityOwnerChange({ currentOwnerId: 'u1', activity, activityOwnerUserId: 'u2', ownership: { kind: 'unknown', reason: 'x' } }),
+      { change: false, reason: 'not_free' },
+    );
+  });
+
   it('no cambia si ya es el responsable, si no usa SellUp o si no hubo actividad', () => {
-    assert.deepEqual(decideActivityOwnerChange({ currentOwnerId: 'u1', activity, activityOwnerUserId: 'u1' }), { change: false, reason: 'same_owner' });
-    assert.deepEqual(decideActivityOwnerChange({ currentOwnerId: 'u1', activity, activityOwnerUserId: null }), { change: false, reason: 'not_sellup_user' });
-    assert.deepEqual(decideActivityOwnerChange({ currentOwnerId: 'u1', activity: null, activityOwnerUserId: 'u2' }), { change: false, reason: 'no_activity' });
+    assert.deepEqual(decideActivityOwnerChange({ currentOwnerId: 'u1', activity, activityOwnerUserId: 'u1', ownership: open }), { change: false, reason: 'same_owner' });
+    assert.deepEqual(decideActivityOwnerChange({ currentOwnerId: 'u1', activity, activityOwnerUserId: null, ownership: open }), { change: false, reason: 'not_sellup_user' });
+    assert.deepEqual(decideActivityOwnerChange({ currentOwnerId: 'u1', activity: null, activityOwnerUserId: 'u2', ownership: open }), { change: false, reason: 'no_activity' });
   });
 });

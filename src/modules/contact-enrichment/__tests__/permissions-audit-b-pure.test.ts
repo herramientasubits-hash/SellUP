@@ -40,10 +40,8 @@ describe('Por revisar — lista y acceso por id con la misma regla', () => {
     assert.deepEqual([...CANDIDATE_SCOPE_BRANCHES], ['triggered_by', 'account']);
     assert.match(candidateRunEmbedForBranch('triggered_by'), /contact_enrichment_runs!inner/);
     assert.match(candidateRunEmbedForBranch('account'), /account:accounts!inner \( owner_id, created_by \)/);
-    assert.equal(
-      candidateAccountScopeOrClause(['u1', 'u2']),
-      'owner_id.in.(u1,u2),created_by.in.(u1,u2)',
-    );
+    // HUBSPOT-OWNER-GUARD-1 — sólo el responsable de la empresa.
+    assert.equal(candidateAccountScopeOrClause(['u1', 'u2']), 'owner_id.in.(u1,u2)');
   });
 
   it('lo que la lista une es exactamente lo que el acceso por id deja ver', () => {
@@ -51,9 +49,12 @@ describe('Por revisar — lista y acceso por id con la misma regla', () => {
     const byTrigger = { triggered_by: 'u-vendedor', account_owner_id: 'u-otro', account_created_by: null };
     const byAccount = { triggered_by: 'u-otro', account_owner_id: 'u-lider', account_created_by: null };
     const neither = { triggered_by: 'u-otro', account_owner_id: 'u-otro', account_created_by: 'u-otro' };
+    // HUBSPOT-OWNER-GUARD-1 — haber creado la empresa ya no da acceso.
+    const onlyCreated = { triggered_by: 'u-otro', account_owner_id: 'u-otro', account_created_by: 'u-vendedor' };
     assert.equal(isContactRunInScope(byTrigger, scope), true);
     assert.equal(isContactRunInScope(byAccount, scope), true);
     assert.equal(isContactRunInScope(neither, scope), false);
+    assert.equal(isContactRunInScope(onlyCreated, scope), false);
   });
 
   it('unir las ramas no repite candidatos, ordena y respeta el tope', () => {
@@ -95,11 +96,12 @@ describe('Buscar contactos — selector de empresa sólo con cuentas del alcance
   };
   const OTHER_TEAM: SellUpAccountMatch = { ...MINE, id: 'acc-other', name: 'Acme Dos', owner_id: 'u-otro', created_by: 'u-otro' };
 
-  it('regla: responsable o creador en el alcance; null = sin filtro', () => {
+  it('regla: responsable en el alcance (crearla no basta); null = sin filtro', () => {
     assert.equal(isSellUpMatchInScope(MINE, ['u-yo']), true);
     assert.equal(isSellUpMatchInScope(OTHER_TEAM, ['u-yo']), false);
     assert.equal(isSellUpMatchInScope(OTHER_TEAM, null), true);
-    assert.equal(isSellUpMatchInScope({ owner_id: null, created_by: 'u-yo' }, ['u-yo']), true);
+    assert.equal(isSellUpMatchInScope({ owner_id: null, created_by: 'u-yo' }, ['u-yo']), false);
+    assert.equal(isSellUpMatchInScope({ owner_id: 'u-otro', created_by: 'u-yo' }, ['u-yo']), false);
   });
 
   it('una cuenta de otro equipo no se ofrece; HubSpot sigue apareciendo', async () => {

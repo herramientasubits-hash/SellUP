@@ -30,9 +30,10 @@ describe('isContactAccountInScope', () => {
     );
   });
 
-  it('ve los contactos de empresas que son suyas o que creó', () => {
+  // HUBSPOT-OWNER-GUARD-1 (dueña 11-12, caso Coppel) — haber creado la empresa ya no da acceso.
+  it('ve los contactos de empresas que son suyas; no los de las que creó y son de otro', () => {
     assert.equal(isContactAccountInScope({ owner_id: ME, created_by: STRANGER }, [ME]), true);
-    assert.equal(isContactAccountInScope({ owner_id: STRANGER, created_by: ME }, [ME]), true);
+    assert.equal(isContactAccountInScope({ owner_id: STRANGER, created_by: ME }, [ME]), false);
   });
 
   it('un líder ve los contactos de empresas de su equipo', () => {
@@ -50,10 +51,10 @@ describe('isContactAccountInScope', () => {
 });
 
 describe('contactAccountScopeOrClause', () => {
-  it('filtra por dueño o creador de la empresa', () => {
+  it('filtra por el responsable de la empresa', () => {
     assert.equal(
       contactAccountScopeOrClause([ME, TEAMMATE]),
-      `owner_id.in.(${ME},${TEAMMATE}),created_by.in.(${ME},${TEAMMATE})`,
+      `owner_id.in.(${ME},${TEAMMATE})`,
     );
   });
 });
