@@ -255,7 +255,12 @@ test('an exact domain match short-circuits before the tax tier (documented canon
     tax_identifier: null,
   };
 
-  respondWith = (decoded) => (decoded.includes('domain=eq.quimiolab.com.co') ? [DOMAIN_ACCOUNT] : []);
+  // FEEDBACK 11-12 — el nivel de dominio pide en UNA consulta el dominio exacto, `www.`,
+  // subdominios y dominios adicionales: `or=(domain.eq.X,…)`.
+  respondWith = (decoded) =>
+    decoded.includes('domain.eq.quimiolab.com.co') || decoded.includes('domain=eq.quimiolab.com.co')
+      ? [DOMAIN_ACCOUNT]
+      : [];
 
   const outcome = await runSeam();
 

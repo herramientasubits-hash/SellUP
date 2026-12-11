@@ -72,6 +72,7 @@
  */
 
 import type { DuplicateMatch } from './types';
+import { stripServiceSubdomain } from './service-subdomain';
 
 // ─── Ejes de identidad ────────────────────────────────────────────────────────
 
@@ -156,7 +157,8 @@ export function normalizeIdentityDomain(value: string | null | undefined): strin
   const withoutScheme = trimmed.replace(/^[a-z][a-z0-9+.-]*:\/\//, '');
   const host = withoutScheme.split('/')[0].split('?')[0].split('#')[0];
   const bare = host.replace(/^www\./, '').replace(/\.$/, '');
-  return bare === '' ? null : bare;
+  // FEEDBACK 11-12 — un subdominio de servicio (`carreras.`) no contradice al dominio raíz.
+  return bare === '' ? null : stripServiceSubdomain(bare);
 }
 
 /**

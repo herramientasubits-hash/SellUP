@@ -160,6 +160,8 @@ export type CheapRejectionReason =
   | 'ownership_mismatch'
   | 'duplicate_in_sellup'
   | 'duplicate_in_hubspot'
+  /** FEEDBACK 11-12 — la ficha de HubSpot es de quien busca: «Ya es tuya en HubSpot». */
+  | 'already_yours_in_hubspot'
   | 'cooldown_or_prior_suggestion'
   | 'sector_not_mapped'
   | 'sector_evidence_contradictory';
@@ -1163,6 +1165,7 @@ function tallyRejection(
       metrics.duplicateInSellUp++;
       break;
     case 'duplicate_in_hubspot':
+    case 'already_yours_in_hubspot':
       metrics.knownCompanyDuplicates++;
       metrics.duplicateInHubSpot++;
       break;

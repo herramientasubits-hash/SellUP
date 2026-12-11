@@ -126,7 +126,7 @@ const SECTOR_REASONS: ReadonlySet<CheapRejectionReason | 'sector_evidence_contra
 function classifyDefinitiveRejection(
   reason: CheapRejectionReason | 'sector_evidence_contradictory',
 ): ApolloCandidateFinalDisposition {
-  if (reason === 'duplicate_in_hubspot') return 'hubspot_duplicate_final';
+  if (reason === 'duplicate_in_hubspot' || reason === 'already_yours_in_hubspot') return 'hubspot_duplicate_final';
   if (reason === 'duplicate_in_sellup') return 'sellup_duplicate_final';
   if (reason === 'cooldown_or_prior_suggestion') return 'cooldown_final';
   if (reason === 'country_incompatible') return 'country_rejected_final';

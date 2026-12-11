@@ -391,7 +391,16 @@ async function drawBankFirst(deps: BankFirstDeps, input: BankFirstDrawInput): Pr
           country: entry.candidate.country ?? null,
           countryCode: entry.candidate.countryCode ?? null,
         })
-        .catch(() => entry.candidate.duplicateCheck ?? null);
+        // FEEDBACK 11-12 (auditoría) — si no se pudo volver a mirar, NO se da por buena la
+        // comprobación vieja (del día que entró al banco): queda como «error» y el
+        // escritor la trata como no verificada, igual que cualquier fallo de HubSpot.
+        .catch((err): DuplicateCheckResult | null => {
+          console.error('[bank-draw] recomprobación de duplicados falló:', err);
+          const stale = entry.candidate.duplicateCheck ?? null;
+          return stale
+            ? { ...stale, status: 'error', errors: [...(stale.errors ?? []), 'bank_recheck_failed'] }
+            : null;
+        });
       return { ...entry.candidate, duplicateCheck } as ProspectingPipelineCandidate;
     }),
   );

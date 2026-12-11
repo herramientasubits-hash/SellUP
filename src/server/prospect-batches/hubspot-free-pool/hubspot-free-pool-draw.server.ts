@@ -3,6 +3,8 @@
  * Producción (HUBSPOT-FREE-POOL-SOURCE-1). `null` con la bandera apagada.
  */
 
+import { resolveCurrentActorHubSpotOwnerId } from '@/server/agents/prospecting-toolkit/hubspot-duplicate-checker';
+import { dropOwnHubSpotFreeCompanies } from './hubspot-free-pool-own';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 import { isAgent1ClaudeRescueEnabled, isHubSpotFreePoolEnabled } from '@/lib/feature-flags.server';
 import { resolveMaxDeliveredCandidates } from '@/modules/prospect-batches/delivery-cap';
@@ -190,7 +192,12 @@ export function resolveProductionHubSpotFreePoolDrawer(
   if (!isHubSpotFreePoolEnabled()) return null;
   return createHubSpotFreePoolDrawer({
     industryName,
-    search: (input) => searchHubSpotFreeCompanies(input),
+    search: async (input) => {
+      const found = await searchHubSpotFreeCompanies(input);
+      // FEEDBACK 11-12 — nunca se ofrece como libre una ficha a nombre de quien busca.
+      const ownOwnerId = await resolveCurrentActorHubSpotOwnerId().catch(() => null);
+      return ownOwnerId ? dropOwnHubSpotFreeCompanies(found, ownOwnerId) : found;
+    },
     listAlreadyOffered: listHubSpotFreePoolAlreadyOffered,
     buildCandidate: buildHubSpotFreePoolCandidate,
     resolveCap: () => (options.uncapped ? null : resolveMaxDeliveredCandidates()),

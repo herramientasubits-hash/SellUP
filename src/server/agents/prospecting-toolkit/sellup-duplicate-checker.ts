@@ -13,6 +13,7 @@ import {
   buildNormalizedNameLookupVariants,
   escapeIlikePattern,
   normalizeCompanyName,
+  normalizeIdentityDomain,
 } from './normalization';
 import { buildFiscalLookupNeedles, resolveFiscalCountryScope } from './fiscal-identity';
 import { classifyFiscalDuplicateIdentity } from './fiscal-duplicate-classification';
@@ -67,6 +68,32 @@ interface AccountRow {
   website: string | null;
   country_code: string | null;
   tax_identifier: string | null;
+  additional_domains?: string[] | null;
+}
+
+/**
+ * FEEDBACK 11-12 — filtro PostgREST del paso de dominio. Antes era `domain = X` exacto
+ * y se perdían cuentas guardadas como `www.cemex.com` (11 en Prod), con un subdominio
+ * de servicio (`carreras.…`) o con el dominio sólo en `additional_domains` (fusiones).
+ * Es un PREFILTRO: quien decide es {@link accountMatchesIdentityDomain}.
+ */
+export function buildAccountDomainOrFilter(domain: string): string {
+  const escaped = domain.replace(/[,()"]/g, '');
+  return [
+    `domain.eq.${escaped}`,
+    `domain.eq.www.${escaped}`,
+    `domain.like.*.${escaped}`,
+    `additional_domains.cs.{${escaped}}`,
+  ].join(',');
+}
+
+/** ¿La cuenta tiene, normalizado, el mismo dominio de identidad (principal o secundario)? */
+export function accountMatchesIdentityDomain(
+  row: Pick<AccountRow, 'domain' | 'additional_domains'>,
+  domain: string,
+): boolean {
+  if (normalizeIdentityDomain(row.domain) === domain) return true;
+  return (row.additional_domains ?? []).some((d) => normalizeIdentityDomain(d) === domain);
 }
 
 // ============================================================
@@ -115,14 +142,17 @@ export async function checkSellUpDuplicates(
   if (domain) {
     const { data, error } = await admin
       .from('accounts')
-      .select(SELECT)
-      .eq('domain', domain)
+      .select(`${SELECT}, additional_domains`)
+      .or(buildAccountDomainOrFilter(domain))
       .is('archived_at', null)
-      .limit(5);
+      .limit(20);
     failOnReadError('domain', error);
 
-    if (data && data.length > 0) {
-      for (const row of data as AccountRow[]) {
+    const sameDomain = ((data ?? []) as AccountRow[]).filter((row) =>
+      accountMatchesIdentityDomain(row, domain),
+    );
+    if (sameDomain.length > 0) {
+      for (const row of sameDomain.slice(0, 5)) {
         matches.push({
           source: 'sellup',
           status: 'existing_in_sellup',
