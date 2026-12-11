@@ -700,8 +700,16 @@ export function buildLiveCorporateTreeDeps(params: {
       const countryName = LATAM_COUNTRIES.find((c) => c.code === countryCode)?.name ?? null;
       const input = { name, countryCode, country: countryName };
       const [hubspot, sellup] = await Promise.all([
-        checkHubSpotDuplicates(input).catch(() => ({ connected: false as const, skipped: true as const, matches: [] as [] })),
-        checkSellUpDuplicates(input).catch(() => []),
+        // FEEDBACK 11-12 (auditoría) — un fallo aquí no se calla: la empresa sigue y el
+        // escritor vuelve a comprobar duplicados con su dominio, pero queda en el registro.
+        checkHubSpotDuplicates(input).catch((err) => {
+          console.error('[corporate-tree] chequeo HubSpot previo falló:', err);
+          return { connected: false as const, skipped: true as const, matches: [] as [] };
+        }),
+        checkSellUpDuplicates(input).catch((err) => {
+          console.error('[corporate-tree] chequeo SellUp previo falló:', err);
+          return [];
+        }),
       ]);
       const sellupMatches = sellup.filter((m) => m.status === 'existing_in_sellup' && !!m.matchedId);
       const hubspotIdByAccount = new Map<string, string | null>();

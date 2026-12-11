@@ -22,6 +22,8 @@ import {
   buildHubSpotSiblingBlockMatch,
   findBlockingHubSpotSibling,
   hubSpotBrandCore,
+  hubSpotBrandSearchWords,
+  isHubSpotBrandWordMatch,
   isSameCompanyHubSpotRecord,
   isSameHubSpotBrand,
   type HubSpotSiblingBlock,
@@ -30,6 +32,7 @@ import {
 import {
   HUBSPOT_ACCOUNT_STATE_PROPERTY,
   HUBSPOT_CLIENT_LIFECYCLE_VALUE,
+  hubSpotPaisForCountryCode,
   isHubSpotChurnedAccount,
   type HubSpotAvailability,
 } from '@/server/integrations/hubspot-free-company-policy';
@@ -71,6 +74,14 @@ import {
   classifyHubSpotFiscalResult,
   HUBSPOT_FISCAL_PROPERTIES,
 } from './fiscal-duplicate-classification';
+import { findHubSpotOwnerByEmail } from '@/server/integrations/hubspot-company-create';
+import { resolveSellerHubSpotOwner } from '@/modules/prospect-batches/hubspot-free-pool-approval';
+import {
+  ALREADY_YOURS_IN_HUBSPOT_LABEL,
+  ALREADY_YOURS_IN_HUBSPOT_RAW_FLAG,
+  currentDuplicateCheckActor,
+  isAlreadyYoursInHubSpotMatch,
+} from './duplicate-check-actor';
 
 // ============================================================
 // Admin client + Vault
@@ -84,6 +95,84 @@ function getAdminClient() {
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) throw new Error('Supabase service credentials not configured');
   return createAdminClient(url, key);
+}
+
+// ============================================================
+// FEEDBACK 11-12 — dueño de HubSpot de quien busca («Ya es tuya en HubSpot»)
+// ============================================================
+
+const ACTOR_OWNER_CACHE_TTL_MS = 10 * 60 * 1000;
+const actorOwnerCache = new Map<string, { ownerId: string | null; at: number }>();
+
+/**
+ * El dueño de HubSpot de quien lanzó la búsqueda: mapeo y, si no está, su correo en
+ * HubSpot (la misma regla que la toma de empresas libres). `null` si no hay actor o
+ * no se pudo resolver: entonces la regla no aplica (nunca descarta por error).
+ */
+async function resolveActorHubSpotOwnerId(token: string): Promise<string | null> {
+  return resolveActorHubSpotOwnerIdWith(token);
+}
+
+/** El dueño de HubSpot de quien busca en esta corrida (para el sorteo de la bolsa libre). */
+export async function resolveCurrentActorHubSpotOwnerId(): Promise<string | null> {
+  if (!currentDuplicateCheckActor()) return null;
+  const token = await getHubSpotToken().catch(() => null);
+  return token ? resolveActorHubSpotOwnerIdWith(token) : null;
+}
+
+async function resolveActorHubSpotOwnerIdWith(token: string): Promise<string | null> {
+  const actor = currentDuplicateCheckActor();
+  if (!actor) return null;
+  const cached = actorOwnerCache.get(actor.internalUserId);
+  if (cached && Date.now() - cached.at < ACTOR_OWNER_CACHE_TTL_MS) return cached.ownerId;
+  try {
+    const admin = getAdminClient();
+    const { data } = await admin.from('internal_users').select('email').eq('id', actor.internalUserId).maybeSingle();
+    const email = typeof data?.email === 'string' ? data.email : null;
+    const resolved = await resolveSellerHubSpotOwner(email, {
+      findMappedOwnerId: async (clean) => {
+        const { data: row } = await admin
+          .from('hubspot_owner_mappings')
+          .select('hubspot_owner_id')
+          .eq('internal_user_email', clean)
+          .eq('is_active', true)
+          .maybeSingle();
+        return typeof row?.hubspot_owner_id === 'string' ? row.hubspot_owner_id : null;
+      },
+      findHubSpotOwnerIdByEmail: async (clean) => (await findHubSpotOwnerByEmail(clean, token))?.id ?? null,
+    });
+    actorOwnerCache.set(actor.internalUserId, { ownerId: resolved.ownerId, at: Date.now() });
+    return resolved.ownerId;
+  } catch (err) {
+    console.error('[hubspot-duplicate] dueño de HubSpot de quien busca no resuelto:', err);
+    return null;
+  }
+}
+
+/**
+ * Marca las coincidencias con fichas de HubSpot a nombre de quien busca. Una de
+ * identidad FUERTE (dominio, fiscal) pasa a «ya existe en HubSpot» aunque la ficha
+ * esté libre: nunca se le ofrece como nueva su propia empresa. Una débil sigue débil
+ * (posible duplicado) con el motivo a la vista.
+ */
+export function markAlreadyYoursHubSpotMatches(
+  matches: readonly DuplicateMatch[],
+  actorOwnerId: string | null,
+): DuplicateMatch[] {
+  if (!actorOwnerId) return [...matches];
+  return matches.map((match) => {
+    if (match.source !== 'hubspot') return match;
+    const raw = match.raw && typeof match.raw === 'object' ? (match.raw as Record<string, unknown>) : null;
+    const ownerId = raw ? textProp(raw.hubspot_owner_id) : null;
+    if (!ownerId || ownerId !== actorOwnerId) return match;
+    const strong = match.confidence === 92 || match.confidence === 95;
+    return {
+      ...match,
+      ...(strong ? { status: 'existing_in_hubspot' as const } : {}),
+      reason: `${ALREADY_YOURS_IN_HUBSPOT_LABEL} — ${match.reason}`,
+      raw: { ...raw, [ALREADY_YOURS_IN_HUBSPOT_RAW_FLAG]: true },
+    };
+  });
 }
 
 async function getHubSpotToken(): Promise<string | null> {
@@ -813,6 +902,22 @@ export async function checkHubSpotDuplicates(
       }
     }
 
+    // ── FEEDBACK 11-12 — misma marca, mismo país, otro dominio (Liverpool) ──
+    // «El Puerto de Liverpool» (elpuertodeliverpool.mx) no encontraba «Liverpool |
+    // enterprise» (liverpool.com.mx, de un vendedor activo): ni el dominio ni la frase
+    // completa coinciden. No prueba identidad: entra como POSIBLE duplicado (revisión
+    // humana), nunca como descarte.
+    if (!hasExactTaxMatch && input.name && countryCode) {
+      const brandHits = await searchSameBrandSameCountry(token, input.name, domain, countryCode).catch((err) => {
+        console.error('[hubspot-duplicate] búsqueda por marca no disponible:', err);
+        return [] as HubSpotSearchResult[];
+      });
+      for (const r of brandHits) {
+        if (matches.some((m) => m.matchedId === r.id)) continue;
+        matches.push(buildSameBrandMatch(r));
+      }
+    }
+
     // ── Enriquecer matches con consulta secundaria por companyId ──
     const portalId = await getHubSpotPortalId();
     for (const match of matches) {
@@ -842,12 +947,15 @@ export async function checkHubSpotDuplicates(
       }
     }
 
+    // FEEDBACK 11-12 — una ficha a nombre de quien busca nunca es «libre» ni «nueva».
+    const ownedMarked = markAlreadyYoursHubSpotMatches(matches, await resolveActorHubSpotOwnerId(token));
+
     // HUBSPOT-FREE-POOL-SOURCE-1 — las coincidencias con empresas LIBRES de HubSpot
     // dejan de ser «ya existe en HubSpot». Apagada la bandera, nada cambia.
     if (isHubSpotFreePoolEnabled()) {
-      return { connected: true, matches: await markFreeHubSpotMatches(token, matches, input, domain) };
+      return { connected: true, matches: await markFreeHubSpotMatches(token, ownedMarked, input, domain) };
     }
-    return { connected: true, matches };
+    return { connected: true, matches: ownedMarked };
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : 'Error al consultar HubSpot';
     return { connected: true, matches: [], error: msg };
@@ -872,6 +980,8 @@ async function markFreeHubSpotMatches(
   const blocks: DuplicateMatch[] = [];
   for (const match of matches) {
     if (!isStrongHubSpotIdentityMatch(match)) continue;
+    // FEEDBACK 11-12 — la ficha es de quien busca: se queda como «ya existe».
+    if (isAlreadyYoursInHubSpotMatch(match)) continue;
     const props = match.raw && typeof match.raw === 'object' ? (match.raw as Record<string, unknown>) : null;
     if (!props) continue;
     const availability = await assessHubSpotCompanyAvailability(token, props).catch((err) => {
@@ -914,6 +1024,72 @@ async function searchClientsByBrandWord(token: string, word: string): Promise<Hu
   if (!res.ok) throw new HubSpotDuplicateSearchError('name', res.status);
   const data = (await res.json()) as HubSpotSearchResponse;
   return (data.results ?? []).filter((r) => !isHubSpotChurnedAccount(r.properties));
+}
+
+/** Fichas de la misma marca a añadir como posible duplicado, como mucho. */
+const SAME_BRAND_MAX_MATCHES = 3;
+/** Confianza de «misma marca, mismo país»: eje `name_similarity` (débil). */
+const SAME_BRAND_MATCH_CONFIDENCE = 65;
+
+function foldText(value: string | null | undefined): string {
+  return (value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+}
+
+/**
+ * Fichas del MISMO país cuyo nombre lleva alguna palabra de la marca y cuya marca
+ * encaja (todas las palabras de una en la otra). Una sola llamada a HubSpot.
+ */
+async function searchSameBrandSameCountry(
+  token: string,
+  name: string,
+  candidateDomain: string | null,
+  countryCode: string,
+): Promise<HubSpotSearchResult[]> {
+  const pais = hubSpotPaisForCountryCode(countryCode);
+  const words = hubSpotBrandSearchWords(name);
+  if (!pais || words.length === 0) return [];
+  const res = await fetchHubSpotWithRetry('https://api.hubapi.com/crm/v3/objects/companies/search', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      filterGroups: words.map((word) => ({
+        filters: [
+          { propertyName: 'name', operator: 'CONTAINS_TOKEN', value: word },
+          { propertyName: 'pais', operator: 'EQ', value: pais },
+        ],
+      })),
+      properties: [...HS_PROPERTIES, 'pais', 'hubspot_owner_id'],
+      limit: SIBLING_NAME_SEARCH_LIMIT,
+    }),
+  }, HUBSPOT_DUPLICATE_CHECK_TIMEOUT_MS);
+  if (!res.ok) throw new HubSpotDuplicateSearchError('name', res.status);
+  const data = (await res.json()) as HubSpotSearchResponse;
+  return (data.results ?? [])
+    .filter((r) => foldText(r.properties.pais as string | null | undefined) === foldText(pais))
+    .filter((r) =>
+      isHubSpotBrandWordMatch(
+        { name, domain: candidateDomain },
+        { name: r.properties.name, domain: r.properties.domain ?? r.properties.website },
+      ),
+    )
+    .slice(0, SAME_BRAND_MAX_MATCHES);
+}
+
+function buildSameBrandMatch(r: HubSpotSearchResult): DuplicateMatch {
+  const p = r.properties;
+  const rDomain = p.domain?.toLowerCase().trim() ?? null;
+  return {
+    source: 'hubspot',
+    status: 'possible_duplicate',
+    confidence: SAME_BRAND_MATCH_CONFIDENCE,
+    matchedId: r.id,
+    matchedName: p.name ?? null,
+    matchedDomain: rDomain,
+    matchedWebsite: p.website,
+    matchedTaxIdentifier: p.nit,
+    reason: `Misma marca en HubSpot y mismo país, con otro dominio: "${p.name ?? r.id}"${rDomain ? ` (${rDomain})` : ''}`,
+    raw: { id: r.id, domain: rDomain, name: p.name ?? null, matched_by: 'same_brand_same_country' },
+  };
 }
 
 /** Hermanas por nombre: se piden más que en la búsqueda normal para no perder la ficha cliente. */

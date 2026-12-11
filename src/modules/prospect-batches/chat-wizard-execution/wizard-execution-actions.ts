@@ -1,5 +1,6 @@
 'use server';
 
+import { withDuplicateCheckActor } from '@/server/agents/prospecting-toolkit/duplicate-check-actor';
 import { readApolloContinuationPending } from '@/server/agents/prospecting-toolkit/apollo-two-round/continuation-worker';
 import {
   isAgent1LushaFallbackEffective,
@@ -1443,7 +1444,9 @@ export async function executeProspectWizardGenerationAction(
     },
   }, progress.report);
 
-  const result = await executeProspectWizardGeneration(request, deps).finally(() =>
+  // FEEDBACK 11-12 — el chequeo de duplicados sabe quién busca («Ya es tuya en HubSpot»).
+  const actorId = await viewerId().catch(() => null);
+  const result = await withDuplicateCheckActor(actorId, () => executeProspectWizardGeneration(request, deps)).finally(() =>
     progress.finish(),
   );
   // AGENT1-CLAUDE-RESCUE-1 — en segundo plano, detrás de su propio flag (apagado).

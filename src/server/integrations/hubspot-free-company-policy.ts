@@ -84,6 +84,15 @@ const NOT_FREE_LEAD_STATUSES: ReadonlySet<string> = new Set(['Customer', 'Open D
  */
 export const RECENT_SALES_ACTIVITY_DAYS = 30;
 
+/**
+ * FEEDBACK 11-12 (decisión de la dueña) — una ficha «Recycled» que sigue a nombre de un
+ * vendedor ACTIVO (no una bolsa) necesita un silencio más largo para ofrecerse a otro:
+ * 90 días sin actividad. En México se ofrecían empresas de Sergio, Pablo o Luis que
+ * habían trabajado hace 31-60 días. Recycled sin dueño, en bolsa o con dueño
+ * desactivado sigue con los 30 días de siempre.
+ */
+export const RECYCLED_ACTIVE_OWNER_QUIET_DAYS = 90;
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
@@ -245,8 +254,14 @@ function classifyAvailabilityIgnoringChurn(
     return { free: false, reason: 'scheduled_activity' };
   }
 
-  if (leadStatus === HUBSPOT_RECYCLED_LEAD_STATUS) return { free: true, reason: 'recycled' };
   const ownerId = text(properties.hubspot_owner_id);
+  if (leadStatus === HUBSPOT_RECYCLED_LEAD_STATUS) {
+    const ownedByActiveSeller = ownerId !== null && owners.activeIds.has(ownerId) && !owners.poolIds.has(ownerId);
+    const quietLongEnough =
+      lastActivity === null || now.getTime() - lastActivity >= RECYCLED_ACTIVE_OWNER_QUIET_DAYS * DAY_MS;
+    if (ownedByActiveSeller && !quietLongEnough) return { free: false, reason: 'recent_sales_activity' };
+    return { free: true, reason: 'recycled' };
+  }
   if (ownerId === null) return { free: true, reason: 'no_owner' };
   if (owners.poolIds.has(ownerId)) return { free: true, reason: 'pool_owner' };
   if (owners.deactivatedIds.has(ownerId)) return { free: true, reason: 'deactivated_owner' };

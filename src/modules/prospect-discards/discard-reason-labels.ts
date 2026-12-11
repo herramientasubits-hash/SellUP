@@ -20,6 +20,7 @@ export const DISCARD_REASON_CODE_LABELS: Readonly<Record<string, string>> = {
   ownership_mismatch: 'El sitio web no corresponde a la empresa',
   hubspot_duplicate_final: 'Ya existe en HubSpot',
   duplicate_in_hubspot: 'Ya existe en HubSpot',
+  already_yours_in_hubspot: 'Ya es tuya en HubSpot',
   corporate_tree_possible_hubspot_duplicate: 'Posible duplicado en HubSpot',
   same_active_domain: 'Ya existe en SellUp con la misma web',
   cooldown_final: 'Ya se sugirió hace poco',
@@ -75,6 +76,10 @@ export function describeRescueOutcome(evidence: unknown): string | null {
 export function describeDiscardReason(item: ReasonSource): string {
   const byRescue = describeRescueOutcome(item.evidence);
   if (byRescue) return byRescue;
+  // FEEDBACK 11-12 — «Ya es tuya en HubSpot» es más preciso que el genérico del código.
+  if (item.reasonCode === 'already_yours_in_hubspot' || item.reasonDetail?.trim() === 'already_yours_in_hubspot') {
+    return DISCARD_REASON_CODE_LABELS.already_yours_in_hubspot;
+  }
   const byCode = item.reasonCode ? DISCARD_REASON_CODE_LABELS[item.reasonCode] : undefined;
   if (byCode) return byCode;
   const detail = item.reasonDetail?.trim();

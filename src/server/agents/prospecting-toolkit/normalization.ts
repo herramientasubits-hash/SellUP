@@ -8,6 +8,7 @@
 import type { DuplicateCheckInput } from './types';
 import { isSharedPlatformHost } from './shared-hosts';
 import { isNationalPortalWithEntityPaths } from './national-portal-entity';
+import { stripServiceSubdomain } from './service-subdomain';
 
 // ============================================================
 // Sufijos legales a remover (LatAm + globales comunes)
@@ -199,7 +200,8 @@ export function normalizeIdentityDomain(urlOrDomain: string | null | undefined):
   // ninguno. Como dominio de identidad haría que el primer ministerio reclamara
   // `domain:gob.pe` y todos los demás chocaran con él.
   if (isNationalPortalWithEntityPaths(withoutTrailingDot)) return null;
-  return withoutTrailingDot;
+  // FEEDBACK 11-12 — `carreras.homedepot.com.mx` es The Home Depot, no otra empresa.
+  return stripServiceSubdomain(withoutTrailingDot);
 }
 
 // ============================================================

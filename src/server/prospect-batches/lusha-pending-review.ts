@@ -33,6 +33,7 @@
  *   - Never persists raw provider payloads or secrets.
  */
 
+import { isAlreadyYoursInHubSpotMatch } from '@/server/agents/prospecting-toolkit/duplicate-check-actor';
 import {
   LUSHA_DOMAIN_EXCLUSION_DISABLED,
   type LushaDomainExclusion,
@@ -389,6 +390,8 @@ export interface LushaCandidateDuplicateResolution {
   activeGuardReason: DuplicateGuardMatch['reason'];
   /** Reviewer-facing detail; null when nothing coincided (no_match). */
   duplicateDetails: LushaDuplicateDetails | null;
+  /** FEEDBACK 11-12 — el duplicado exacto de HubSpot es una ficha de quien busca. */
+  alreadyYoursInHubSpot?: boolean;
   /**
    * HUBSPOT-FREE-POOL-SOURCE-1 (FEEDBACK 11-12, Cemex/Liverpool) — la empresa YA está
    * en HubSpot pero LIBRE. No es duplicado (entra a revisión y al aprobar se enlaza a
@@ -1793,6 +1796,8 @@ export function resolveLushaCandidateDuplicateState(
     activeCandidateDuplicateCheck,
     activeGuardReason: guardMatch.matched ? guardMatch.reason : null,
     duplicateDetails: buildLushaDuplicateDetails(dbDuplicateStatus, dupResult, guardMatch),
+    alreadyYoursInHubSpot:
+      dbDuplicateStatus === 'exact_duplicate' && hubspotExact !== null && isAlreadyYoursInHubSpotMatch(hubspotExact),
     // Un duplicado exacto no se escribe; la ficha libre sólo acompaña a lo que entra.
     hubspotFree: dbDuplicateStatus === 'exact_duplicate' ? null : resolveLushaHubSpotFreeNotice(dupResult),
   };
@@ -3693,7 +3698,11 @@ export async function persistLushaPendingReviewBatch(
           });
           const duplicateRecord = buildLushaDiscardRecord({
             company: candidate.company,
-            event: { kind: 'exact_duplicate', duplicateSource },
+            event: {
+              kind: 'exact_duplicate',
+              duplicateSource,
+              alreadyYoursInHubSpot: candidate.resolution.alreadyYoursInHubSpot === true,
+            },
             branchIndex,
             page,
             reasonDetail: candidate.resolution.duplicateDetails?.reviewerMessage ?? null,

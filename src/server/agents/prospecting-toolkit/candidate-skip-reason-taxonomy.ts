@@ -82,6 +82,7 @@ const PREFIX_REASON_CATEGORY: readonly [string, CandidateSkipCategory][] = [
   ['evidence_policy:', 'quality_rejected'],
   ['icp_size:', 'quality_rejected'],
   ['duplicate_in_hubspot', 'duplicate_hubspot'],
+  ['already_yours_in_hubspot', 'duplicate_hubspot'],
   ['duplicate_in_sellup', 'duplicate_sellup'],
 ];
 

@@ -1,4 +1,5 @@
 import 'server-only';
+import { withDuplicateCheckActor } from '@/server/agents/prospecting-toolkit/duplicate-check-actor';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 import { isAgent1LushaFallbackEffective } from '@/lib/feature-flags.server';
@@ -298,7 +299,7 @@ export async function createBulkSearchForUser(userId: string, body: unknown) {
 }
 
 export async function runBulkSearchRoundForUser(userId: string, bulkSearchId: string) {
-  return runBulkSearchRound(createDeps(createSupabaseAdminClient()), bulkSearchId, userId);
+  return withDuplicateCheckActor(userId, () => runBulkSearchRound(createDeps(createSupabaseAdminClient()), bulkSearchId, userId));
 }
 
 export async function controlBulkSearchForUser(userId: string, bulkSearchId: string, action: BulkSearchControlAction) {

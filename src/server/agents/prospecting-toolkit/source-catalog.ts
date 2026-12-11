@@ -2583,6 +2583,8 @@ export const CATALOG_SOURCES: CatalogSource[] = [
       'La macro industria de HubSpot a veces está mal: Claude confirma sector y tamaño antes de contar para la meta.',
       'No se vuelve a ofrecer una empresa que esta fuente ya propuso en los últimos 90 días.',
       'Libre ⇒ no cliente, sin negocio abierto y sin actividad de venta en los últimos 30 días.',
+      'Reciclada a nombre de un vendedor activo ⇒ libre sólo tras 90 días sin actividad (11-12).',
+      'Una ficha a nombre de quien busca nunca se ofrece: se descarta como «Ya es tuya en HubSpot» (11-12).',
     ],
     riskNotes: [
       'Sólo lectura de HubSpot al buscar; las empresas pasan a revisión humana.',

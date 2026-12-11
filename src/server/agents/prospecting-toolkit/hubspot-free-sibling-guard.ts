@@ -64,6 +64,9 @@ const BRAND_NOISE_WORDS: ReadonlySet<string> = new Set([
   // genéricas
   'grupo', 'group', 'holding', 'holdings', 'retail', 'global', 'business', 'services', 'servicios',
   'international', 'internacional', 'de', 'del', 'la', 'las', 'los', 'el', 'y', 'the', 'and',
+  // FEEDBACK 11-12 — etiquetas que UBITS pone en el nombre de la ficha de HubSpot
+  // («Liverpool | enterprise», «The Home Depot. MX. Enterprise») y formas mexicanas.
+  'enterprise', 'smb', 'sab', 'sapi', 'mx', 'cl', 'pe', 'ar', 'ec', 'uy', 'py', 'bo', 'br',
 ]);
 
 /**
@@ -173,7 +176,7 @@ export function findBlockingHubSpotSibling(siblings: readonly HubSpotSiblingVerd
 const TAKEN_REASON_LABEL: Readonly<Record<HubSpotTakenReason, string>> = {
   customer: 'es cliente',
   open_deal: 'tiene un negocio abierto',
-  recent_sales_activity: 'tuvo actividad de ventas en los últimos 30 días',
+  recent_sales_activity: 'tuvo actividad de ventas reciente (30 días; 90 si es reciclada de un vendedor activo)',
   scheduled_activity: 'tiene una actividad de ventas agendada',
   active_owner: 'está a nombre de un vendedor activo',
   unknown_owner: 'tiene un dueño que no se pudo identificar',
@@ -215,4 +218,44 @@ export function buildHubSpotSiblingBlockMatch(block: HubSpotSiblingBlock, freeCo
       sibling_block: block.kind === 'taken' ? block.reason : 'unverified',
     },
   };
+}
+
+// ─── Misma marca, mismo país (FEEDBACK 11-12, Liverpool) ─────────────────────
+
+/** Palabras de marca (sin país, forma jurídica ni genéricas), sin repetir. */
+export function hubSpotBrandWords(name: string | null | undefined): string[] {
+  const core = hubSpotBrandCore(name);
+  return core ? [...new Set(core.split(' ').filter((word) => word.length >= 3))] : [];
+}
+
+/**
+ * Palabras para buscar fichas de la misma marca: las más largas primero (las más
+ * distintivas), hasta tres. «El Puerto de Liverpool SAB de CV» ⇒ liverpool, puerto.
+ */
+export function hubSpotBrandSearchWords(name: string | null | undefined, max = 3): string[] {
+  return hubSpotBrandWords(name)
+    .sort((a, b) => b.length - a.length || a.localeCompare(b))
+    .slice(0, max);
+}
+
+/**
+ * ¿Las dos razones sociales comparten la MARCA aunque una tenga palabras de más? Todas
+ * las palabras de marca de una están en la otra: «Liverpool» ⊂ «Puerto Liverpool»,
+ * «Home Depot» = «Home Depot». Una marca de UNA palabra de menos de 5 letras es
+ * demasiado común para decidir sola (exige la misma raíz de dominio).
+ */
+export function isHubSpotBrandWordMatch(
+  a: { name: string | null | undefined; domain?: string | null },
+  b: { name: string | null | undefined; domain?: string | null },
+): boolean {
+  const wordsA = hubSpotBrandWords(a.name);
+  const wordsB = hubSpotBrandWords(b.name);
+  if (wordsA.length === 0 || wordsB.length === 0) return false;
+  const [small, large] = wordsA.length <= wordsB.length ? [wordsA, wordsB] : [wordsB, wordsA];
+  if (!small.every((word) => large.includes(word))) return false;
+  if (small.length === 1 && small[0].length < 5) {
+    const rootA = hubSpotDomainRoot(a.domain);
+    return rootA !== null && rootA === hubSpotDomainRoot(b.domain);
+  }
+  return true;
 }

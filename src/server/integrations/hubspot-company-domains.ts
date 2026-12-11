@@ -20,6 +20,7 @@
  */
 
 import { normalizeDomain } from '@/server/agents/prospecting-toolkit/normalization';
+import { stripServiceSubdomain } from '@/server/agents/prospecting-toolkit/service-subdomain';
 
 export const HUBSPOT_ADDITIONAL_DOMAINS_PROPERTY = 'hs_additional_domains';
 
@@ -56,7 +57,8 @@ type DomainProps = Record<string, unknown> | null | undefined;
 export function normalizeHubSpotSearchDomain(value: string | null | undefined): string | null {
   if (typeof value !== 'string') return null;
   const domain = normalizeDomain(value)?.replace(/\.+$/, '') ?? null;
-  return domain && domain.includes('.') && domain.length > 3 ? domain : null;
+  // FEEDBACK 11-12 — `carreras.homedepot.com.mx` se busca y se compara como `homedepot.com.mx`.
+  return domain && domain.includes('.') && domain.length > 3 ? stripServiceSubdomain(domain) : null;
 }
 
 /**

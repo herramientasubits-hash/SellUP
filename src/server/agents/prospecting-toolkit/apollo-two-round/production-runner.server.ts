@@ -38,6 +38,7 @@
  * Server-only. No importar desde componentes de cliente.
  */
 
+import { isAlreadyYoursInHubSpotMatch } from '../duplicate-check-actor';
 import type {
   ProspectingPipelineCandidate,
   ProspectingPipelineOutput,
@@ -366,7 +367,7 @@ import {
   writeTwoRoundCheckpoint,
   type CheckpointWriteOutcome,
 } from './checkpoint.server';
-import { hasStrongIdentityDuplicateMatch } from '../strong-identity-duplicate-match';
+import { findStrongIdentityDuplicateMatch, hasStrongIdentityDuplicateMatch } from '../strong-identity-duplicate-match';
 // AGENT1-APOLLO-RESIDUAL-AND-PAGE-FENCING PARTE B — valla durable de página.
 import {
   readApolloPageFenceEntries,
@@ -900,7 +901,13 @@ export function foldSubindustryPrecisionIntoSectorState(
  */
 export function readDuplicateVerdict(
   candidate: ProspectingPipelineCandidate,
-): { sellUpDuplicate: boolean; hubSpotDuplicate: boolean; duplicateCheckDegraded: boolean } {
+): {
+  sellUpDuplicate: boolean;
+  hubSpotDuplicate: boolean;
+  /** FEEDBACK 11-12 — la ficha fuerte de HubSpot es de quien busca. */
+  alreadyYoursInHubSpot?: boolean;
+  duplicateCheckDegraded: boolean;
+} {
   const matches = candidate.duplicateCheck?.matches ?? [];
 
   /**
@@ -918,9 +925,13 @@ export function readDuplicateVerdict(
    */
   const duplicateCheckDegraded = candidate.duplicateCheck?.status === 'error';
 
+  const alreadyYoursInHubSpot =
+    findStrongIdentityDuplicateMatch(matches.filter(isAlreadyYoursInHubSpotMatch), 'hubspot') !== null;
   return {
     sellUpDuplicate: hasStrongIdentityDuplicateMatch(matches, 'sellup'),
     hubSpotDuplicate: hasStrongIdentityDuplicateMatch(matches, 'hubspot'),
+    // Sólo aparece cuando aplica: el veredicto de siempre no cambia de forma.
+    ...(alreadyYoursInHubSpot ? { alreadyYoursInHubSpot: true } : {}),
     duplicateCheckDegraded,
   };
 }
@@ -1392,7 +1403,7 @@ export async function runApolloTwoRoundWizardDiscovery(
    */
   type CandidateAssessmentCache = {
     candidate: ProspectingPipelineCandidate;
-    duplicate: { sellUpDuplicate: boolean; hubSpotDuplicate: boolean };
+    duplicate: { sellUpDuplicate: boolean; hubSpotDuplicate: boolean; alreadyYoursInHubSpot?: boolean };
     /** Dominio con el que se hicieron las comprobaciones dependientes de dominio. */
     checkedDomain: string | null;
   };
@@ -2637,7 +2648,7 @@ export async function runApolloTwoRoundWizardDiscovery(
       } else if (duplicate.sellUpDuplicate) {
         rejection = 'duplicate_in_sellup';
       } else if (duplicate.hubSpotDuplicate) {
-        rejection = 'duplicate_in_hubspot';
+        rejection = duplicate.alreadyYoursInHubSpot ? 'already_yours_in_hubspot' : 'duplicate_in_hubspot';
       } else if (cooldownActive || historicallyKnown) {
         // Mismo motivo canónico: «sugerida antes». No se introduce un código
         // nuevo en la taxonomía por una autoridad nueva sobre el mismo hecho.
@@ -2989,7 +3000,9 @@ export async function runApolloTwoRoundWizardDiscovery(
         refreshed?.duplicate.sellUpDuplicate === true
           ? 'duplicate_in_sellup'
           : refreshed?.duplicate.hubSpotDuplicate === true
-            ? 'duplicate_in_hubspot'
+            ? refreshed.duplicate.alreadyYoursInHubSpot
+              ? 'already_yours_in_hubspot'
+              : 'duplicate_in_hubspot'
             : null;
 
       // § 1 — se LIQUIDA el enrichment con su coste real. `no_match` no cobra,

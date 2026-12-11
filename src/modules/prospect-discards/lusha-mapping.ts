@@ -54,7 +54,7 @@ export type LushaDiscardEvent =
   /** Guard de candidato activo con coincidencia FUERTE. */
   | { kind: 'active_candidate_guard' }
   /** Duplicado exacto confirmado, con la fuente que lo confirmó. */
-  | { kind: 'exact_duplicate'; duplicateSource: 'sellup' | 'hubspot' }
+  | { kind: 'exact_duplicate'; duplicateSource: 'sellup' | 'hubspot'; alreadyYoursInHubSpot?: boolean }
   /** El catálogo NO confirmó la macro pedida. No es duplicado. */
   | { kind: 'macro_precision_rejected'; precisionReason?: string | null }
   /**
@@ -120,7 +120,11 @@ export function resolveLushaDiscardDisposition(
       return { disposition: 'sellup_duplicate', reasonCode: null };
     case 'exact_duplicate':
       return event.duplicateSource === 'hubspot'
-        ? { disposition: 'hubspot_duplicate', reasonCode: null }
+        ? {
+            disposition: 'hubspot_duplicate',
+            // FEEDBACK 11-12 — la ficha de HubSpot es de quien busca.
+            reasonCode: event.alreadyYoursInHubSpot ? 'already_yours_in_hubspot' : null,
+          }
         : { disposition: 'sellup_duplicate', reasonCode: null };
     case 'macro_precision_rejected':
       // NO es duplicado y NO es país: el catálogo no acreditó el sector.

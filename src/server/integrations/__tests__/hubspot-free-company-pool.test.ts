@@ -19,6 +19,7 @@ import {
   latestHubSpotActivity,
   parseHubSpotTimestamp,
   RECENT_SALES_ACTIVITY_DAYS,
+  RECYCLED_ACTIVE_OWNER_QUIET_DAYS,
 } from '../hubspot-free-company-policy';
 import {
   assessHubSpotCompanyAvailability,
@@ -138,8 +139,32 @@ describe('regla de empresa libre', () => {
       'recent_sales_activity',
     );
     const old = new Date(NOW.getTime() - (RECENT_SALES_ACTIVITY_DAYS + 1) * DAY).toISOString();
+    // En una bolsa (no un vendedor) basta con los 30 días de siempre.
     assert.equal(
-      classifyHubSpotCompanyAvailability(props({ ...recycled, hs_last_sales_activity_timestamp: old }), owners, NOW).free,
+      classifyHubSpotCompanyAvailability(
+        props({ ...recycled, hubspot_owner_id: '1', hs_last_sales_activity_timestamp: old }),
+        owners,
+        NOW,
+      ).free,
+      true,
+    );
+  });
+
+  it('FEEDBACK 11-12 — reciclada de un vendedor ACTIVO necesita 90 días sin actividad', () => {
+    const recycled = { hs_lead_status: 'Recycled', hubspot_owner_id: '3' };
+    const at = (days: number) => new Date(NOW.getTime() - days * DAY).toISOString();
+    const classify = (days: number) =>
+      classifyHubSpotCompanyAvailability(props({ ...recycled, hs_last_sales_activity_timestamp: at(days) }), owners, NOW);
+    assert.deepEqual(classify(31), { free: false, reason: 'recent_sales_activity' });
+    assert.deepEqual(classify(RECYCLED_ACTIVE_OWNER_QUIET_DAYS - 1), { free: false, reason: 'recent_sales_activity' });
+    assert.equal(classify(RECYCLED_ACTIVE_OWNER_QUIET_DAYS + 1).free, true);
+    // Vendedor desactivado ('9'): 30 días bastan.
+    assert.equal(
+      classifyHubSpotCompanyAvailability(
+        props({ hs_lead_status: 'Recycled', hubspot_owner_id: '9', hs_last_sales_activity_timestamp: at(31) }),
+        owners,
+        NOW,
+      ).free,
       true,
     );
   });
@@ -605,7 +630,8 @@ describe('FEEDBACK 17-11 — la actividad del vendedor y la agendada cuentan (ca
   it('sin actividad en 30 días y nada agendado (o agendado ya vencido) sigue libre', () => {
     const quiet = props({
       ...recycled,
-      notes_last_updated: daysAgo(RECENT_SALES_ACTIVITY_DAYS + 1),
+      // FEEDBACK 11-12 — reciclada de un vendedor activo: 90 días de silencio.
+      notes_last_updated: daysAgo(RECYCLED_ACTIVE_OWNER_QUIET_DAYS + 1),
       notes_next_activity_date: daysAgo(2),
     });
     assert.deepEqual(classifyHubSpotCompanyAvailability(quiet, owners, NOW), { free: true, reason: 'recycled' });

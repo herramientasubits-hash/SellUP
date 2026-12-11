@@ -39,6 +39,7 @@
  *   - Never returns raw provider payloads or secrets.
  */
 
+import { withDuplicateCheckActor } from '@/server/agents/prospecting-toolkit/duplicate-check-actor';
 import { lushaConfiguredLimitBlock } from '@/modules/prospect-batches/lusha-configured-limit.server';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
@@ -394,7 +395,11 @@ export async function generateLushaPendingReviewBatchAction(
   return guardLushaPreviewEnabled(
     isLushaPreviewEnabled(),
     buildLushaPendingReviewDisabledResult,
-    async () => runGenerateLushaPendingReviewBatch(rawInput),
+    async () => {
+      // FEEDBACK 11-12 — el chequeo de duplicados sabe quién busca.
+      const { internalUserId } = await requireActiveUser();
+      return withDuplicateCheckActor(internalUserId, () => runGenerateLushaPendingReviewBatch(rawInput));
+    },
   );
 }
 
