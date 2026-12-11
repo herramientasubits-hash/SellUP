@@ -8,7 +8,8 @@
 
 import { getCurrentUser, isCurrentUserAdmin } from '@/modules/access/actions';
 import { isAgent1ClaudeRescueEnabled } from '@/lib/feature-flags.server';
-import { schedulePendingDiscardRescues } from '@/server/agents/prospecting-toolkit/claude-classifier/rescue/rescue-pending-sweep.server';
+import { schedulePendingDiscardRescues, triggerRescueSweep } from '@/server/agents/prospecting-toolkit/claude-classifier/rescue/rescue-pending-sweep.server';
+import { RESCUE_SWEEP_ACTION_WINDOW_MS } from '@/server/agents/prospecting-toolkit/claude-classifier/rescue/rescue-sweep-chain';
 
 export type RescueDiscardedResult =
   | { ok: true; batches: number; companies: number; scheduled: number }
@@ -22,7 +23,11 @@ export async function rescueDiscardedWithClaudeAction(): Promise<RescueDiscarded
   if (!me || me.access_status !== 'active' || !isAdmin) {
     return { ok: false, error: 'Sólo un administrador puede lanzar el rescate.' };
   }
-  const sweep = await schedulePendingDiscardRescues({ triggeredBy: me.id });
+  // Dueña 11-12 — una sola pulsada: esta ronda lanza lo que alcance en unos segundos y,
+  // si quedan búsquedas, el barrido sigue solo por rondas internas hasta lanzarlas todas.
+  const sweep = await schedulePendingDiscardRescues({ triggeredBy: me.id, deadlineMs: Date.now() + RESCUE_SWEEP_ACTION_WINDOW_MS });
   if (!sweep) return { ok: false, error: 'No se pudieron leer las descartadas. Intenta de nuevo.' };
-  return { ok: true, ...sweep };
+  const continues = sweep.complete ? true : await triggerRescueSweep({ round: 1, triggeredBy: me.id });
+  // `scheduled` = búsquedas que van a correr: todas si el barrido sigue solo.
+  return { ok: true, batches: sweep.batches, companies: sweep.companies, scheduled: continues ? sweep.batches : sweep.scheduled };
 }

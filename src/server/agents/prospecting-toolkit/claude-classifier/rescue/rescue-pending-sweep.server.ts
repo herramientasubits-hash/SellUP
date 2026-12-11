@@ -12,7 +12,8 @@ import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 import { isAgent1ClaudeDomainFinderEnabled, isAgent1ClaudeRescueEnabled } from '@/lib/feature-flags.server';
 import { RESCUABLE_DISPOSITION_REASON_CODES, needsDispositionRescue, type RescuableDispositionRow } from './rescue-dispositions';
 import { WEBSITE_SEARCH_REASON_CODES, asWebsiteSearchRow } from './domain-search';
-import { triggerRescueContinuation } from './rescue-chain.server';
+import { RESCUE_CONTINUATION_PATH, rescueContinuationBaseUrl, triggerRescueContinuation } from './rescue-chain.server';
+import { RESCUE_SWEEP_BACKGROUND_WINDOW_MS, shouldContinueSweep, type RescueSweepRequest } from './rescue-sweep-chain';
 import { RESCUE_BATCH_MAX_COST_USD } from './rescue-batch';
 import { readBatchRescueSpentUsd } from './rescue-batch.server';
 import { CLAUDE_RESCUE_METADATA_KEY, RESCUE_STALE_AFTER_MS } from './rescue-patch';
@@ -28,12 +29,23 @@ function isFreshInProgress(evidence: Record<string, unknown> | null, nowMs: numb
 /** Tope de filas leídas por pasada. */
 const MAX_ROWS = 2_000;
 
-export type PendingRescueSweep = { batches: number; companies: number; scheduled: number };
+export type PendingRescueSweep = {
+  batches: number;
+  companies: number;
+  scheduled: number;
+  /** ¿Alcanzó a intentar todas las búsquedas antes de su tiempo? */
+  complete: boolean;
+};
 
 export async function schedulePendingDiscardRescues(options: {
   triggeredBy: string | null;
   /** Sólo descartadas creadas en las últimas N horas (el cron); sin valor, todas. */
   sinceHours?: number;
+  /**
+   * Dueña 11-12 — hora (ms) en que la ronda deja de lanzar búsquedas; lo que falte lo
+   * lanza la ronda siguiente (`runRescueSweepRound`). Sin valor, lanza todas.
+   */
+  deadlineMs?: number;
 }): Promise<PendingRescueSweep | null> {
   if (!isAgent1ClaudeRescueEnabled()) return null;
   try {
@@ -78,6 +90,7 @@ export async function schedulePendingDiscardRescues(options: {
     // De a una: el barrido nunca abre decenas de funciones a la vez.
     const started: boolean[] = [];
     for (const batchId of perBatch.keys()) {
+      if (options.deadlineMs !== undefined && Date.now() >= options.deadlineMs) break;
       started.push(
         await triggerRescueContinuation({ batchId, continuation: 1, spentUsd: 0, triggeredBy: options.triggeredBy }),
       );
@@ -86,9 +99,51 @@ export async function schedulePendingDiscardRescues(options: {
       batches: perBatch.size,
       companies: [...perBatch.values()].reduce((a, b) => a + b, 0),
       scheduled: started.filter(Boolean).length,
+      complete: started.length === perBatch.size,
     };
   } catch (err) {
     console.error('[claude-rescue] pending sweep failed:', err instanceof Error ? err.message : err);
     return null;
+  }
+}
+
+/** Pide la siguiente ronda del barrido en una función nueva. `true` si la ruta la aceptó. */
+export async function triggerRescueSweep(request: Omit<RescueSweepRequest, 'kind'>): Promise<boolean> {
+  const base = rescueContinuationBaseUrl();
+  const secret = process.env.CRON_SECRET;
+  if (!base || !secret) {
+    console.warn('[claude-rescue] sweep round not scheduled: missing app URL or CRON_SECRET');
+    return false;
+  }
+  try {
+    const body: RescueSweepRequest = { kind: 'sweep', ...request };
+    const response = await fetch(new URL(RESCUE_CONTINUATION_PATH, base), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${secret}` },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok) {
+      console.error('[claude-rescue] sweep round rejected:', response.status);
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.error('[claude-rescue] sweep round trigger failed:', err instanceof Error ? err.message : err);
+    return false;
+  }
+}
+
+/**
+ * Una ronda del barrido en segundo plano: lanza las búsquedas que alcance y, si quedan,
+ * pide la siguiente ronda. Nunca lanza.
+ */
+export async function runRescueSweepRound(params: { round: number; triggeredBy: string | null }): Promise<void> {
+  const result = await schedulePendingDiscardRescues({
+    triggeredBy: params.triggeredBy,
+    deadlineMs: Date.now() + RESCUE_SWEEP_BACKGROUND_WINDOW_MS,
+  });
+  if (shouldContinueSweep(result, params.round)) {
+    await triggerRescueSweep({ round: params.round + 1, triggeredBy: params.triggeredBy });
   }
 }
