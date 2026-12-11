@@ -1,14 +1,15 @@
 // Commercial scope for Contactos. A contact has no owner of its own: it
 // inherits visibility from its account, with the exact rule Empresas uses
 // (src/modules/accounts/actions.ts) — a non-admin sees an account when they, or
-// someone in their scope, own it or created it. So a user sees the contacts of
+// someone in their scope, own it. So a user sees the contacts of
 // the companies they can see, and nothing else.
 //
 // Pure helpers (no Supabase, no cookies) so the rule is testable under
 // `node --test`; the server actions in ./actions.ts do the I/O.
 
 /** Columns on `accounts` that attribute a row to an internal user. */
-export const CONTACT_ACCOUNT_OWNER_COLUMNS = ['owner_id', 'created_by'] as const;
+// HUBSPOT-OWNER-GUARD-1 (dueña 11-12): haber CREADO la empresa ya no da acceso; sólo ser su responsable (o tener al responsable en tu alcance).
+export const CONTACT_ACCOUNT_OWNER_COLUMNS = ['owner_id'] as const;
 
 export interface ContactAccountOwnership {
   owner_id: string | null;

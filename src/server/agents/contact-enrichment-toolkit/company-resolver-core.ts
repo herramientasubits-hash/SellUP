@@ -215,7 +215,9 @@ export function isSellUpMatchInScope(
   scopeUserIds: readonly string[] | null,
 ): boolean {
   if (scopeUserIds === null) return true;
-  return [match.owner_id, match.created_by].some(
+  // HUBSPOT-OWNER-GUARD-1 (dueña 11-12) — haber creado la empresa ya no da acceso: sólo su
+  // responsable (o alguien de tu alcance que lo sea).
+  return [match.owner_id].some(
     (id) => typeof id === 'string' && id.length > 0 && scopeUserIds.includes(id),
   );
 }

@@ -17,17 +17,18 @@ export function scopeOwnerIds(scope: Pick<CommercialScope, 'canViewAll' | 'allow
 
 /**
  * Empresas (y sus contactos): una persona ve una empresa si alguien de su
- * alcance es su responsable O la creó — la misma regla que Empresas y
- * Contactos en la plataforma (`ACCOUNT_OWNER_COLUMNS`).
+ * alcance es su responsable — la misma regla que Empresas y Contactos en la
+ * plataforma (`ACCOUNT_OWNER_COLUMNS`). HUBSPOT-OWNER-GUARD-1 (dueña 11-12):
+ * haberla creado ya no da acceso.
  */
 export function accountScopeClause(users: readonly string[]): string {
-  const list = users.join(',');
-  return `owner_id.in.(${list}),created_by.in.(${list})`;
+  return `owner_id.in.(${users.join(',')})`;
 }
 
 /** Búsquedas: las que alguien del alcance es dueño o creó. */
 export function batchScopeClause(users: readonly string[]): string {
-  return accountScopeClause(users);
+  const list = users.join(',');
+  return `owner_id.in.(${list}),created_by.in.(${list})`;
 }
 
 /** Inicio del periodo en hora de Bogotá, como instante ISO. */

@@ -322,7 +322,8 @@ export async function getAccountViewsMenu(): Promise<AccountViewsMenu> {
     .is('archived_at', null)
     .limit(10000);
   if (scopeIds !== null) {
-    statusQuery = statusQuery.or(`owner_id.in.(${scopeIds.join(',')}),created_by.in.(${scopeIds.join(',')})`);
+    // HUBSPOT-OWNER-GUARD-1 — sólo el responsable (haber creado la empresa ya no da acceso).
+    statusQuery = statusQuery.in('owner_id', scopeIds);
   }
   const [statusResult, viewsLoad] = await Promise.all([statusQuery, loadMyAccountViews(actor.internalUserId, admin)]);
   if (isSalesStatusSchemaMissing(statusResult.error) || !viewsLoad.available) return EMPTY_ACCOUNT_VIEWS_MENU;

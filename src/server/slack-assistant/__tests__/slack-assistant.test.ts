@@ -429,8 +429,9 @@ describe('alcance y periodos', () => {
     assert.equal(usagePeriodStart('mes', now), '2026-11-01T05:00:00.000Z');
   });
 
-  it('empresas: responsable O creador, como Empresas y Contactos en la plataforma', () => {
-    assert.equal(accountScopeClause(['a', 'b']), 'owner_id.in.(a,b),created_by.in.(a,b)');
+  // HUBSPOT-OWNER-GUARD-1 — haber creado la empresa ya no da acceso.
+  it('empresas: sólo el responsable, como Empresas y Contactos en la plataforma', () => {
+    assert.equal(accountScopeClause(['a', 'b']), 'owner_id.in.(a,b)');
   });
 
   it('ficha: ID de SellUp exacto; número largo también busca el ID de HubSpot', () => {

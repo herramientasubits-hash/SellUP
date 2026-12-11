@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildAccountProfileUpdate,
+  shouldIgnoreHubSpotOwner,
   type AccountProfileSnapshot,
   type HubSpotAccountProfileLoad,
 } from '../hubspot-company-profile-sync.server';
@@ -23,7 +24,15 @@ const EMPTY_ACCOUNT: AccountProfileSnapshot = {
   metadata: {},
 };
 
-function profile(ownerUserId: string | null): Extract<HubSpotAccountProfileLoad, { status: 'found' }> {
+type Ownership = Extract<HubSpotAccountProfileLoad, { status: 'found' }>['ownership'];
+
+/** Por defecto: con dueño en SellUp ⇒ empresa de esa persona; sin dueño ⇒ libre. */
+function profile(
+  ownerUserId: string | null,
+  ownership: Ownership = ownerUserId
+    ? { kind: 'person', hubspotOwnerId: 'hs-1', ownerEmail: 'dueno@ubits.co', ownerUserId }
+    : { kind: 'open', reason: 'no_owner' },
+): Extract<HubSpotAccountProfileLoad, { status: 'found' }> {
   return {
     status: 'found',
     mapping: mapHubSpotCompanyProfile(
@@ -31,8 +40,11 @@ function profile(ownerUserId: string | null): Extract<HubSpotAccountProfileLoad,
       (c) => (c === 'Chile' ? 'CL' : null),
     ),
     hubspotOwnerUserId: ownerUserId,
+    ownership,
   };
 }
+
+const RECYCLED: Ownership = { kind: 'open', reason: 'recycled' };
 
 describe('buildAccountProfileUpdate', () => {
   it('empresa traída de HubSpot: llena industria, tamaño, país y el dueño de HubSpot', () => {
@@ -103,7 +115,7 @@ describe('buildAccountProfileUpdate', () => {
   it('empresa libre sin toma escrita: el dueño anterior de HubSpot no manda', () => {
     const update = buildAccountProfileUpdate(
       { ...EMPTY_ACCOUNT, owner_id: 'u-busca' },
-      profile('u-anterior'),
+      profile('u-anterior', RECYCLED),
       'u-busca',
       { ownerIsProvisional: true, ignoreHubSpotOwner: true },
     );
@@ -112,9 +124,40 @@ describe('buildAccountProfileUpdate', () => {
   });
 
   it('empresa libre sin responsable: queda quien buscó, no el dueño anterior', () => {
-    const update = buildAccountProfileUpdate(EMPTY_ACCOUNT, profile('u-anterior'), 'u-busca', {
+    const update = buildAccountProfileUpdate(EMPTY_ACCOUNT, profile('u-anterior', RECYCLED), 'u-busca', {
       ignoreHubSpotOwner: true,
     });
     assert.equal(update.patch.owner_id, 'u-busca');
+  });
+
+  // HUBSPOT-OWNER-GUARD-1 (H1) — se pidió ignorar al dueño (toma libre) pero al leerla ahora
+  // ya es de una persona: manda esa persona, nunca quien la aprobó.
+  it('toma libre que dejó de estar libre: manda el dueño actual de HubSpot', () => {
+    const update = buildAccountProfileUpdate(
+      { ...EMPTY_ACCOUNT, owner_id: 'u-busca' },
+      profile('u-chantal'),
+      'u-busca',
+      { ownerIsProvisional: true, ignoreHubSpotOwner: true },
+    );
+    assert.equal(update.patch.owner_id, 'u-chantal');
+    assert.equal(update.ownerSource, 'hubspot_owner');
+  });
+
+  it('de una persona que no usa SellUp: nunca queda a nombre de quien buscó', () => {
+    const update = buildAccountProfileUpdate(
+      EMPTY_ACCOUNT,
+      profile(null, { kind: 'person', hubspotOwnerId: 'hs-9', ownerEmail: 'otra@ubits.co', ownerUserId: null }),
+      'u-busca',
+    );
+    assert.equal(update.patch.owner_id, undefined);
+    assert.equal(update.ownerSource, null);
+  });
+});
+
+describe('shouldIgnoreHubSpotOwner', () => {
+  it('sólo ignora al dueño si la empresa no es de una persona', () => {
+    assert.equal(shouldIgnoreHubSpotOwner(true, RECYCLED), true);
+    assert.equal(shouldIgnoreHubSpotOwner(true, { kind: 'person', hubspotOwnerId: 'x', ownerEmail: null, ownerUserId: 'u' }), false);
+    assert.equal(shouldIgnoreHubSpotOwner(false, RECYCLED), false);
   });
 });

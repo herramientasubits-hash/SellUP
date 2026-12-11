@@ -42,17 +42,17 @@ const ors = (calls: Call[], table: string) =>
   calls.filter((c) => c.table === table && c.method === 'or').map((c) => ({ clause: String(c.args[0]), options: c.args[1] }));
 
 describe('permisos por rol — empresas', () => {
-  it('🔴 vendedor: sólo empresas de las que es responsable o que creó', async () => {
+  it('🔴 vendedor: sólo empresas de las que es responsable (crearla no basta)', async () => {
     const { client, calls } = fakeSupabase();
     await createAssistantDataSource(client, SELLER, OPTIONS).accounts({ periodo: 'todo' }, 10);
-    assert.deepEqual(ors(calls, 'accounts'), [{ clause: 'owner_id.in.(me),created_by.in.(me)', options: undefined }]);
+    assert.deepEqual(ors(calls, 'accounts'), [{ clause: 'owner_id.in.(me)', options: undefined }]);
   });
 
   it('🔴 líder: las de todo su equipo (en cascada), con el texto en el MISMO filtro', async () => {
     const { client, calls } = fakeSupabase();
     await createAssistantDataSource(client, LEADER, OPTIONS).accounts({ texto: 'Copec', periodo: 'todo' }, 10);
     const [{ clause }] = ors(calls, 'accounts');
-    assert.match(clause, /^and\(or\(owner_id\.in\.\(lead,v1,v2\),created_by\.in\.\(lead,v1,v2\)\),or\(name\.ilike\.%Copec%/);
+    assert.match(clause, /^and\(or\(owner_id\.in\.\(lead,v1,v2\)\),or\(name\.ilike\.%Copec%/);
   });
 
   it('admin: sin filtro de alcance', async () => {
@@ -75,7 +75,7 @@ describe('permisos por rol — empresas', () => {
     const { client, calls } = fakeSupabase();
     const detail = await createAssistantDataSource(client, SELLER, OPTIONS).accountDetail('Copec');
     assert.equal(detail.encontrada, false);
-    assert.match(ors(calls, 'accounts')[0].clause, /^and\(or\(owner_id\.in\.\(me\),created_by\.in\.\(me\)\),or\(name\.ilike/);
+    assert.match(ors(calls, 'accounts')[0].clause, /^and\(or\(owner_id\.in\.\(me\)\),or\(name\.ilike/);
   });
 });
 
@@ -86,7 +86,7 @@ describe('permisos por rol — contactos', () => {
     const contactOrs = ors(calls, 'contacts');
     assert.deepEqual(
       contactOrs.find((o) => (o.options as { referencedTable?: string } | undefined)?.referencedTable === 'account'),
-      { clause: 'owner_id.in.(me),created_by.in.(me)', options: { referencedTable: 'account' } },
+      { clause: 'owner_id.in.(me)', options: { referencedTable: 'account' } },
     );
     assert.ok(contactOrs.some((o) => o.clause.startsWith('job_title.ilike.%talento%')));
   });
@@ -140,11 +140,11 @@ describe('permisos por rol — resumen', () => {
   it('🔴 vendedor: cada total del resumen va con su alcance', async () => {
     const { client, calls } = fakeSupabase();
     await createAssistantDataSource(client, SELLER, OPTIONS).summary();
-    assert.deepEqual(ors(calls, 'accounts'), [{ clause: 'owner_id.in.(me),created_by.in.(me)', options: undefined }]);
+    assert.deepEqual(ors(calls, 'accounts'), [{ clause: 'owner_id.in.(me)', options: undefined }]);
     assert.ok(ors(calls, 'prospect_batches').every((o) => o.clause === 'owner_id.in.(me),created_by.in.(me)'));
     assert.deepEqual(
       ors(calls, 'contacts').find((o) => (o.options as { referencedTable?: string } | undefined)?.referencedTable === 'accounts')?.clause,
-      'owner_id.in.(me),created_by.in.(me)',
+      'owner_id.in.(me)',
     );
   });
 });
@@ -192,7 +192,7 @@ describe('de quién: mío, mi equipo, de otra persona o todo', () => {
     const { client, calls } = fakeSupabase({ internal_users: PEOPLE });
     const summary = await createAssistantDataSource(client, ADMIN, asAdmin).summary({ de: 'mio' });
     assert.equal(summary.alcance, 'sólo lo tuyo');
-    assert.deepEqual(ors(calls, 'accounts'), [{ clause: 'owner_id.in.(elkin),created_by.in.(elkin)', options: undefined }]);
+    assert.deepEqual(ors(calls, 'accounts'), [{ clause: 'owner_id.in.(elkin)', options: undefined }]);
   });
 
   it('admin sin decir de quién: toda la plataforma (sin filtro)', async () => {
@@ -217,7 +217,7 @@ describe('de quién: mío, mi equipo, de otra persona o todo', () => {
   it('🔴 vendedor pidiendo «mi equipo» o a otra persona: nunca sale de lo suyo', async () => {
     const team = fakeSupabase({ internal_users: PEOPLE });
     await createAssistantDataSource(team.client, SELLER, { ...OPTIONS, askerId: 'me' }).accounts({ de: 'mi_equipo', periodo: 'todo' }, 10);
-    assert.deepEqual(ors(team.calls, 'accounts'), [{ clause: 'owner_id.in.(me),created_by.in.(me)', options: undefined }]);
+    assert.deepEqual(ors(team.calls, 'accounts'), [{ clause: 'owner_id.in.(me)', options: undefined }]);
     const other = fakeSupabase({ internal_users: PEOPLE });
     await assert.rejects(
       () => createAssistantDataSource(other.client, SELLER, { ...OPTIONS, askerId: 'me' }).accounts({ responsable: 'carla', periodo: 'todo' }, 10),

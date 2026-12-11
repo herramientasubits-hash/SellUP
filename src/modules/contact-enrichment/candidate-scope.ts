@@ -70,7 +70,9 @@ export function isContactRunInScope(
 ): boolean {
   if (scopeIds === null) return true;
   if (!facts) return false;
-  return [facts.triggered_by, facts.account_owner_id, facts.account_created_by].some(
+  // HUBSPOT-OWNER-GUARD-1 — haber creado la empresa ya no da acceso: quien lanzó la búsqueda
+  // o el responsable de la empresa.
+  return [facts.triggered_by, facts.account_owner_id].some(
     (id) => id != null && scopeIds.includes(id),
   );
 }
@@ -96,9 +98,10 @@ export function candidateRunEmbedForBranch(branch: CandidateScopeBranch): string
     : candidateRunEmbed(true);
 }
 
-/** Filtro `.or()` sobre `run.account`: la empresa es (responsable o creador) de alguien del alcance. */
+/** Filtro `.or()` sobre `run.account`: la empresa es responsabilidad de alguien del alcance. */
 export function candidateAccountScopeOrClause(ids: readonly string[]): string {
-  return ['owner_id', 'created_by'].map((col) => `${col}.in.(${ids.join(',')})`).join(',');
+  // HUBSPOT-OWNER-GUARD-1 — sólo el responsable de la empresa.
+  return `owner_id.in.(${ids.join(',')})`;
 }
 
 /**

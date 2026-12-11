@@ -38,7 +38,7 @@ function found(props: Record<string, string | null>) {
   return {
     status: 'found' as const,
     mapping: mapHubSpotCompanyProfile(props, () => null),
-    hubspotOwnerUserId: null,
+    hubspotOwnerUserId: null, ownership: { kind: 'open' as const, reason: 'no_owner' as const },
   };
 }
 

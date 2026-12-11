@@ -32,6 +32,20 @@ import {
   type HubSpotProfileForMerge,
   type PendingHubSpotEmailConflict,
 } from './contact-hubspot-merge-core';
+import { loadHubSpotOwnerDirectory } from '@/server/integrations/hubspot-free-company-pool.server';
+
+/**
+ * HUBSPOT-OWNER-GUARD-1 — ¿el dueño de HubSpot de un contacto se puede reemplazar? Sólo una
+ * bolsa o una persona desactivada. Sin directorio (HubSpot no respondió): no.
+ */
+async function isHubSpotOwnerTakeable(ownerId: string | null): Promise<boolean> {
+  if (!ownerId) return true;
+  const token = await getHubSpotCompanyToken();
+  if (!token) return false;
+  const owners = await loadHubSpotOwnerDirectory(token);
+  if (!owners) return false;
+  return owners.poolIds.has(ownerId) || owners.deactivatedIds.has(ownerId);
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
@@ -243,7 +257,8 @@ export async function runHubSpotMergeForContact(input: {
         readMerged: async (id) => {
           const [fill, profile] = await Promise.all([findHubSpotContactById(id), findHubSpotContactProfileById(id)]);
           if (!fill || !fill.properties) return null;
-          return { properties: fill.properties, ownerId: profile?.ownerId ?? null };
+          const ownerId = profile?.ownerId ?? null;
+          return { properties: fill.properties, ownerId, ownerTakeable: await isHubSpotOwnerTakeable(ownerId) };
         },
         readPrimaryEmail: async (id) => {
           const emails = await readHubSpotContactEmails(id);
