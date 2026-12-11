@@ -103,6 +103,7 @@ import {
 import type {
   DuplicateCheckInput,
   DuplicateCheckResult,
+  HubSpotFreeToTake,
 } from '@/server/agents/prospecting-toolkit/types';
 import {
   normalizeDomain,
@@ -388,6 +389,67 @@ export interface LushaCandidateDuplicateResolution {
   activeGuardReason: DuplicateGuardMatch['reason'];
   /** Reviewer-facing detail; null when nothing coincided (no_match). */
   duplicateDetails: LushaDuplicateDetails | null;
+  /**
+   * HUBSPOT-FREE-POOL-SOURCE-1 (FEEDBACK 11-12, Cemex/Liverpool) — la empresa YA está
+   * en HubSpot pero LIBRE. No es duplicado (entra a revisión y al aprobar se enlaza a
+   * esa ficha), pero quien revisa tiene que verlo: antes el camino Lusha lo tiraba y
+   * el candidato decía «Sin coincidencias». Opcional para que los tests que arman una
+   * resolución a mano sigan compilando.
+   */
+  hubspotFree?: LushaHubSpotFreeNotice | null;
+}
+
+/** Lo que el revisor necesita de la ficha LIBRE de HubSpot (sin payload crudo). */
+export interface LushaHubSpotFreeNotice {
+  toTake: HubSpotFreeToTake;
+  matchedName: string | null;
+  matchedDomain: string | null;
+  confidence: number | null;
+  reason: string | null;
+  /** El mismo resumen que da el checker compartido («ya está en HubSpot, libre…»). */
+  summary: string;
+}
+
+/**
+ * La ficha LIBRE de HubSpot del resultado del checker compartido, si la hay. Sólo
+ * cuando el checker la dejó como «para tomar» (`hubspotFreeToTake`): si otra cosa la
+ * bloquea, el checker ya no la expone.
+ */
+export function resolveLushaHubSpotFreeNotice(
+  dupResult: DuplicateCheckResult,
+): LushaHubSpotFreeNotice | null {
+  const toTake = dupResult.hubspotFreeToTake;
+  if (!toTake) return null;
+  const match = dupResult.matches.find(
+    (m) => m.source === 'hubspot' && m.hubspotFreeToTake?.hubspotCompanyId === toTake.hubspotCompanyId,
+  );
+  return {
+    toTake,
+    matchedName: match?.matchedName ?? null,
+    matchedDomain: match?.matchedDomain ?? null,
+    confidence: typeof match?.confidence === 'number' ? match.confidence : null,
+    reason: match?.reason ?? null,
+    summary: dupResult.summary,
+  };
+}
+
+/**
+ * `metadata.hubspot_free_pool` con la MISMA forma que deja el escritor del Agente 1
+ * (`candidate-writer`): la leen la lista de Por revisar, el veredicto de duplicado y la
+ * aprobación (que enlaza esa ficha en vez de crear otra).
+ */
+export function buildLushaHubSpotFreePoolMetadata(
+  notice: LushaHubSpotFreeNotice,
+): Record<string, unknown> {
+  const { toTake } = notice;
+  return {
+    company_id: toTake.hubspotCompanyId,
+    reason: toTake.reason,
+    owner_id: toTake.ownerId,
+    ...(toTake.churn
+      ? { ex_customer: { churned_at: toTake.churn.churnedAt, churn_reason: toTake.churn.reason } }
+      : {}),
+  };
 }
 
 /** Company paired with its resolved duplicate state (post-guard, insert-ready). */
@@ -1731,6 +1793,8 @@ export function resolveLushaCandidateDuplicateState(
     activeCandidateDuplicateCheck,
     activeGuardReason: guardMatch.matched ? guardMatch.reason : null,
     duplicateDetails: buildLushaDuplicateDetails(dbDuplicateStatus, dupResult, guardMatch),
+    // Un duplicado exacto no se escribe; la ficha libre sólo acompaña a lo que entra.
+    hubspotFree: dbDuplicateStatus === 'exact_duplicate' ? null : resolveLushaHubSpotFreeNotice(dupResult),
   };
 }
 
@@ -1953,7 +2017,7 @@ export function buildLushaDuplicateCheckMetadata(
   const sources_checked = ['sellup'];
   if (resolution.hubSpotDuplicateCheck !== 'skipped_unavailable') sources_checked.push('hubspot');
 
-  const matches = (resolution.duplicateDetails?.sources ?? []).map((s) => ({
+  const matches: Array<Record<string, unknown>> = (resolution.duplicateDetails?.sources ?? []).map((s) => ({
     source: s.source === 'active_candidate' ? 'sellup' : s.source,
     status: s.strength === 'exact' ? 'exact_duplicate' : 'possible_duplicate',
     confidence: typeof s.confidence === 'number' ? s.confidence : null,
@@ -1965,8 +2029,25 @@ export function buildLushaDuplicateCheckMetadata(
     reason: s.reason ?? null,
   }));
 
+  // FEEDBACK 11-12 — la ficha LIBRE de HubSpot se ve como en los demás caminos: una
+  // coincidencia `new_candidate` (no duplicado) con su razón «Libre en HubSpot (…)».
+  const free = resolution.hubspotFree ?? null;
+  if (free) {
+    matches.push({
+      source: 'hubspot',
+      status: 'new_candidate',
+      confidence: free.confidence,
+      matched_name: free.matchedName,
+      matched_domain: free.matchedDomain,
+      matched_website: null,
+      matched_id: free.toTake.hubspotCompanyId,
+      reason: free.reason,
+    });
+  }
+
   return {
-    summary: resolution.duplicateDetails?.reviewerMessage ?? 'Sin coincidencias',
+    summary:
+      resolution.duplicateDetails?.reviewerMessage ?? free?.summary ?? 'Sin coincidencias',
     sources_checked,
     matches,
   };
@@ -2029,6 +2110,15 @@ export function buildLushaValidationMetadata(
     if (resolution.matchedHubspotCompanyId)
       hubspot_duplicate_check.matched_company_id = resolution.matchedHubspotCompanyId;
     if (hubspot?.matchedDomain) hubspot_duplicate_check.matched_domain = hubspot.matchedDomain;
+    // FEEDBACK 11-12 — ficha LIBRE: misma forma que la detección de Importar
+    // (`free_to_take`). `matched_company_id` queda vacío a propósito: varias pantallas
+    // lo leen como «coincidencia en CRM».
+    const free = resolution.hubspotFree ?? null;
+    if (free && !hubspot) {
+      if (free.matchedName) hubspot_duplicate_check.matched_company_name = free.matchedName;
+      if (free.matchedDomain) hubspot_duplicate_check.matched_domain = free.matchedDomain;
+      hubspot_duplicate_check.free_to_take = buildLushaHubSpotFreePoolMetadata(free);
+    }
     validation.hubspot_duplicate_check = hubspot_duplicate_check;
   }
 
@@ -2208,6 +2298,11 @@ export function buildLushaPendingReviewCandidateRows(
       // instead of a generic label (Q3F-5BB.7B).
       duplicate_check: buildLushaDuplicateCheckMetadata(resolution),
       validation: buildLushaValidationMetadata(resolution),
+      // HUBSPOT-FREE-POOL-SOURCE-1 — la empresa ya está en HubSpot, LIBRE: al aprobar
+      // se enlaza a esa ficha. Misma clave que el escritor del Agente 1.
+      ...(resolution.hubspotFree
+        ? { hubspot_free_pool: buildLushaHubSpotFreePoolMetadata(resolution.hubspotFree) }
+        : {}),
       // ── Shared intake pipeline metadata (Q3F-5BB.10C2) ──
       // Explicit provider tag (alongside the legacy `provider` key above).
       source_provider: LUSHA_PENDING_REVIEW_PROVIDER,
