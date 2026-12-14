@@ -158,7 +158,7 @@ export function CandidateReviewActions({
             ? 'Al aprobar se creará un contacto oficial en SellUp.'
             : candidate.hubspot_company_id
               ? 'Al aprobar, SellUp creará o vinculará la cuenta automáticamente.'
-              : 'Sin cuenta SellUp asociada: no se puede aprobar.'}
+              : 'Este contacto no tiene empresa asociada. Usa «Reasignar empresa» (junto a la empresa, arriba) para elegirla en SellUp o HubSpot; después podrás aprobarlo.'}
       </p>
       <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
         <Button

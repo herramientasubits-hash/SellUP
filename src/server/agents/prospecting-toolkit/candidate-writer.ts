@@ -673,6 +673,11 @@ export async function fetchActiveCandidatesForGuard(
  * «hay duplicado conocido» y el writer escribía un valor de un vocabulario que
  * el orquestador no conocía.
  */
+/** Una coincidencia exacta (SellUp o HubSpot tomada) manda sobre la etiqueta de calidad. */
+export function resolveDuplicateAwareCandidateStatus(baseStatus: string, dbDuplicateStatus: string): string {
+  return dbDuplicateStatus === 'exact_duplicate' ? 'duplicate' : baseStatus;
+}
+
 export function mapDuplicateStatus(status: DuplicateStatus): string {
   switch (status) {
     case "new_candidate":
@@ -3274,8 +3279,11 @@ export async function writeProspectingCandidates(
     });
 
     // Un candidato incompleto se persiste, pero nunca como `high_quality_new`.
+    // FEEDBACK 14-12 (Chile, Seguros SURA / Bci Seguros) — la etiqueta de calidad se
+    // calcula ANTES del chequeo final de duplicados; si ese chequeo encontró la
+    // empresa (SellUp o HubSpot tomada), nunca puede quedar en «Por revisar».
     const completenessAdjustedStatus = resolveCandidateStatusForCompleteness(
-      candidateStatus,
+      resolveDuplicateAwareCandidateStatus(candidateStatus, dbDuplicateStatus),
       targetEligibility,
     );
     // 🔴 X6.2-A — la causa de la revisión, escrita en la fila. La bandera de

@@ -95,7 +95,7 @@ describe('Empresas de otro equipo en «Buscar contactos»', () => {
   const actions = code(`${CE}/actions.ts`);
 
   it('la request comprueba la cuenta RESUELTA (HubSpot ⇒ cuenta existente)', () => {
-    assert.match(actions, /if \(accountResolution\.accountId\) await requireAccountInScope\(accountResolution\.accountId\)/);
+    assert.match(actions, /if \(accountResolution\.accountId\) await requireAccountInScope\(accountResolution\.accountId, 'search_contacts'\)/);
   });
 
   it('la aprobación no crea el contacto en una cuenta ajena (HubSpot o reasignada)', () => {

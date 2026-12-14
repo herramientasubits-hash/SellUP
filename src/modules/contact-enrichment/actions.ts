@@ -3,6 +3,7 @@
 import {
   canActOnAccount,
   currentScopeUserIds,
+  explainAccountOutOfScope,
   OUT_OF_SCOPE_MESSAGE,
   requireAccountInScope,
   requireEnrichmentRequestInScope,
@@ -248,7 +249,7 @@ export async function startContactEnrichmentRunAction(
       throw new Error('La empresa confirmada no tiene nombre');
     }
     // Una empresa de SellUp: sólo si es suya o de su equipo (en cascada).
-    if (confirmedCompany.sellupAccountId) await requireAccountInScope(confirmedCompany.sellupAccountId);
+    if (confirmedCompany.sellupAccountId) await requireAccountInScope(confirmedCompany.sellupAccountId, 'search_contacts');
 
     const result = await startContactEnrichmentRun({
       confirmedCompany,
@@ -1326,7 +1327,7 @@ export async function approveContactCandidate(
           record.account_id &&
           !(await canActOnAccount(record.account_id))
         ) {
-          throw new Error(OUT_OF_SCOPE_MESSAGE);
+          throw new Error(await explainAccountOutOfScope(record.account_id, 'approve_contact'));
         }
         return record;
       },
@@ -1439,7 +1440,7 @@ export async function approveContactCandidate(
         // La empresa de HubSpot puede ser una cuenta de SellUp que YA existe y es de otro
         // equipo: el contacto no nace ahí si no es suya o de su equipo (en cascada).
         if (!('error' in resolved) && !(await canActOnAccount(resolved.accountId))) {
-          return { error: OUT_OF_SCOPE_MESSAGE };
+          return { error: await explainAccountOutOfScope(resolved.accountId, 'approve_contact') };
         }
         return resolved;
       },
@@ -2311,7 +2312,7 @@ export async function createContactEnrichmentRequestAction(
     if (!confirmedCompany?.name?.trim()) {
       throw new Error('La empresa confirmada no tiene nombre');
     }
-    if (confirmedCompany.sellupAccountId) await requireAccountInScope(confirmedCompany.sellupAccountId);
+    if (confirmedCompany.sellupAccountId) await requireAccountInScope(confirmedCompany.sellupAccountId, 'search_contacts');
 
     // AGENT2A-HUBSPOT-ID-RESOLUTION — si la empresa viene de HubSpot (tiene Company ID)
     // y aún no tiene cuenta SellUp, se resuelve/crea AQUÍ, antes de buscar contactos:
@@ -2341,7 +2342,7 @@ export async function createContactEnrichmentRequestAction(
     }
     // Una empresa de HubSpot puede resolver a una cuenta de SellUp que YA existe y es de
     // otro equipo: buscar contactos en ella sólo si es suya o de su equipo (en cascada).
-    if (accountResolution.accountId) await requireAccountInScope(accountResolution.accountId);
+    if (accountResolution.accountId) await requireAccountInScope(accountResolution.accountId, 'search_contacts');
 
     const result = await createContactEnrichmentRequest({
       accountId: accountResolution.accountId ?? confirmedCompany.sellupAccountId ?? null,

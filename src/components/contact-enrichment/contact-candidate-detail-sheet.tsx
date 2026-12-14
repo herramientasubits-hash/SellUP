@@ -227,6 +227,7 @@ import {
 import { usePhoneRevealWindowRefresh } from './use-phone-reveal-window-refresh';
 import { ChannelRevealControl } from './channel-reveal-control';
 import { ExtendedSearchControl } from './extended-search/extended-search-control';
+import { useCandidateApprovalBlock } from './use-candidate-approval-block';
 import {
   describeApolloDirectPhoneHint,
   readApolloDirectPhoneHint,
@@ -2001,6 +2002,8 @@ export function ContactCandidateDetailSheet({
   // Gate de aprobación: mientras la revelación siga viva, aprobar crearía el
   // contacto oficial SIN el teléfono que se está pagando por conseguir.
   const waterfallBlocksApproval = waterfallInProgress;
+  // FEEDBACK 14-12 — empresa a cargo de alguien fuera del equipo: se dice antes de aprobar.
+  const companyAccessBlock = useCandidateApprovalBlock(candidate?.id ?? null, candidate?.enrichment_metadata ?? null);
   const companyConsistency =
     (candidate?.enrichment_metadata?.company_consistency as
       | ContactCandidateCompanyConsistency
@@ -2111,7 +2114,7 @@ export function ContactCandidateDetailSheet({
             // Gate de aprobación del waterfall: el copy explica el bloqueo y su
             // presencia es lo que deshabilita «Aprobar».
             approveBlockedCopy={
-              waterfallBlocksApproval ? PHONE_REVEAL_WATERFALL_APPROVE_BLOCKED_COPY : null
+              waterfallBlocksApproval ? PHONE_REVEAL_WATERFALL_APPROVE_BLOCKED_COPY : companyAccessBlock
             }
           />
         ) : undefined
@@ -2914,7 +2917,9 @@ export function ContactCandidateDetailSheet({
           confirmLabel={isContactReview ? 'Cambiar empresa' : undefined}
           confirmHint={isContactReview ? OFFICIAL_CONTACT_REVIEW_COPY.companyChangeHint : undefined}
           onReassigned={(message) => {
-            toast.success(message);
+            // FEEDBACK 14-12 — si la empresa quedó a cargo de otra persona, el aviso se ve como advertencia.
+            if (message.includes('Ojo:')) toast.warning(message, { duration: 12000 });
+            else toast.success(message);
             void reloadCandidate();
             router.refresh();
           }}

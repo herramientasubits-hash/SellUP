@@ -15,7 +15,8 @@
 
 import { createClient } from '@/lib/supabase/server';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
-import { canActOnAccount, currentScopeUserIds } from '@/modules/access/record-scope.server';
+import { canActOnAccount, currentScopeUserIds, explainAccountOutOfScope } from '@/modules/access/record-scope.server';
+import { buildReassignedCompanyMessage } from './candidate-company-reassignment-message';
 import { resolveCompanyForContactEnrichment } from '@/server/agents/contact-enrichment-toolkit/company-resolver-core';
 import {
   buildHubSpotAccountResolutionDeps,
@@ -113,15 +114,25 @@ export async function reassignContactCandidateCompanyAction(
       },
       // La empresa destino: sólo una de quien reasigna o de su equipo (en cascada).
       isAccountInScope: (accountId) => canActOnAccount(accountId),
+      explainOutOfScope: (accountId) => explainAccountOutOfScope(accountId, 'associate_contact'),
     });
 
     if (!result.ok) return { ok: false, error: result.error, code: result.code };
+    // FEEDBACK 14-12 — quien busca puede no ser quien asocia (un admin): si la empresa
+    // queda a cargo de otra persona, se dice YA, no cuando el vendedor intente aprobar.
+    const searcherId = (await loadContactSearchTriggeredBy(admin, { candidateId })) ?? internalUserId;
+    const ownerFacts = await loadAccountOwnerFacts(admin, result.reassignment.account_id);
     return {
       ok: true,
       companyName: result.reassignment.company_name,
-      message: result.unchanged
-        ? `El candidato ya estaba asociado a ${result.reassignment.company_name}.`
-        : `Empresa reasignada a ${result.reassignment.company_name}. Ya puedes aprobar el candidato.`,
+      message: buildReassignedCompanyMessage({
+        companyName: result.reassignment.company_name,
+        unchanged: result.unchanged,
+        ownerId: ownerFacts.ownerId,
+        ownerName: ownerFacts.ownerName,
+        searcherId,
+        searcherName: ownerFacts.ownerId === searcherId ? ownerFacts.ownerName : await loadUserName(admin, searcherId),
+      }),
     };
   } catch (err) {
     if (isNextControlFlowSignal(err)) throw err;
@@ -130,5 +141,26 @@ export async function reassignContactCandidateCompanyAction(
       message: err instanceof Error ? err.message : String(err),
     });
     return { ok: false, error: 'No fue posible reasignar la empresa. Intenta de nuevo.' };
+  }
+}
+
+type AdminClient = ReturnType<typeof createSupabaseAdminClient>;
+
+async function loadUserName(admin: AdminClient, userId: string | null): Promise<string | null> {
+  if (!userId) return null;
+  const { data } = await admin.from('internal_users').select('full_name').eq('id', userId).maybeSingle();
+  return (data?.full_name as string | null) ?? null;
+}
+
+async function loadAccountOwnerFacts(
+  admin: AdminClient,
+  accountId: string,
+): Promise<{ ownerId: string | null; ownerName: string | null }> {
+  try {
+    const { data } = await admin.from('accounts').select('owner_id').eq('id', accountId).maybeSingle();
+    const ownerId = (data?.owner_id as string | null) ?? null;
+    return { ownerId, ownerName: await loadUserName(admin, ownerId) };
+  } catch {
+    return { ownerId: null, ownerName: null };
   }
 }

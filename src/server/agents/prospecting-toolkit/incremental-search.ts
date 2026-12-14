@@ -369,6 +369,22 @@ export async function estimatePersistableAfterNovelty(params: {
  * persiste tax_identifier_resolution y tax_identifier, ejecuta enrichment
  * con el NIT resuelto, y persiste source_enrichment.
  */
+/** Candidatas ya guardadas en el lote (de cualquier vuelta). Un fallo cuenta como 0. */
+async function countBatchCandidates(
+  supabase: NonNullable<Parameters<typeof enrichBatchCandidates>[0]>,
+  batchId: string,
+): Promise<number> {
+  const { count, error } = await supabase
+    .from('prospect_candidates')
+    .select('id', { count: 'exact', head: true })
+    .eq('batch_id', batchId);
+  if (error) {
+    console.warn('[incremental-search] conteo de candidatas del lote falló:', error.message);
+    return 0;
+  }
+  return count ?? 0;
+}
+
 export async function enrichBatchCandidates(
   supabase: SupabaseClient,
   batchId: string,
@@ -1631,9 +1647,16 @@ export async function runIncrementalProspectingSearch(
         // ── Post-writer enrichment (Hito FIX-P0 / v1.16K-M) ─────────────────
         // CO, MX, CL: enrichment supported. PE, EC and others: skip explicitly.
         const POST_WRITER_ENRICHMENT_COUNTRIES = new Set(['CO', 'MX', 'CL']);
+        // FEEDBACK 14-12 (Chile, Diego) — el lote se arma en varias vueltas: si la última
+        // no guardó nada, las de las vueltas anteriores igual se completan.
+        const batchHasCandidates =
+          (writerCandidatesCreated ?? 0) > 0 ||
+          (writerBatchId && adminSupabase
+            ? await countBatchCandidates(adminSupabase, writerBatchId)
+            : 0) > 0;
         if (
           writerBatchId &&
-          (writerCandidatesCreated ?? 0) > 0 &&
+          batchHasCandidates &&
           POST_WRITER_ENRICHMENT_COUNTRIES.has(input.countryCode ?? '') &&
           adminSupabase
         ) {
