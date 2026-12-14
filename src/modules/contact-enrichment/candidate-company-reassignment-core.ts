@@ -269,6 +269,8 @@ export interface ReassignCandidateCompanyDeps {
    * comprueba (pruebas antiguas); la acción real siempre la pasa.
    */
   isAccountInScope?: (accountId: string) => Promise<boolean>;
+  /** FEEDBACK 14-12 — de quién es la empresa y qué hacer, en vez del «no tienes acceso» genérico. */
+  explainOutOfScope?: (accountId: string) => Promise<string>;
 }
 
 export type ReassignCandidateCompanyErrorCode =
@@ -353,7 +355,7 @@ export async function runReassignCandidateCompany(
     return fail('COMPANY_NOT_FOUND');
   }
   if (deps.isAccountInScope && !(await deps.isAccountInScope(accountId))) {
-    return fail('ACCOUNT_OUT_OF_SCOPE');
+    return fail('ACCOUNT_OUT_OF_SCOPE', deps.explainOutOfScope ? await deps.explainOutOfScope(accountId) : undefined);
   }
 
   const metadata = candidate.enrichment_metadata ?? {};

@@ -15,6 +15,7 @@
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 import { isCommercialScopeEnabled } from '@/lib/feature-flags.server';
 import { resolveCommercialScope } from './commercial-scope';
+import { buildAccountOutOfScopeMessage, type AccountBlockedAction } from './account-owner-message';
 
 export const OUT_OF_SCOPE_MESSAGE = 'No tienes acceso a este registro: es de alguien fuera de tu equipo.';
 
@@ -89,8 +90,36 @@ export async function canActOnCandidate(candidateId: string): Promise<boolean> {
 }
 
 /** Variantes que lanzan, para acciones que ya lanzan sus errores. */
-export async function requireAccountInScope(accountId: string): Promise<void> {
-  if (!(await canActOnAccount(accountId))) throw new Error(OUT_OF_SCOPE_MESSAGE);
+export async function requireAccountInScope(
+  accountId: string,
+  action: AccountBlockedAction = 'act',
+): Promise<void> {
+  if (!(await canActOnAccount(accountId))) throw new Error(await explainAccountOutOfScope(accountId, action));
+}
+
+/**
+ * FEEDBACK 14-12 — el porqué de un bloqueo por empresa: nombre y responsable. Si la lectura
+ * falla, cae al mensaje genérico (nunca abre la puerta: sólo cambia el texto).
+ */
+export async function explainAccountOutOfScope(
+  accountId: string,
+  action: AccountBlockedAction = 'act',
+): Promise<string> {
+  try {
+    const admin = createSupabaseAdminClient();
+    const { data } = await admin.from('accounts').select('name, owner_id').eq('id', accountId).maybeSingle();
+    if (!data) return OUT_OF_SCOPE_MESSAGE;
+    const ownerId = data.owner_id as string | null;
+    const owner = ownerId
+      ? (await admin.from('internal_users').select('full_name').eq('id', ownerId).maybeSingle()).data
+      : null;
+    return buildAccountOutOfScopeMessage(
+      { companyName: (data.name as string | null) ?? null, ownerName: (owner?.full_name as string | null) ?? null },
+      action,
+    );
+  } catch {
+    return OUT_OF_SCOPE_MESSAGE;
+  }
 }
 export async function requireContactInScope(contactId: string): Promise<void> {
   if (!(await canActOnContact(contactId))) throw new Error(OUT_OF_SCOPE_MESSAGE);
