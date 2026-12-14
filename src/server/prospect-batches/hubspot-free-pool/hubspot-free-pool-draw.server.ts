@@ -14,6 +14,8 @@ import { scoreCandidate } from '@/server/agents/prospecting-toolkit/candidate-sc
 import { checkCompanyDuplicate } from '@/server/agents/prospecting-toolkit/duplicate-checker';
 import { verifyWebsite } from '@/server/agents/prospecting-toolkit/website-verifier';
 import type { ProspectingPipelineCandidate } from '@/server/agents/prospecting-toolkit/types';
+import { enrichTavilyCandidatesWithOfficialIdentity } from '@/server/agents/prospecting-toolkit/tavily-official-identity';
+import { buildColombiaOfficialSourceResolvers } from '@/server/prospect-batches/official-source-resolvers';
 import { buildBankPipelineOutput } from '@/server/prospect-batches/company-bank/prepaid-bank-draw.server';
 import { HUBSPOT_FREE_REASON_LABEL } from '@/server/integrations/hubspot-free-company-policy';
 import {
@@ -202,6 +204,17 @@ export function resolveProductionHubSpotFreePoolDrawer(
     buildCandidate: buildHubSpotFreePoolCandidate,
     resolveCap: () => (options.uncapped ? null : resolveMaxDeliveredCandidates()),
     countAcceptedByDomain,
+    // Las MISMAS fuentes oficiales que el banco, Tavily y Claude (SII, RUES, …). Sin
+    // segundo chequeo de duplicados: el de la bolsa libre ya decidió y se conserva.
+    enrichOfficialIdentity: (candidates, context) =>
+      enrichTavilyCandidatesWithOfficialIdentity(
+        candidates,
+        { country: context.countryName, countryCode: context.countryCode, sector: industryName },
+        {
+          resolvers: buildColombiaOfficialSourceResolvers(),
+          checkDuplicate: () => Promise.reject(new Error('free_pool_keeps_its_duplicate_check')),
+        },
+      ),
     reviewInline: options.reviewInline === false ? undefined : async ({ batchId, triggeredBy, windowMs }) => {
       if (!isAgent1ClaudeRescueEnabled()) return false;
       const [{ rescueBatchWithClaude }, { buildLiveRescueBatchDeps }] = await Promise.all([
