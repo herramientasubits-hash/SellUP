@@ -43,7 +43,7 @@ describe('llamatón · historial de corridas', () => {
     assert.deepEqual(runs.map((run) => run.id), ['c1', 'c0']);
     assert.equal(runs[0]!.rounds, 2);
     assert.equal(runs[0]!.finished, true);
-    assert.deepEqual(runs[0]!.counts, { done: 2, held: 0, recent: 0, error: 0 });
+    assert.deepEqual(runs[0]!.counts, { done: 2, held: 0, recent: 0, error: 0, gaveUp: 0 });
     assert.equal(runs[1]!.error, 'option: falta');
   });
 });

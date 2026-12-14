@@ -299,6 +299,8 @@ export interface FirstCallPack {
   costUsd: number;
   model: string | null;
   createdAt: string;
+  /** Quién la preparó (LLAMATON-2: «De X» si era del responsable anterior). */
+  createdBy?: string | null;
   usedAt: string | null;
   discardedAt: string | null;
   /** Qué pasó al usarla (lo marca el vendedor). */

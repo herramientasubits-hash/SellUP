@@ -177,9 +177,9 @@ function LlamatonReport({ report }: { report: OkReport }) {
       {
         id: 'missing',
         accessorFn: (row) => describeMissingFields(row),
-        header: ({ column }) => <DataTableColumnHeader column={column} title="Datos que faltan" />,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Le falta" />,
         cell: ({ getValue }) => <span className="text-sm text-muted-foreground">{getValue<string>()}</span>,
-        meta: { label: 'Datos que faltan', disableFilter: true },
+        meta: { label: 'Le falta', disableFilter: true },
       },
       {
         id: 'contacts',

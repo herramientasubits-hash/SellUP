@@ -17,10 +17,42 @@ type Block = {
   pending_since?: unknown;
   previous_status?: { archivedAt?: unknown; salesStatus?: unknown; reason?: unknown; at?: unknown } | null;
   previously_discarded?: { searchOwnerName?: unknown } | null;
-  previous_owner?: { name?: unknown } | null;
+  previous_owner?: { id?: unknown; name?: unknown; pending?: Record<string, unknown> | null } | null;
 };
 
 const text = (value: unknown): string | null => (typeof value === 'string' && value.trim() ? value.trim() : null);
+const count = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0);
+
+function blockOf(metadata: unknown): Block | null {
+  if (!metadata || typeof metadata !== 'object') return null;
+  const block = (metadata as { llamaton?: Block | null }).llamaton;
+  return block && typeof block === 'object' ? block : null;
+}
+
+/**
+ * Decisión 5 — quién era el responsable antes de que el llamatón la reasignara. Con esto la
+ * ficha marca «De X» lo que dejó (contactos que creó, primeros contactos que preparó).
+ */
+export function readLlamatonPreviousOwner(metadata: unknown): { id: string; name: string } | null {
+  const previous = blockOf(metadata)?.previous_owner;
+  const id = text(previous?.id);
+  if (!id) return null;
+  return { id, name: text(previous?.name) ?? 'el responsable anterior' };
+}
+
+/** «2 contactos por revisar, 1 primer contacto preparado y 1 alerta sin resolver». */
+export function describeLlamatonPreviousPending(pending: Record<string, unknown> | null | undefined): string | null {
+  if (!pending) return null;
+  const parts = [
+    [count(pending.candidates), 'contacto por revisar', 'contactos por revisar'],
+    [count(pending.firstCalls), 'primer contacto preparado', 'primeros contactos preparados'],
+    [count(pending.alerts), 'alerta sin resolver', 'alertas sin resolver'],
+  ]
+    .filter(([n]) => (n as number) > 0)
+    .map(([n, one, many]) => `${n} ${n === 1 ? one : many}`);
+  if (parts.length === 0) return null;
+  return parts.length === 1 ? parts[0]! : `${parts.slice(0, -1).join(', ')} y ${parts.at(-1)}`;
+}
 
 function formatDay(iso: string | null): string | null {
   if (!iso) return null;
@@ -30,9 +62,8 @@ function formatDay(iso: string | null): string | null {
 }
 
 export function describeLlamatonAccountNotice(metadata: unknown): LlamatonAccountNotice | null {
-  if (!metadata || typeof metadata !== 'object') return null;
-  const block = (metadata as { llamaton?: Block | null }).llamaton;
-  if (!block || typeof block !== 'object') return null;
+  const block = blockOf(metadata);
+  if (!block) return null;
   const label = text(block.label);
   if (!label) return null;
 
@@ -58,7 +89,14 @@ export function describeLlamatonAccountNotice(metadata: unknown): LlamatonAccoun
     }
   }
   const previousOwner = text(block.previous_owner?.name);
-  if (previousOwner) lines.push(`Era de ${previousOwner}: su trabajo pendiente en esta empresa queda a la vista para ti.`);
+  if (previousOwner) {
+    const pendingText = describeLlamatonPreviousPending(block.previous_owner?.pending);
+    lines.push(
+      pendingText
+        ? `Era de ${previousOwner}. Te dejó ${pendingText}: lo ves marcado «De ${previousOwner}».`
+        : `Era de ${previousOwner}: no dejó trabajo pendiente en esta empresa.`,
+    );
+  }
   if (block.previously_discarded && typeof block.previously_discarded === 'object') {
     const searcher = text(block.previously_discarded.searchOwnerName);
     lines.push(`Había quedado descartada en «Por revisar»${searcher ? ` (búsqueda de ${searcher})` : ''}.`);

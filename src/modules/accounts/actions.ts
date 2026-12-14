@@ -352,8 +352,16 @@ export async function getAccountsList(
       ),
       personal_view: personalView.get(row.id) ?? null,
       llamaton_label: row.llamaton_label ?? null,
+      llamaton_previous: readPreviousPending(row),
     };
   });
+}
+
+/** LLAMATON-2 — «De Luis · 4»: sólo si dejó algo pendiente (filtro «Con pendientes del anterior»). */
+function readPreviousPending(row: AccountListRow): { name: string; pending: number } | null {
+  const pending = Number(row.llamaton_previous_pending ?? 0);
+  if (!Number.isFinite(pending) || pending <= 0) return null;
+  return { name: row.llamaton_previous_owner?.trim() || 'el responsable anterior', pending };
 }
 
 const ACCOUNT_LIST_COLUMNS = `id, name, country, country_code, industry, website, domain,
@@ -361,7 +369,9 @@ const ACCOUNT_LIST_COLUMNS = `id, name, country, country_code, industry, website
        hubspot_company_id, city, company_size, linkedin_url,
        tax_identifier, tax_identifier_type, created_by,
        hubspot_owner:metadata->hubspot_owner,
-       llamaton_label:metadata->llamaton->>label`;
+       llamaton_label:metadata->llamaton->>label,
+       llamaton_previous_owner:metadata->llamaton->previous_owner->>name,
+       llamaton_previous_pending:metadata->llamaton->previous_owner->pending->>total`;
 
 /** Migración 175: el estado comercial (si la base todavía no la tiene, la lista sigue sin ellas). */
 const ACCOUNT_LIST_SALES_COLUMNS = 'sales_status, sales_status_reason, sales_status_at, sales_status_retry_at';
@@ -392,6 +402,9 @@ interface AccountListRow {
   hubspot_owner: unknown;
   /** LLAMATON-1 — etiqueta del último llamatón que la trajo (`metadata.llamaton.label`). */
   llamaton_label?: string | null;
+  /** LLAMATON-2 (decisión 5) — de quién era antes del llamatón y cuánto dejó pendiente. */
+  llamaton_previous_owner?: string | null;
+  llamaton_previous_pending?: string | number | null;
   sales_status?: string | null;
   sales_status_reason?: string | null;
   sales_status_at?: string | null;
