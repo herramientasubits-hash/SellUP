@@ -369,6 +369,9 @@ export type CandidateRescuePatch = {
   employee_count_source?: string;
   employee_count_confidence?: number;
   company_size?: string;
+  /** Dueña 14-12 — web encontrada por Claude para una candidata en revisión que no tenía. */
+  website?: string;
+  domain?: string;
   metadata: Metadata;
 };
 

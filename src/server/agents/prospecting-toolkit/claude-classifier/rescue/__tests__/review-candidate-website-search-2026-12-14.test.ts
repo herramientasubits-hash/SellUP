@@ -1,0 +1,242 @@
+/**
+ * Dueña 14-12 — «Claude no puede completar el enriquecimiento de esas empresas como lo
+ * haría en la búsqueda». Las importadas llegan sin web y el completado de Claude no las
+ * miraba. Ahora Claude busca la web primero y sigue el completado. Puro: cero E/S.
+ *
+ * Correr: node --import tsx --test <este archivo>
+ */
+
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+
+import { needsCandidateRescue, rescueBatchWithClaude, type RescueBatchDeps } from '../rescue-batch';
+import {
+  candidateWebsiteSearchPending,
+  isUncompletedImport,
+  restoreRescueMarker,
+} from '../candidate-website-search';
+import type { ClassifiableCandidateRow } from '../../classification-metadata';
+import type { CandidateRescuePatch } from '../rescue-patch';
+import type { CompanyClassificationResult } from '../../types';
+
+const NOW = Date.parse('2026-12-14T23:00:00.000Z');
+const AT = '2026-12-14T23:00:00.000Z';
+const MODEL = 'claude-haiku-4-5-20251001';
+const USAGE = { inputTokens: 1000, outputTokens: 200, cacheCreationInputTokens: 0, cacheReadInputTokens: 0, webSearchRequests: 1, webFetchRequests: 0 };
+
+/** Fila real del lote EC 2fec329c (importación pegada, sin web, tamaño oficial 1.161). */
+function imported(overrides: Partial<ClassifiableCandidateRow> = {}): ClassifiableCandidateRow {
+  return {
+    id: 'c-ec-1',
+    industry_id: null,
+    industry: null,
+    source_primary: 'external_import',
+    name: 'CORPORACION FAVORITA C.A.',
+    website: null,
+    domain: null,
+    country_code: 'EC',
+    country: 'Ecuador',
+    status: 'needs_review',
+    metadata: {
+      import: { origen: 'external_import' },
+      icp_size_gate: { decision: 'pass', threshold: 200, size_status: 'estimated_above_threshold', source: 'official_registry_workers' },
+    },
+    tax_identifier: '1790016919001',
+    employee_count: null,
+    company_size: null,
+    ...overrides,
+  };
+}
+
+function classified(company: { candidateId: string }): CompanyClassificationResult {
+  return {
+    candidateId: company.candidateId,
+    outcome: 'classified',
+    sector: {
+      industryId: 'retail',
+      industryName: 'Retail',
+      subindustryId: null,
+      subindustryName: null,
+      matchesCurrentIndustry: true,
+      quote: 'Supermercados en todo el Ecuador',
+      sourceUrl: 'https://corporacionfavorita.com/',
+      confidence: 0.9,
+      verification: 'quote_verified',
+    },
+    employeeRange: { min: 1001, max: 5000, label: '1001-5000', confidence: 0.8, sourceUrl: 'https://corporacionfavorita.com/', quote: 'Más de 1.000 colaboradores', verification: 'quote_verified' },
+    rejected: [],
+    isOperatingCompany: true,
+    pageFinalUrl: 'https://corporacionfavorita.com/',
+    usage: { model: MODEL, ...USAGE, estimatedCostUsd: 0.035, pricingSource: 'table' },
+    errorCode: null,
+    durationMs: 1000,
+  } as unknown as CompanyClassificationResult;
+}
+
+const FOUND = {
+  found: true as const,
+  website: 'https://corporacionfavorita.com',
+  domain: 'corporacionfavorita.com',
+  verification: 'linkedin_cross_link' as const,
+  inSearchResults: true,
+  usage: { model: MODEL, ...USAGE, estimatedCostUsd: 0.027, pricingSource: 'table' as const },
+};
+
+function fakeDeps(rows: ClassifiableCandidateRow[], overrides: Partial<RescueBatchDeps> = {}) {
+  const state = new Map(rows.map((r) => [r.id, { ...r }]));
+  const patches: Array<{ id: string; patch: CandidateRescuePatch }> = [];
+  const classifiedCompanies: Array<{ websiteOrDomain: string | null }> = [];
+  const searches: unknown[] = [];
+  const rechecked: string[] = [];
+  const logs: Array<{ operation_key: string; metadata?: Record<string, unknown> }> = [];
+  const deps: RescueBatchDeps = {
+    resolveActiveModel: async () => ({ model: MODEL, apiKey: 'test-key' }),
+    checkQuota: async () => ({ allowed: true }),
+    loadCatalog: async () => [{ industryId: 'retail', industryName: 'Retail', industryDescription: null, subindustries: [] }],
+    loadReviewCandidates: async () => [...state.values()],
+    loadDispositions: async () => [],
+    loadBatchIndustryId: async () => null,
+    classify: async (company) => (classifiedCompanies.push(company), classified(company)),
+    logUsage: async (input) => (logs.push(input as never), true),
+    patchCandidate: async (id, build) => {
+      const current = state.get(id)!;
+      const patch = build(current.metadata);
+      if (!patch) return false;
+      patches.push({ id, patch });
+      state.set(id, {
+        ...current,
+        metadata: patch.metadata,
+        ...(patch.website ? { website: patch.website } : {}),
+        ...(patch.domain ? { domain: patch.domain } : {}),
+      });
+      return true;
+    },
+    patchDispositionEvidence: async () => false,
+    admitDisposition: async () => null,
+    claimIdentities: async () => undefined,
+    recheckCandidateDuplicates: async (id) => void rechecked.push(id),
+    domainSearch: {
+      findWebsite: async (input) => (searches.push(input), FOUND),
+      checkDuplicate: async () => ({ status: 'new_candidate', summary: 'Nueva' }),
+    },
+    nowIso: () => AT,
+    nowMs: () => NOW,
+    ...overrides,
+  };
+  return { deps, state, patches, classifiedCompanies, searches, rechecked, logs };
+}
+
+describe('¿qué candidatas sin web entran?', () => {
+  it('una importada sin web entra sólo si hay buscador de web', () => {
+    assert.equal(needsCandidateRescue(imported(), NOW), false);
+    assert.equal(needsCandidateRescue(imported(), NOW, { canSearchWebsite: true }), true);
+  });
+
+  it('una importada CON web también entra aunque el registro oficial ya midiera el tamaño', () => {
+    assert.equal(isUncompletedImport(imported()), true);
+    assert.equal(needsCandidateRescue(imported({ website: 'https://x.com', domain: 'x.com' }), NOW), true);
+  });
+
+  it('una importada que Claude ya completó no se vuelve a pagar', () => {
+    const done = imported({ metadata: { ...imported().metadata, claude_classification: { outcome: 'classified' } } });
+    assert.equal(isUncompletedImport(done), false);
+  });
+
+  it('las de búsquedas sin web siguen igual (no se buscan por esta regla)', () => {
+    assert.equal(isUncompletedImport(imported({ source_primary: 'apollo' })), false);
+  });
+
+  it('un «no encontrado» final no se repite; un error pasajero sí, hasta 3 intentos', () => {
+    assert.equal(candidateWebsiteSearchPending(null), true);
+    assert.equal(candidateWebsiteSearchPending({ claude_domain_search: { found: false, attempts: 1, reason: 'no_candidate' } }), false);
+    assert.equal(candidateWebsiteSearchPending({ claude_domain_search: { found: false, attempts: 1, retryable: true } }), true);
+    assert.equal(candidateWebsiteSearchPending({ claude_domain_search: { found: false, attempts: 3, retryable: true } }), false);
+    assert.equal(candidateWebsiteSearchPending({ claude_domain_search: { found: true } }), false);
+  });
+
+  it('restoreRescueMarker deja la marca anterior (o ninguna)', () => {
+    assert.deepEqual(restoreRescueMarker({ a: 1, claude_rescue: { decision: 'in_progress' } }, {}), { a: 1 });
+    assert.deepEqual(
+      restoreRescueMarker({ claude_rescue: { decision: 'in_progress' } }, { claude_rescue: { decision: 'retryable' } }),
+      { claude_rescue: { decision: 'retryable' } },
+    );
+  });
+});
+
+describe('rescate de una importada sin web', () => {
+  it('encuentra la web, la guarda, revisa duplicados y completa con Claude', async () => {
+    const f = fakeDeps([imported()]);
+    const s = await rescueBatchWithClaude({ batchId: 'b-ec', triggeredBy: 'u1', includeUnassessed: true }, f.deps);
+    assert.ok(s.ok);
+    assert.equal(f.searches.length, 1);
+    const after = f.state.get('c-ec-1')!;
+    assert.equal(after.website, 'https://corporacionfavorita.com');
+    assert.equal(after.domain, 'corporacionfavorita.com');
+    assert.equal((after.metadata?.claude_domain_search as { found: boolean }).found, true);
+    assert.ok(after.metadata?.claude_classification, 'Claude completó la empresa');
+    assert.deepEqual(f.rechecked, ['c-ec-1']);
+    assert.equal(f.classifiedCompanies[0].websiteOrDomain, 'https://corporacionfavorita.com');
+    assert.deepEqual(f.logs.map((l) => l.operation_key), ['company_domain_search', 'company_classification']);
+    assert.equal(f.logs[0].metadata?.for_review_candidate, true);
+    assert.ok(s.ok && Math.abs(s.estimatedCostUsd - 0.062) < 1e-9);
+  });
+
+  it('sin web encontrada queda en revisión como estaba, anotado y sin clasificar', async () => {
+    const f = fakeDeps([imported()], {
+      domainSearch: {
+        findWebsite: async () => ({ found: false, reason: 'no_candidate', usage: FOUND.usage }),
+        checkDuplicate: async () => ({ status: 'new_candidate', summary: 'Nueva' }),
+      },
+    });
+    const s = await rescueBatchWithClaude({ batchId: 'b-ec', triggeredBy: 'u1' }, f.deps);
+    assert.ok(s.ok && s.candidatesUnchanged === 1);
+    const after = f.state.get('c-ec-1')!;
+    assert.equal(after.status, 'needs_review');
+    assert.equal(after.website, null);
+    assert.equal(f.classifiedCompanies.length, 0);
+    assert.equal(after.metadata?.claude_rescue, undefined, 'sin marca «en proceso» colgada');
+    assert.equal((after.metadata?.claude_domain_search as { for_review_candidate: boolean }).for_review_candidate, true);
+    assert.equal(needsCandidateRescue(after, NOW + 3_600_000, { canSearchWebsite: true }), false, 'no se vuelve a pagar');
+  });
+
+  it('un error pasajero queda para reintentar', async () => {
+    const f = fakeDeps([imported()], {
+      domainSearch: {
+        findWebsite: async () => ({ found: false, reason: 'model_error', errorCode: 'rate_limited', usage: null }),
+        checkDuplicate: async () => ({ status: 'new_candidate', summary: 'Nueva' }),
+      },
+    });
+    await rescueBatchWithClaude({ batchId: 'b-ec', triggeredBy: 'u1' }, f.deps);
+    const after = f.state.get('c-ec-1')!;
+    assert.equal(needsCandidateRescue(after, NOW + 3_600_000, { canSearchWebsite: true }), true);
+  });
+
+  it('una web .gob de OTRA entidad no se guarda', async () => {
+    const f = fakeDeps([imported({ name: 'BANCO DEL PACIFICO S.A.' })], {
+      domainSearch: {
+        findWebsite: async () => ({ ...FOUND, website: 'https://www.sri.gob.ec', domain: 'sri.gob.ec' }),
+        checkDuplicate: async () => ({ status: 'new_candidate', summary: 'Nueva' }),
+      },
+    });
+    await rescueBatchWithClaude({ batchId: 'b-ec', triggeredBy: 'u1' }, f.deps);
+    const after = f.state.get('c-ec-1')!;
+    assert.equal(after.website, null);
+    assert.equal(f.classifiedCompanies.length, 0);
+  });
+
+  it('respeta el tope de búsquedas de web del lote', async () => {
+    const rows = [imported(), imported({ id: 'c-ec-2', name: 'PRONACA' }), imported({ id: 'c-ec-3', name: 'DIFARE' })];
+    const f = fakeDeps(rows);
+    const s = await rescueBatchWithClaude({ batchId: 'b-ec', triggeredBy: 'u1', maxDomainSearches: 2 }, f.deps);
+    assert.equal(f.searches.length, 2);
+    assert.ok(s.ok && s.dispositionsSearchCapped === 1);
+    const capped = [...f.state.values()].find((r) => !r.website)!;
+    assert.equal(capped.metadata?.claude_rescue, undefined, 'la que no se buscó queda libre para la próxima vuelta');
+  });
+
+  it('sin buscador de web (bandera apagada) no se toca ninguna importada sin web', async () => {
+    const f = fakeDeps([imported()], { domainSearch: undefined });
+    await rescueBatchWithClaude({ batchId: 'b-ec', triggeredBy: 'u1' }, f.deps);
+    assert.equal(f.patches.length, 0);
+  });
+});
