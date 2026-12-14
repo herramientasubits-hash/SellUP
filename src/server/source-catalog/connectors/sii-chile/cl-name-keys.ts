@@ -258,8 +258,58 @@ export function chileGroupBrandByDomain(
   return null;
 }
 
-/** Una entidad de las tablas curadas (marca de grupo o sigla pública). */
-export type ChileOfficialDomainEntity = { rut: string; legalName: string; via: 'group_brand' | 'public_entity_sigla' };
+/** Una empresa grande conocida por su web oficial, con la sociedad que la opera según el SII. */
+export type ChileOfficialCompanyDomain = {
+  rut: string;
+  /** Razón social en `cl_sii_registry` / `cl_sii_directory`. */
+  legalName: string;
+  /** Webs oficiales: cada una es de esta empresa sola; un subdominio también es suyo. */
+  domains: readonly string[];
+};
+
+/**
+ * Corrección 14-12 (bolsa libre de HubSpot, Chile) — empresas grandes cuyo nombre
+ * comercial no es su razón social («AFP Capital» = ADMINISTRADORA DE FONDOS DE
+ * PENSIONES CAPITAL; «Coopeuch» = COOPERATIVA DE AHORRO Y CREDITO COOPEUCH) o cuya
+ * marca la comparten varias sociedades del grupo («AquaChile», 5 RUT). Prod 14-12:
+ * 117 de 129 empresas chilenas de la bolsa libre quedaban sin RUT por esto. Cada RUT se
+ * leyó del directorio del SII el 14-12-2026: la sociedad con más trabajadores de la
+ * marca. Las marcas que siguen ambiguas (Anasac, Glencore) NO están. Sólo deciden con
+ * su web oficial.
+ */
+export const CL_OFFICIAL_COMPANY_DOMAINS: readonly ChileOfficialCompanyDomain[] = Object.freeze([
+  { rut: '98000000-1', legalName: 'ADMINISTRADORA DE FONDOS DE PENSIONES CAPITAL S.A.', domains: ['afpcapital.cl'] },
+  { rut: '76960424-3', legalName: 'ADMINISTRADORA DE FONDOS DE PENSIONES UNO SOCIEDAD ANONIMA', domains: ['uno.cl'] },
+  { rut: '98001200-K', legalName: 'ADMINISTRADORA DE FONDOS DE PENSIONES PLANVITAL S A', domains: ['planvital.cl'] },
+  { rut: '76762250-3', legalName: 'ADMINISTRADORA DE FONDOS DE PENSIONES MODELO S A', domains: ['afpmodelo.cl'] },
+  { rut: '76265736-8', legalName: 'ADMINISTRADORA DE FONDOS DE PENSIONES PROVIDA S.A.', domains: ['provida.cl'] },
+  { rut: '82878900-7', legalName: 'COOPERATIVA DE AHORRO Y CREDITO COOPEUCH', domains: ['coopeuch.cl'] },
+  { rut: '99289000-2', legalName: 'METLIFE CHILE SEGUROS DE VIDA S.A.', domains: ['metlife.cl'] },
+  { rut: '96656410-5', legalName: 'BICE VIDA COMPANIA DE SEGUROS S A', domains: ['bicevida.cl'] },
+  { rut: '96812960-0', legalName: 'PENTA VIDA COMPANIA DE SEGUROS VIDA S A', domains: ['pentavida.cl'] },
+  { rut: '96929960-7', legalName: 'ORIZON S A', domains: ['orizon.cl'] },
+  { rut: '86247400-7', legalName: 'AQUACHILE S.A.', domains: ['aquachile.com', 'aquachile.cl'] },
+  { rut: '93178000-K', legalName: 'ICB S.A.', domains: ['icb.cl'] },
+  { rut: '60503000-9', legalName: 'EMPRESA DE CORREOS DE CHILE', domains: ['correos.cl'] },
+  { rut: '96770100-9', legalName: 'CLINICA ALEMANA DE SANTIAGO S A', domains: ['alemana.cl'] },
+  { rut: '88006900-4', legalName: 'ENGIE ENERGIA CHILE S.A.', domains: ['engie.cl'] },
+  { rut: '65092388-K', legalName: 'COORDINADOR INDEPENDIENTE DEL SISTEMA ELECTRICO NACIONAL', domains: ['coordinador.cl'] },
+  { rut: '96575280-3', legalName: 'NATURA COSMETICOS S.A', domains: ['natura.cl'] },
+  { rut: '92244000-K', legalName: 'MOLY COP CHILE S A', domains: ['molycop.com', 'molycop.cl'] },
+  { rut: '76485762-3', legalName: 'COMPANIA MINERA ZALDIVAR SPA', domains: ['minerazaldivar.cl'] },
+  { rut: '77777134-5', legalName: 'SAAM TOWAGE CHILE SPA', domains: ['saamtowage.com'] },
+  { rut: '77009730-4', legalName: 'TRABAJANDO COM CHILE S A', domains: ['trabajando.com', 'trabajando.cl'] },
+  { rut: '77107650-5', legalName: 'VIU MANENT S.A.', domains: ['viumanent.cl'] },
+  { rut: '77856200-6', legalName: 'MINERA TRES VALLES EN CONTINUIDAD DE ACTIVIDADES ECONOMICAS SPA', domains: ['mineratresvalles.cl'] },
+  { rut: '99598300-1', legalName: 'SIGDO KOPPERS S A', domains: ['skc.cl', 'sigdokoppers.cl'] },
+]);
+
+/** Una entidad de las tablas curadas (marca de grupo, sigla pública o empresa por su web). */
+export type ChileOfficialDomainEntity = {
+  rut: string;
+  legalName: string;
+  via: 'group_brand' | 'public_entity_sigla' | 'company_domain';
+};
 
 /**
  * SOURCES-CL-OFFICIAL-DOMAIN-1 — la web del candidato ES la oficial de una marca de
@@ -277,6 +327,9 @@ export function chileEntityByOfficialDomain(domainOrUrl: string | null | undefin
   }
   for (const entity of Object.values(CL_PUBLIC_ENTITY_SIGLAS)) {
     if (owns(entity.domains)) return { rut: entity.rut, legalName: entity.legalName, via: 'public_entity_sigla' };
+  }
+  for (const company of CL_OFFICIAL_COMPANY_DOMAINS) {
+    if (owns(company.domains)) return { rut: company.rut, legalName: company.legalName, via: 'company_domain' };
   }
   return null;
 }

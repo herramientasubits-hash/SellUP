@@ -136,6 +136,7 @@ async function main(): Promise<void> {
         outcome,
         tax_identifier: decision.kind === 'write' ? decision.patch.tax_identifier : null,
         legal_name: decision.kind === 'write' ? (decision.patch.legal_name ?? row.legal_name) : null,
+        official: enriched?.officialSourceIdentity?.officialSourceMetadata ?? null,
       });
     }
   };
