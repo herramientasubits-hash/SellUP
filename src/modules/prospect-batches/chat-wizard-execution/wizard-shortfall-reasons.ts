@@ -63,7 +63,7 @@ const MESSAGES: Record<WizardShortfallReasonCode, string> = {
   tavily_failed: 'La búsqueda web falló en esta corrida.',
   tavily_no_time: 'Se acabó el tiempo de la corrida antes de buscar en más proveedores.',
   apollo_no_time: 'Se acabó el tiempo de la corrida antes de buscar en la fuente principal.',
-  apollo_quota_exhausted: 'La fuente principal no tiene cupo disponible en este momento.',
+  apollo_quota_exhausted: 'Apollo (la fuente principal) no tenía cupo este mes, así que no buscó.',
   apollo_pending_continuation: 'Quedaron empresas pendientes de revisar; se completan en una continuación.',
   industry_unmapped: 'La industria elegida no está conectada a todas las fuentes; algunas no se consultaron.',
   lusha_failed: 'La búsqueda en la fuente de respaldo falló.',
@@ -110,4 +110,18 @@ export function buildWizardShortfallReasons(input: WizardShortfallInput): Wizard
     ...[...new Set(codes)].map(reason),
     ...[...new Set(providerMessages)].map((message) => ({ code: 'provider_failed' as const, message })),
   ];
+}
+
+/**
+ * FEEDBACK 14-12 (Diego · Chile) — aunque se llegue a la meta, si Apollo no corrió por
+ * cupo las empresas llegan con menos datos (tamaño, LinkedIn, número fiscal): se dice al
+ * terminar, con el motivo. `null` = Apollo corrió (o no aplica).
+ */
+export const WIZARD_APOLLO_QUOTA_DATA_NOTICE =
+  'Apollo no tenía cupo este mes, así que esta búsqueda usó sólo la web y fuentes de respaldo: varias empresas pueden venir sin tamaño, LinkedIn o número fiscal. Revisa cada ficha antes de aprobarla.';
+
+export function buildWizardDataQualityNotice(input: {
+  apolloNotStartedReason: 'quota_exhausted' | 'no_time' | null;
+}): string | null {
+  return input.apolloNotStartedReason === 'quota_exhausted' ? WIZARD_APOLLO_QUOTA_DATA_NOTICE : null;
 }

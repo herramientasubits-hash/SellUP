@@ -397,7 +397,7 @@ export function buildLiveRescueBatchDeps(triggeredBy: string | null): RescueBatc
     loadReviewCandidates: async (batchId) => {
       const { data, error } = await createSupabaseAdminClient()
         .from('prospect_candidates')
-        .select('id, industry_id, industry, source_primary, name, website, domain, country_code, country, status, metadata, tax_identifier, employee_count')
+        .select('id, industry_id, industry, source_primary, name, website, domain, country_code, country, status, metadata, tax_identifier, employee_count, company_size')
         .eq('batch_id', batchId)
         .eq('status', 'needs_review');
       if (error) throw new Error(`candidates_read_failed:${error.message}`);

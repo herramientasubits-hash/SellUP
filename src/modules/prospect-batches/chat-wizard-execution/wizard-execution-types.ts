@@ -423,6 +423,8 @@ export type WizardExecutionActionResult =
        * (sin tiempo, una capa que falló…). Ausente con la meta cumplida.
        */
       shortfallReasons?: WizardShortfallReason[];
+      /** FEEDBACK 14-12 — aviso de datos pobres (Apollo sin cupo), también con la meta cumplida. */
+      dataQualityNotice?: string;
       /**
        * A1-APOLLO-PERSISTENCE-READINESS-4 § 7/§ 8 — cifras REALES de la
        * persistencia.

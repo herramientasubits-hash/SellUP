@@ -274,7 +274,7 @@ import type { ConsumedCreditsDbClient } from './wizard-budget-reconciliation';
 // puerta no toca.
 import { checkConfiguredProviderLimit, checkProviderQuotaAvailable } from '@/modules/budgets/budget-resolution';
 import { resolveApolloSeenDomainExclusion } from '@/modules/prospect-batches/provider-seen/apollo-seen-domain-exclusion';
-import { buildWizardShortfallReasons } from './wizard-shortfall-reasons';
+import { buildWizardShortfallReasons, buildWizardDataQualityNotice } from './wizard-shortfall-reasons';
 import { resolveTavilyFirstMaxRounds } from './wizard-run-time-plan';
 import { resolveRequestedMinEmployees } from '@/server/agents/prospecting-toolkit/requested-min-employees';
 
@@ -3643,6 +3643,10 @@ export async function executeProspectWizardGeneration(
     claudeSkipReason: claudeLeg.executed ? null : claudeLeg.reason,
     claudeProviderFailure: claudeLeg.executed ? (claudeLeg.providerFailure ?? null) : null,
   });
+  // FEEDBACK 14-12 — sin Apollo por cupo, se avisa aunque se haya llegado a la meta.
+  const dataQualityNotice = buildWizardDataQualityNotice({
+    apolloNotStartedReason: apolloNotStarted?.reason ?? null,
+  });
 
   // ── 🔴 AGENT1-WATERFALL-LEG-DURABLE-TRACE — la traza sobrevive a la sesión ──
   //
@@ -3701,6 +3705,7 @@ export async function executeProspectWizardGeneration(
           // sin tiempo…). Prod 05-10: CL×Salud quedó 3/5 y no se podía saber por qué no corrió.
           claude_search_leg: claudeLeg,
           ...(shortfallReasons.length > 0 ? { shortfall_reasons: shortfallReasons.map((r) => r.code) } : {}),
+          ...(dataQualityNotice ? { data_quality_notice: 'apollo_quota_exhausted' } : {}),
           ...(lushaWaterfall.executed || claudeLeg.executed || tavilyFirstTruth !== null || tavilyFirstAcceptedIds !== null
             ? {
                 [ACCEPTED_FOR_TARGET_METADATA_KEY]:
@@ -3717,6 +3722,7 @@ export async function executeProspectWizardGeneration(
     status: executionStatus,
     ...waterfallLegTrace,
     ...(shortfallReasons.length > 0 ? { shortfallReasons } : {}),
+    ...(dataQualityNotice ? { dataQualityNotice } : {}),
     batchId: reservedBatchId,
     // El lote quedó `failed` por el writer (§ 9): el estado que se reporta es el
     // que la base tiene, no una etiqueta optimista.

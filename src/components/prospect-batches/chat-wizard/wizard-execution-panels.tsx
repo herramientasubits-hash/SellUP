@@ -273,6 +273,8 @@ export type SuccessPanelProps = {
    * tal como lo nombró el servidor. `null`/vacío ⇒ no se pinta nada.
    */
   shortfallReasons?: WizardShortfallReason[] | null;
+  /** FEEDBACK 14-12 — Apollo sin cupo: las empresas vienen con menos datos. */
+  dataQualityNotice?: string | null;
 };
 
 export const WIZARD_PAUSED_HEADING = 'La búsqueda sigue en segundo plano';
@@ -300,7 +302,7 @@ function WizardShortfallReasonList({ reasons }: { reasons: readonly WizardShortf
   );
 }
 
-export function SuccessPanel({ status, continuationPending = false, noveltyExhausted, candidateCount, onClose, onEditSearch, twoRoundOutcome, targetEligibleCompanies, noNewCandidatesBreakdown, persistenceOutcome, targetSummary, acceptedForTarget, shortfallReasons = null }: SuccessPanelProps) {
+export function SuccessPanel({ status, continuationPending = false, noveltyExhausted, candidateCount, onClose, onEditSearch, twoRoundOutcome, targetEligibleCompanies, noNewCandidatesBreakdown, persistenceOutcome, targetSummary, acceptedForTarget, shortfallReasons = null, dataQualityNotice = null }: SuccessPanelProps) {
   const router = useRouter();
 
   // QUERY-QUALITY-2 § 8 + PERSISTENCE-READINESS-4 § 8 — el texto sale de lo que
@@ -530,6 +532,13 @@ export function SuccessPanel({ status, continuationPending = false, noveltyExhau
         <Alert variant="success" role="status">
           <AlertTitle className="text-sm">{heading}</AlertTitle>
           <AlertDescription className="text-xs">{body}</AlertDescription>
+        </Alert>
+      )}
+
+      {dataQualityNotice && (
+        <Alert variant="warning" data-testid="wizard-data-quality-notice">
+          <AlertTitle className="text-sm">Datos de empresa incompletos</AlertTitle>
+          <AlertDescription className="break-words text-xs">{dataQualityNotice}</AlertDescription>
         </Alert>
       )}
 

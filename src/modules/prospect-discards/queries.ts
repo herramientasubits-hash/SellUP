@@ -24,7 +24,7 @@ import { loadDirectoryNames } from '@/modules/access/user-directory.server';
 import { canActOnCandidate } from '@/modules/access/record-scope.server';
 import {
   importDuplicateToItem,
-  isImportDuplicateCandidate,
+  isDuplicateCandidate,
   matchesDispositionFilter,
   type ImportDuplicateCandidateRow,
 } from './import-duplicate-items';
@@ -286,7 +286,7 @@ export async function getDiscardedProspectsList(
       industry: filters.industry,
       batchId: filters.batchId,
       ownerUserIds: filters.ownerUserIds,
-      source: 'external_import',
+      // FEEDBACK 14-12 — todas las fuentes: también los duplicados de las búsquedas.
       statuses: ['duplicate'],
       limit,
       offset: 0,
@@ -294,7 +294,7 @@ export async function getDiscardedProspectsList(
     for (const c of importDuplicates) candidateRowsById.set(c.id, c as unknown as CandidateListRow);
     importDuplicateItems = importDuplicates
       .map((c) => c as unknown as ImportDuplicateCandidateRow)
-      .filter(isImportDuplicateCandidate)
+      .filter(isDuplicateCandidate)
       .map(importDuplicateToItem)
       .filter((item) => matchesDispositionFilter(item, filters.disposition));
   }
@@ -438,7 +438,7 @@ export async function getDiscardedProspectDetail(
   ) {
     return null;
   }
-  if (isImportDuplicateCandidate(data as { status?: string; source_primary?: string })) {
+  if (isDuplicateCandidate(data as { status?: string })) {
     return importDuplicateToItem(data as unknown as ImportDuplicateCandidateRow);
   }
   if (data.status !== 'discarded') return null;

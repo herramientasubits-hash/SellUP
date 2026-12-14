@@ -329,6 +329,33 @@ export function buildLinkedInEnrichmentFromClaude(
   };
 }
 
+/**
+ * FEEDBACK 14-12 (Diego · Chile) — Claude vio el rango de empleados con cita, pero sólo se
+ * guardaba si alcanzaba el mínimo de la búsqueda: con otra fuente que ya dejó pasar la
+ * empresa (51-200 frente a 100), el vendedor veía «Tamaño» vacío. Ahora el rango se muestra
+ * como TEXTO (`company_size`) cuando la fila no tiene ningún tamaño. No toca el número ni
+ * el estado de tamaño: ningún filtro ni descarte cambia.
+ */
+export function buildClaudeSizeLabel(range: CompanyClassificationResult['employeeRange'] | null | undefined): string | null {
+  if (!range || !Number.isFinite(range.min) || range.min <= 0) return null;
+  const fmt = (n: number) => n.toLocaleString('es-CO');
+  const span = range.max != null && range.max > range.min ? `${fmt(range.min)}-${fmt(range.max)}` : `${fmt(range.min)}+`;
+  return `${span} empleados (según la web, Claude)`;
+}
+
+export function withClaudeSizeLabel<T extends { employee_count?: number; metadata: Metadata }>(
+  patch: T,
+  row: { employee_count?: number | null; company_size?: string | null },
+  range: CompanyClassificationResult['employeeRange'] | null | undefined,
+): T & { company_size?: string } {
+  const hasSize =
+    (typeof row.employee_count === 'number' && row.employee_count > 0) ||
+    (typeof row.company_size === 'string' && row.company_size.trim() !== '') ||
+    typeof patch.employee_count === 'number';
+  const label = hasSize ? null : buildClaudeSizeLabel(range);
+  return label ? { ...patch, company_size: label } : patch;
+}
+
 export type CandidateRescuePatch = {
   status?: 'discarded' | 'needs_review';
   review_notes?: string;
@@ -341,6 +368,7 @@ export type CandidateRescuePatch = {
   employee_count_status?: 'estimated_100_plus';
   employee_count_source?: string;
   employee_count_confidence?: number;
+  company_size?: string;
   metadata: Metadata;
 };
 
