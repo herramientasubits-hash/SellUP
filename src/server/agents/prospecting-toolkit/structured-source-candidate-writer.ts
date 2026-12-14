@@ -35,6 +35,8 @@ import {
   evaluateTaxIdNovelty,
 } from './tax-id-novelty-checker';
 import { checkHubSpotCompanyCommercialStatus } from './hubspot-commercial-checker';
+import { checkCompanyDuplicate } from './duplicate-checker';
+import { resolveStructuredCanonicalOpinion } from './structured-source-canonical-dedupe';
 import { normalizeCompanyName } from './normalization';
 import { sanitizeStructuredDiscoveryProvenance } from './structured-discovery-provenance';
 // AGENT1-CUT3B23 § 5/§ 6 — la MISMA evidencia de identidad que producen las otras
@@ -217,6 +219,8 @@ type PreparedCandidate = {
   candidateStatus: string;
   duplicateStatus: string;
   duplicateCheckMetadata: Record<string, unknown> | null;
+  /** FEEDBACK 11-12 — ficha libre de HubSpot (chequeo canónico): se enlaza al aprobar. */
+  hubspotFreePool?: Record<string, unknown> | null;
 };
 
 // ── Helpers puros ─────────────────────────────────────────────
@@ -711,6 +715,8 @@ export async function writeStructuredSourceCandidatesPreview(
       // ── HubSpot check (read-only, opcional) ───────────────
       // duplicateCheckMetadata se construye aquí y se guarda en metadata.duplicate_check
       // para que el modal UI de coincidencias pueda mostrarlo.
+      let canonicalOverride: 'duplicate' | 'possible' | 'free' | null = null;
+      let hubspotFreePool: Record<string, unknown> | null = null;
       let duplicateCheckMetadata: Record<string, unknown> = buildSafeDuplicateCheckMetadata({
         summary: 'Verificado contra SellUp (NIT/tax_id). Sin coincidencia en SellUp.',
         sources_checked: ['sellup'],
@@ -791,6 +797,33 @@ export async function writeStructuredSourceCandidatesPreview(
             sources_checked: ['sellup', 'hubspot'],
             matches: dcMatches,
           });
+
+          // FEEDBACK 11-12 (GRUPO TRACSA) — sin coincidencia comercial ⇒ el chequeo
+          // canónico de los demás caminos (marca y país, SellUp por dominio, «ya es tuya»,
+          // 90 días de las recicladas). Un fallo suyo no cambia lo ya decidido.
+          if (hubspotMatchStatus === 'no_match') {
+            const canonical = await checkCompanyDuplicate({
+              name: draft.name,
+              domain: draft.website ?? undefined,
+              website: draft.website ?? undefined,
+              country: input.country,
+              countryCode: input.countryCode,
+              ...(draft.taxId ? { taxIdentifier: draft.taxId } : {}),
+            }).catch((err: unknown) => {
+              console.error('[structured-source] chequeo canónico de duplicados falló:', err);
+              return null;
+            });
+            const opinion = resolveStructuredCanonicalOpinion(canonical);
+            if (opinion.verdict !== 'none') {
+              canonicalOverride = opinion.verdict;
+              hubspotFreePool = opinion.hubspotFreePool;
+              duplicateCheckMetadata = buildSafeDuplicateCheckMetadata({
+                summary: opinion.summary ?? buildDcSummary(hubspotMatchStatus, true),
+                sources_checked: ['sellup', 'hubspot'],
+                matches: [...dcMatches, ...opinion.matches],
+              });
+            }
+          }
         } catch (hsErr: unknown) {
           // HubSpot failure does not block batch creation — degrade gracefully
           hubspotMatchStatus = 'hubspot_lookup_failed';
@@ -848,9 +881,15 @@ export async function writeStructuredSourceCandidatesPreview(
         reviewFlags,
         hubspotTrace,
         commercialTrace: updatedCommercialTrace,
-        candidateStatus: resolveCandidateStatus(hubspotMatchStatus),
-        duplicateStatus: resolveDuplicateStatus(hubspotMatchStatus),
+        candidateStatus: canonicalOverride === 'duplicate' ? 'duplicate' : resolveCandidateStatus(hubspotMatchStatus),
+        duplicateStatus:
+          canonicalOverride === 'duplicate'
+            ? 'exact_duplicate'
+            : canonicalOverride === 'possible'
+              ? 'possible_duplicate'
+              : resolveDuplicateStatus(hubspotMatchStatus),
         duplicateCheckMetadata,
+        hubspotFreePool,
       });
 
     } catch (candidateErr: unknown) {
@@ -1273,6 +1312,7 @@ export async function writeStructuredSourceCandidatesPreview(
           : {}),
         enrichment: enrichmentMeta,
         ...(p.duplicateCheckMetadata ? { duplicate_check: p.duplicateCheckMetadata } : {}),
+        ...(p.hubspotFreePool ? { hubspot_free_pool: p.hubspotFreePool } : {}),
       };
 
       // ── AGENT1-CUT4-B1 § 6 — la procedencia de la FILA ──────────────────────
