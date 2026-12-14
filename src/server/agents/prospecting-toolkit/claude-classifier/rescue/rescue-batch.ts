@@ -66,6 +66,7 @@ import {
 } from './rescue-official-identity';
 import {
   buildCandidateRescuePatch,
+  withClaudeSizeLabel,
   buildRescueInProgress,
   buildStoredSmallSizeDiscardPatch,
   CLAUDE_RESCUE_METADATA_KEY,
@@ -671,7 +672,12 @@ async function rescueCandidate(
         })
       : null;
   const saved = await deps.patchCandidate(row.id, (metadata) =>
-    withRescueOfficialIdentity(buildCandidateRescuePatch({ metadata, result, decision, minEmployees, decidedAt }), identity),
+    withRescueOfficialIdentity(
+      decision.kind === 'discard'
+        ? buildCandidateRescuePatch({ metadata, result, decision, minEmployees, decidedAt })
+        : withClaudeSizeLabel(buildCandidateRescuePatch({ metadata, result, decision, minEmployees, decidedAt }), row, result.employeeRange),
+      identity,
+    ),
   );
   const cost = result.usage?.estimatedCostUsd ?? 0;
   if (!saved) return { tag: 'failed', cost };
@@ -998,6 +1004,7 @@ const PARENT_PAGE_COLUMNS = [
   'employee_count_status',
   'employee_count_source',
   'employee_count_confidence',
+  'company_size',
 ] as const;
 
 function withoutKeys(record: Record<string, unknown>, keys: readonly string[]): Record<string, unknown> {

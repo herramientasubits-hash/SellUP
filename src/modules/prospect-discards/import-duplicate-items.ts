@@ -53,6 +53,53 @@ export function isImportDuplicateCandidate(row: {
   return row.status === 'duplicate' && row.source_primary === 'external_import';
 }
 
+/**
+ * FEEDBACK 14-12 — las búsquedas (Apollo, Lusha, web, Claude, árbol…) también dejan
+ * `duplicate` cuando la empresa ya existe: tampoco se veían en «Descartadas».
+ */
+export function isDuplicateCandidate(row: { status?: string | null }): boolean {
+  return row.status === 'duplicate';
+}
+
+export const SEARCH_DUPLICATE_SEND_TO_REVIEW_BLOCKED =
+  'Ya existe en SellUp o HubSpot: no se puede enviar a revisión desde aquí.';
+
+type DuplicateCheckMeta = { status?: unknown; summary?: unknown };
+
+/** El motivo de un duplicado de búsqueda, con la frase que el chequeo ya guardó. */
+export function resolveSearchDuplicateReason(
+  metadata: Record<string, unknown> | null | undefined,
+): ImportDuplicateReason {
+  const check = (metadata?.duplicate_check ?? null) as DuplicateCheckMeta | null;
+  const summary = typeof check?.summary === 'string' && check.summary.trim() !== '' ? check.summary.trim() : null;
+  if (metadata?.global_identity_claim_conflict) {
+    return {
+      disposition: 'sellup_duplicate',
+      reasonCode: 'search_claimed_by_other_seller',
+      reasonDetail: 'Otro vendedor ya tiene esta empresa en SellUp.',
+    };
+  }
+  if (check?.status === 'existing_in_hubspot') {
+    return {
+      disposition: 'hubspot_duplicate',
+      reasonCode: 'search_existing_in_hubspot',
+      reasonDetail: summary ?? 'La empresa ya existe en HubSpot.',
+    };
+  }
+  if (check?.status === 'existing_in_sellup') {
+    return {
+      disposition: 'sellup_duplicate',
+      reasonCode: 'search_existing_in_sellup',
+      reasonDetail: summary ?? 'La empresa ya existe en SellUp.',
+    };
+  }
+  return {
+    disposition: 'other',
+    reasonCode: 'search_duplicate',
+    reasonDetail: summary ?? 'Duplicado confirmado: la empresa ya existe.',
+  };
+}
+
 /** El motivo, en el vocabulario de la pestaña, desde lo que la importación guardó. */
 export function resolveImportDuplicateReason(
   metadata: Record<string, unknown> | null | undefined,
@@ -106,7 +153,10 @@ export function resolveImportDuplicateReason(
 }
 
 export function importDuplicateToItem(candidate: ImportDuplicateCandidateRow): DiscardedProspectItem {
-  const reason = resolveImportDuplicateReason(candidate.metadata);
+  const isImport = isImportDuplicateCandidate(candidate);
+  const reason = isImport
+    ? resolveImportDuplicateReason(candidate.metadata)
+    : resolveSearchDuplicateReason(candidate.metadata);
   return {
     itemId: `candidate:${candidate.id}`,
     itemSource: 'candidate',
@@ -128,7 +178,7 @@ export function importDuplicateToItem(candidate: ImportDuplicateCandidateRow): D
     resultingCandidateId: null,
     createdAt: candidate.created_at,
     updatedAt: candidate.updated_at,
-    sendToReviewBlockedReason: IMPORT_DUPLICATE_SEND_TO_REVIEW_BLOCKED,
+    sendToReviewBlockedReason: isImport ? IMPORT_DUPLICATE_SEND_TO_REVIEW_BLOCKED : SEARCH_DUPLICATE_SEND_TO_REVIEW_BLOCKED,
   };
 }
 
