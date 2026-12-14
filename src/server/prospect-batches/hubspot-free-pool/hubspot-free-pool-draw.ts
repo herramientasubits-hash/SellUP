@@ -86,7 +86,44 @@ export type HubSpotFreePoolDeps = {
   resolveCap: () => number | null;
   reviewInline?: (input: { batchId: string; triggeredBy: string; windowMs: number }) => Promise<boolean>;
   countAcceptedByDomain?: (batchId: string, domains: readonly string[]) => Promise<number | null>;
+  /**
+   * FEEDBACK 14-12 — número fiscal oficial (SII, RUES, SUNAT…) de lo que sale de la
+   * bolsa libre. Prod 14-12: 108 de 214 empresas de Chile sin RUT en «Por revisar»
+   * venían de aquí y nunca pasaron por el registro oficial (el banco y Tavily sí).
+   * Fail-open; ver `withFreePoolOfficialIdentity`.
+   */
+  enrichOfficialIdentity?: (
+    candidates: ProspectingPipelineCandidate[],
+    context: { countryCode: string; countryName: string },
+  ) => Promise<ProspectingPipelineCandidate[]>;
 };
+
+/**
+ * Toma SÓLO la identidad oficial (RUT, razón social) de lo enriquecido. El chequeo
+ * de duplicados de la bolsa libre (`hubspotFreeToTake`, «libre para tomar») se
+ * queda como estaba: la ficha ya es de HubSpot y ese chequeo es el que decide.
+ * Si algo falla o no llega, cada empresa queda igual.
+ */
+export async function withFreePoolOfficialIdentity(
+  candidates: ProspectingPipelineCandidate[],
+  context: { countryCode: string; countryName: string },
+  enrich: HubSpotFreePoolDeps['enrichOfficialIdentity'],
+): Promise<{ candidates: ProspectingPipelineCandidate[]; withTaxId: number }> {
+  if (!enrich || candidates.length === 0) return { candidates, withTaxId: 0 };
+  const enriched = await enrich(candidates, context).catch((err) => {
+    console.error('[hubspot-free-pool] búsqueda del número fiscal oficial falló:', err);
+    return null;
+  });
+  if (!enriched || enriched.length !== candidates.length) return { candidates, withTaxId: 0 };
+  let withTaxId = 0;
+  const out = candidates.map((candidate, index) => {
+    const identity = enriched[index]?.officialSourceIdentity;
+    if (candidate.officialSourceIdentity || !identity) return candidate;
+    if (identity.typedColumns?.tax_identifier) withTaxId += 1;
+    return { ...candidate, officialSourceIdentity: identity };
+  });
+  return { candidates: out, withTaxId };
+}
 
 export type HubSpotFreePoolDrawer = (input: HubSpotFreePoolDrawInput) => Promise<BankFirstContribution>;
 
@@ -214,14 +251,23 @@ async function drawHubSpotFreePool(
     return nothing({ ...telemetry, status: 'batch_unavailable' });
   }
 
+  const identity = await withFreePoolOfficialIdentity(
+    usable.map((entry) => entry.candidate),
+    { countryCode: input.countryCode, countryName: input.countryName },
+    deps.enrichOfficialIdentity,
+  );
   const written = await deps.write({
     batchId,
-    candidates: usable.map((entry) => entry.candidate),
+    candidates: identity.candidates,
     countryCode: input.countryCode,
     countryName: input.countryName,
     requestedTarget: input.requestedTarget,
     requestedByUserId: input.requestedByUserId,
-    metadata: { [HUBSPOT_FREE_POOL_METADATA_KEY]: telemetry },
+    metadata: {
+      [HUBSPOT_FREE_POOL_METADATA_KEY]: deps.enrichOfficialIdentity
+        ? { ...telemetry, official_tax_id_found: identity.withTaxId }
+        : telemetry,
+    },
   });
   const writeErrors = (written.errors ?? []).slice(0, 5);
   if (writeErrors.length > 0) console.error('[hubspot-free-pool] el escritor reportó errores:', writeErrors);
