@@ -21,6 +21,9 @@
  *
  * Opciones:
  *   --countries=CL,PE   países (código ISO-2); por defecto CL
+ *   --scope=free_pool   free_pool (por defecto) = sólo la bolsa libre de HubSpot;
+ *                       all = toda empresa «Por revisar» sin número fiscal (p. ej.
+ *                       importaciones buscadas antes de que existieran las tablas de hoy)
  *   --limit=N           sólo las N primeras filas (para probar)
  *   --report=<ruta>     guarda el detalle por fila (trae nombres reales: fuera del repo)
  */
@@ -43,6 +46,11 @@ const flag = (name: string): string | null => {
 const APPLY = argv.includes('--apply');
 const CONFIRMED = argv.includes('--confirm-free-pool-tax-id-backfill');
 const COUNTRIES = (flag('countries') ?? 'CL').split(',').map((c) => c.trim().toUpperCase()).filter(Boolean);
+const SCOPE = flag('scope') ?? 'free_pool';
+if (SCOPE !== 'free_pool' && SCOPE !== 'all') {
+  console.error('scope_invalido: usa --scope=free_pool o --scope=all');
+  process.exit(1);
+}
 const LIMIT = flag('limit') ? Number(flag('limit')) : null;
 const REPORT_PATH = flag('report');
 const CONCURRENCY = 3;
@@ -87,8 +95,8 @@ async function main(): Promise<void> {
     .eq('status', 'needs_review')
     .is('tax_identifier', null)
     .in('country_code', COUNTRIES)
-    .not('metadata->hubspot_free_pool', 'is', null)
     .order('created_at', { ascending: true });
+  if (SCOPE === 'free_pool') query = query.not('metadata->hubspot_free_pool', 'is', null);
   if (LIMIT) query = query.limit(LIMIT);
   const { data, error } = await query;
   if (error) throw new Error(error.message);
@@ -98,7 +106,7 @@ async function main(): Promise<void> {
   if (resolvers.length === 0) throw new Error('sin fuentes oficiales: falta el cliente de servicio');
   const noSecondCheck = () => Promise.reject(new Error('backfill_keeps_its_duplicate_check'));
 
-  console.log(`${rows.length} empresas de la bolsa libre sin número fiscal (${COUNTRIES.join(', ')}) · modo ${APPLY ? 'ESCRIBIR' : 'simulación'}`);
+  console.log(`${rows.length} empresas ${SCOPE === 'all' ? '«Por revisar»' : 'de la bolsa libre'} sin número fiscal (${COUNTRIES.join(', ')}) · modo ${APPLY ? 'ESCRIBIR' : 'simulación'}`);
   const totals: Record<string, number> = {};
   const report: Array<Record<string, unknown>> = [];
   const nowIso = new Date().toISOString();
