@@ -240,3 +240,62 @@ describe('rescate de una importada sin web', () => {
     assert.equal(f.patches.length, 0);
   });
 });
+
+describe('Dueña 14-12 «súbelo» — tope de una importación crece con su tamaño', async () => {
+  const { importRescueCaps, isImportBatchMetadata, IMPORT_RESCUE_MAX_COST_USD, IMPORT_RESCUE_MAX_CONTINUATIONS } = await import(
+    '../import-rescue-caps'
+  );
+  const { decideRescueContinuation, parseRescueContinuationRequest } = await import('../rescue-chain');
+  const BASE = { costUsd: 5, domainSearches: 40 };
+
+  it('~US$0,08 por empresa, nunca menos que el de siempre ni más de US$60', () => {
+    assert.deepEqual(importRescueCaps(10, BASE), { costUsd: 5, domainSearches: 40 });
+    assert.deepEqual(importRescueCaps(380, BASE), { costUsd: 30.4, domainSearches: 380 });
+    assert.equal(importRescueCaps(5000, BASE).costUsd, IMPORT_RESCUE_MAX_COST_USD);
+    assert.deepEqual(importRescueCaps(Number.NaN, BASE), BASE);
+  });
+
+  it('sólo los lotes de «Importar prospectos» (también búsqueda por nombre)', () => {
+    assert.equal(isImportBatchMetadata({ import_type: 'paste' }), true);
+    assert.equal(isImportBatchMetadata({ import_type: 'name_search' }), true);
+    assert.equal(isImportBatchMetadata({ claude_company_search: true }), false);
+    assert.equal(isImportBatchMetadata(null), false);
+  });
+
+  it('el rescate usa el tope de la importación y lo informa', async () => {
+    const rows = [imported(), imported({ id: 'c-ec-2', name: 'PRONACA' })];
+    const f = fakeDeps(rows, {
+      loadBatchImportCaps: async () => ({ costUsd: 30, domainSearches: 1 }),
+      loadBatchRescueSpentUsd: async () => 6,
+    });
+    const s = await rescueBatchWithClaude({ batchId: 'b-ec', triggeredBy: 'u1' }, f.deps);
+    assert.ok(s.ok);
+    assert.equal(s.batchCostCapUsd, 30);
+    assert.equal(s.batchBudgetReached, undefined, 'US$6 gastados ya no frenan una importación con tope de US$30');
+    assert.equal(f.searches.length, 1, 'y el tope de búsquedas de web es el de la importación');
+  });
+
+  it('una búsqueda normal sigue con su tope de US$5', async () => {
+    const f = fakeDeps([imported()], { loadBatchImportCaps: async () => null, loadBatchRescueSpentUsd: async () => 6 });
+    const s = await rescueBatchWithClaude({ batchId: 'b-x', triggeredBy: 'u1' }, f.deps);
+    assert.ok(s.ok && s.batchBudgetReached === true && s.batchCostCapUsd === undefined);
+  });
+
+  it('la cadena de vueltas deja seguir a una importación pasado US$5 y 4 vueltas', () => {
+    const base = {
+      ok: true as const, candidatesCompleted: 20, candidatesDiscarded: 0, candidatesUnchanged: 0, dispositionsAdmitted: 0,
+      dispositionsKept: 0, reassigned: 0, failed: 0, remaining: 100, estimatedCostUsd: 2,
+    };
+    assert.deepEqual(decideRescueContinuation({ summary: { ...base, batchCostCapUsd: 30 }, continuationsDone: 6, spentUsd: 12 }), {
+      continue: true,
+      nextContinuation: 7,
+    });
+    assert.equal(decideRescueContinuation({ summary: { ...base, batchCostCapUsd: 30 }, continuationsDone: 6, spentUsd: 30 }).continue, false);
+    assert.equal(
+      decideRescueContinuation({ summary: { ...base, batchCostCapUsd: 30 }, continuationsDone: IMPORT_RESCUE_MAX_CONTINUATIONS, spentUsd: 1 }).continue,
+      false,
+    );
+    assert.equal(decideRescueContinuation({ summary: base, continuationsDone: 4, spentUsd: 1 }).continue, false, 'búsqueda: 4 vueltas');
+    assert.ok(parseRescueContinuationRequest({ batchId: '0ef658fd-8842-4df7-bf8b-f2b4a7dc9c48', continuation: 7, spentUsd: 12 }));
+  });
+});

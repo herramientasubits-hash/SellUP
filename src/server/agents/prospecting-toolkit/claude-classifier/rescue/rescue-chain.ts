@@ -14,6 +14,7 @@
  */
 
 import type { RescueBatchSummary } from './rescue-batch';
+import { IMPORT_RESCUE_MAX_CONTINUATIONS } from './import-rescue-caps';
 
 /** Vueltas extra después del rescate que corre al terminar la búsqueda. */
 export const RESCUE_CHAIN_MAX_CONTINUATIONS = 4;
@@ -42,7 +43,11 @@ export function decideRescueContinuation(step: RescueChainStep): RescueChainDeci
   if (summary.batchBudgetReached) return { continue: false, reason: 'cost_cap' };
   const pending = summary.remaining + summary.failed;
   if (pending <= 0) return { continue: false, reason: 'done' };
-  if (step.continuationsDone >= RESCUE_CHAIN_MAX_CONTINUATIONS) return { continue: false, reason: 'max_continuations' };
+  // Dueña 14-12 — una importación trae su propio tope (crece con el tamaño) y más vueltas.
+  const importCap = summary.batchCostCapUsd;
+  const maxContinuations = importCap !== undefined ? IMPORT_RESCUE_MAX_CONTINUATIONS : RESCUE_CHAIN_MAX_CONTINUATIONS;
+  const costCap = importCap !== undefined ? Math.max(importCap, RESCUE_CHAIN_MAX_COST_USD) : RESCUE_CHAIN_MAX_COST_USD;
+  if (step.continuationsDone >= maxContinuations) return { continue: false, reason: 'max_continuations' };
   const progress =
     summary.candidatesCompleted +
     summary.candidatesDiscarded +
@@ -53,7 +58,7 @@ export function decideRescueContinuation(step: RescueChainStep): RescueChainDeci
     // Revisión 16-11 — guardar en el banco también es avanzar (antes cortaba con «no_progress»).
     (summary.dispositionsBanked ?? 0);
   if (progress === 0) return { continue: false, reason: 'no_progress' };
-  if (!(step.spentUsd < RESCUE_CHAIN_MAX_COST_USD)) return { continue: false, reason: 'cost_cap' };
+  if (!(step.spentUsd < costCap)) return { continue: false, reason: 'cost_cap' };
   return { continue: true, nextContinuation: step.continuationsDone + 1 };
 }
 
@@ -74,7 +79,8 @@ export function parseRescueContinuationRequest(body: unknown): RescueContinuatio
   const { batchId, continuation, spentUsd, triggeredBy } = b;
   if (typeof batchId !== 'string' || !UUID.test(batchId)) return null;
   if (typeof continuation !== 'number' || !Number.isInteger(continuation)) return null;
-  if (continuation < 1 || continuation > RESCUE_CHAIN_MAX_CONTINUATIONS) return null;
+  // La importación puede pedir más vueltas; cada una vuelve a decidir con su propio tope.
+  if (continuation < 1 || continuation > Math.max(RESCUE_CHAIN_MAX_CONTINUATIONS, IMPORT_RESCUE_MAX_CONTINUATIONS)) return null;
   if (typeof spentUsd !== 'number' || !Number.isFinite(spentUsd) || spentUsd < 0) return null;
   // Quién disparó la búsqueda: sólo se arrastra a los registros de gasto; si no tiene
   // forma de identificador interno, se descarta (nunca bloquea la vuelta).

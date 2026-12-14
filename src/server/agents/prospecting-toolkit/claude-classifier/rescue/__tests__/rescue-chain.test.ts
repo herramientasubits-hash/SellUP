@@ -105,7 +105,7 @@ describe('cuerpo de la petición de la siguiente vuelta', () => {
       'x',
       { batchId: 'no-uuid', continuation: 1, spentUsd: 0 },
       { batchId: BATCH, continuation: 0, spentUsd: 0 },
-      { batchId: BATCH, continuation: 5, spentUsd: 0 },
+      { batchId: BATCH, continuation: 16, spentUsd: 0 },
       { batchId: BATCH, continuation: 1.5, spentUsd: 0 },
       { batchId: BATCH, continuation: 1, spentUsd: -1 },
       { batchId: BATCH, continuation: 1, spentUsd: 'x' },
