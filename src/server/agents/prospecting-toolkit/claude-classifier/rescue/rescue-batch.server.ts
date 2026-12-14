@@ -534,6 +534,10 @@ export function buildLiveRescueBatchDeps(triggeredBy: string | null): RescueBatc
     resolveOfficialIdentity: buildLiveRescueOfficialIdentityResolver(),
     logUsage: logProviderUsage,
     patchCandidate: (candidateId, buildPatch) => patchCandidate(candidateId, buildPatch),
+    recheckCandidateDuplicates: async (candidateId) => {
+      const outcome = await recheckCandidateDuplicates(createSupabaseAdminClient(), candidateId);
+      if (!outcome.ok) console.error('[claude-rescue] candidate duplicate recheck:', outcome.reason);
+    },
     patchDispositionEvidence,
     admitDisposition: async (dispositionId, origin) => {
       const outcome = await sendDispositionToReviewCore(

@@ -95,6 +95,14 @@ import {
   bankAttemptsOf,
 } from './rescue-dispositions';
 import { institutionWebMatchesName } from './institution-web-name-match';
+import {
+  buildCandidateWebsiteNotFoundMetadata,
+  candidateAsDomainSearchRow,
+  candidateLacksWebsite,
+  candidateWebsiteSearchPending,
+  isUncompletedImport,
+  restoreRescueMarker,
+} from './candidate-website-search';
 
 /**
  * Empresas a la vez. 6 (antes 4) por decisión de la dueña (06-10): en Chile ×
@@ -277,6 +285,11 @@ export type RescueBatchDeps = {
    * sin tope. Ausente = sin tope (como antes).
    */
   deliverySlots?: (batchId: string) => Promise<number | null>;
+  /**
+   * Dueña 14-12 — revisa otra vez SellUp + HubSpot de una candidata a la que se le acaba
+   * de encontrar la web (marca la duplicada sin sacarla de revisión). Ausente = no se mira.
+   */
+  recheckCandidateDuplicates?: (candidateId: string) => Promise<void>;
   nowIso: () => string;
   nowMs: () => number;
 };
@@ -499,10 +512,17 @@ export function needsCandidateRescue(
   row: ClassifiableCandidateRow,
   nowMs: number,
   /** Lote del piloto «Claude busca empresas» (`metadata.claude_company_search`). */
-  options: { includeUnassessed?: boolean; requestedMinEmployees?: number } = {},
+  options: {
+    includeUnassessed?: boolean;
+    requestedMinEmployees?: number;
+    /** Dueña 14-12 — hay buscador de web: una candidata sin web también se completa. */
+    canSearchWebsite?: boolean;
+  } = {},
 ): boolean {
   if (row.status !== 'needs_review') return false;
-  if (!row.website && !row.domain) return false;
+  if (candidateLacksWebsite(row) && !(options.canSearchWebsite && candidateWebsiteSearchPending(row.metadata))) {
+    return false;
+  }
   if (
     !rescueStillPending(
       row.metadata?.[CLAUDE_RESCUE_METADATA_KEY],
@@ -516,6 +536,7 @@ export function needsCandidateRescue(
   if (isLushaSectorReview(row)) return true;
   if (options.includeUnassessed && isUnassessedPilotCandidate(row)) return true;
   if (isFreeSourceUnknownSize(row, options.requestedMinEmployees)) return true;
+  if (isUncompletedImport(row)) return true;
   return failedConditions(row.metadata).some((f) => (CLASSIFIABLE_FAILED_CONDITIONS as readonly string[]).includes(f));
 }
 
@@ -564,6 +585,8 @@ type RescueRunContext = {
   fiscalIdentityCandidateIds?: string[];
   /** 21-10 — búsquedas del sitio pagadas: antes de esta corrida y en ella. */
   domainSearches?: { before: number; thisRun: number };
+  /** Tope de búsquedas del sitio del lote; por defecto RESCUE_BATCH_MAX_DOMAIN_SEARCHES. */
+  maxDomainSearches?: number;
 };
 
 /** ¿Es el rescate de un lote del árbol? (tiene las webs del grupo guardadas). */
@@ -574,7 +597,7 @@ function isCorporateTreeRun(ctx: RescueRunContext): boolean {
 /** ¿Ya se pagaron todas las búsquedas del sitio permitidas para el lote? */
 function domainSearchCapReached(ctx: RescueRunContext): boolean {
   const used = ctx.domainSearches ? ctx.domainSearches.before + ctx.domainSearches.thisRun : 0;
-  return used >= RESCUE_BATCH_MAX_DOMAIN_SEARCHES;
+  return used >= (ctx.maxDomainSearches ?? RESCUE_BATCH_MAX_DOMAIN_SEARCHES);
 }
 
 /** Aparta una búsqueda (síncrono: ningún hilo puede pasarse del tope). */
@@ -629,9 +652,89 @@ async function rescueCandidate(
       : null,
   );
   if (!claimed) return { tag: 'skipped', cost: 0 };
+  if (candidateLacksWebsite(row)) {
+    const step = await findCandidateWebsite(row, ctx, deps);
+    if (step.kind === 'stop') return step.outcome;
+    return classifyAndDecideCandidate(step.row, ctx, deps, step.cost);
+  }
+  return classifyAndDecideCandidate(row, ctx, deps, 0);
+}
 
+/**
+ * Dueña 14-12 — candidata en revisión SIN web (importaciones): Claude busca su web
+ * primero. Encontrada y comprobada ⇒ se guarda en la fila, se revisan otra vez los
+ * duplicados con la web nueva y sigue el completado. No encontrada ⇒ queda anotado y la
+ * candidata sigue en revisión como estaba (no se vuelve a pagar).
+ */
+async function findCandidateWebsite(
+  row: ClassifiableCandidateRow,
+  ctx: RescueRunContext,
+  deps: RescueBatchDeps,
+): Promise<{ kind: 'found'; row: ClassifiableCandidateRow; cost: number } | { kind: 'stop'; outcome: ItemOutcome }> {
+  const release = (extra: Record<string, unknown> = {}) =>
+    deps.patchCandidate(row.id, (metadata) => ({ metadata: { ...restoreRescueMarker(metadata, row.metadata), ...extra } }));
+  const domainSearch = deps.domainSearch;
+  if (!domainSearch || !reserveDomainSearch(ctx)) {
+    await release();
+    return { kind: 'stop', outcome: { tag: 'search_capped', cost: 0 } };
+  }
+  const searchRow = candidateAsDomainSearchRow(row);
+  const startedMs = deps.nowMs();
+  let outcome: DomainFinderOutcome;
+  try {
+    outcome = await domainSearch.findWebsite(buildDomainFinderInput(searchRow, row.country ?? null), ctx.active);
+  } catch (err) {
+    console.error('[claude-rescue] candidate domain search failed:', err instanceof Error ? err.message : err);
+    outcome = { found: false, reason: 'model_error', errorCode: 'unexpected_error', usage: null };
+  }
+  const searchedAt = deps.nowIso();
+  const log = buildDomainSearchUsageLog(outcome, {
+    batchId: ctx.batchId,
+    dispositionId: row.id,
+    triggeredBy: ctx.triggeredBy,
+    searchedAt,
+    durationMs: deps.nowMs() - startedMs,
+  });
+  if (log) await deps.logUsage({ ...log, metadata: { ...(log.metadata ?? {}), candidate_id: row.id, for_review_candidate: true } });
+  const cost = outcome.usage?.estimatedCostUsd ?? 0;
+  if (isAccountLevelModelError(outcome)) ctx.halt.accountError = true;
+
+  const notFound: Extract<DomainFinderOutcome, { found: false }> | null = !outcome.found
+    ? outcome
+    : institutionWebMatchesName(outcome.domain, [row.name ?? ''])
+      ? null
+      : { found: false, reason: 'identity_not_confirmed', claimedUrl: outcome.website, usage: null };
+  if (notFound || !outcome.found) {
+    const miss = notFound ?? { found: false as const, reason: 'identity_not_confirmed' as const, usage: null };
+    const saved = await deps.patchCandidate(row.id, (metadata) => ({
+      metadata: buildCandidateWebsiteNotFoundMetadata({ metadata, previous: row.metadata, outcome: miss, decidedAt: searchedAt }),
+    }));
+    return { kind: 'stop', outcome: { tag: saved ? 'unchanged' : 'failed', cost } };
+  }
+
+  const found = { website: outcome.website, domain: outcome.domain, verification: outcome.verification };
+  const saved = await deps.patchCandidate(row.id, (metadata) => ({
+    website: found.website,
+    domain: found.domain,
+    metadata: buildFoundEvidence(metadata, found, searchedAt),
+  }));
+  if (!saved) return { kind: 'stop', outcome: { tag: 'failed', cost } };
+  if (deps.recheckCandidateDuplicates) {
+    await deps.recheckCandidateDuplicates(row.id).catch((err: unknown) =>
+      console.error('[claude-rescue] candidate duplicate recheck failed:', err instanceof Error ? err.message : err),
+    );
+  }
+  return { kind: 'found', row: { ...row, website: found.website, domain: found.domain }, cost };
+}
+
+async function classifyAndDecideCandidate(
+  row: ClassifiableCandidateRow,
+  ctx: RescueRunContext,
+  deps: RescueBatchDeps,
+  websiteCost: number,
+): Promise<ItemOutcome> {
   const result = await safeClassify(candidateToCompany(row, ctx), ctx.catalog, ctx.active, deps, ctx.companyDeadlineAtMs);
-  if (!result) return { tag: 'failed', cost: 0 };
+  if (!result) return { tag: 'failed', cost: websiteCost };
   await logUsage(result, ctx.batchId, ctx.triggeredBy, deps);
 
   // SOURCES-FREE-LAYER-OFFICIAL-SIZE-1 — tamaño ya medido por la fuente oficial.
@@ -679,7 +782,7 @@ async function rescueCandidate(
       identity,
     ),
   );
-  const cost = result.usage?.estimatedCostUsd ?? 0;
+  const cost = websiteCost + (result.usage?.estimatedCostUsd ?? 0);
   if (!saved) return { tag: 'failed', cost };
   if (decision.kind === 'admit' && identity) ctx.fiscalIdentityCandidateIds?.push(row.id);
   if (decision.kind === 'discard') {
@@ -1612,6 +1715,12 @@ async function rescueBatchWithClaudeUnlocked(
      * pasada que corre ANTES de Tavily dentro de la búsqueda.
      */
     onlyFreeSourceMissingDomain?: boolean;
+    /**
+     * Dueña 14-12 — completar lo ya importado: topes del lote para ESTA corrida (gasto en
+     * Claude y búsquedas de web). Sólo los usa el script autorizado; por defecto los de siempre.
+     */
+    batchCostCapUsd?: number;
+    maxDomainSearches?: number;
   },
   deps: RescueBatchDeps,
 ): Promise<RescueBatchSummary> {
@@ -1652,7 +1761,9 @@ async function rescueBatchWithClaudeUnlocked(
   const work: WorkItem[] = [
     ...(onlyFreeSource ? [] : candidates)
       .filter((row) => !storedSizeDiscards.has(row.id))
-      .filter((row) => needsCandidateRescue(row, startedMs, { includeUnassessed, requestedMinEmployees }))
+      .filter((row) =>
+        needsCandidateRescue(row, startedMs, { includeUnassessed, requestedMinEmployees, canSearchWebsite: !!deps.domainSearch }),
+      )
       .map((row) => ({ kind: 'candidate' as const, row })),
     ...dispositions
       .filter((row) => !onlyFreeSource || isFreeSourceMissingDomainDisposition(row))
@@ -1696,12 +1807,14 @@ async function rescueBatchWithClaudeUnlocked(
   let spentThisRun = 0;
   // 21-10 — sin lectura del gasto anterior cuenta al menos el de ESTA corrida (antes, con
   // `null`, la corrida no tenía tope alguno, contra lo que dice `loadBatchRescueSpentUsd`).
-  const batchBudgetReached = () => (spentBefore ?? 0) + spentThisRun >= RESCUE_BATCH_MAX_COST_USD;
+  const batchCostCap = params.batchCostCapUsd ?? RESCUE_BATCH_MAX_COST_USD;
+  const batchBudgetReached = () => (spentBefore ?? 0) + spentThisRun >= batchCostCap;
   // 21-10 — tope de búsquedas del sitio por lote (todas las corridas).
   const searchesBefore = deps.loadBatchDomainSearchCount
     ? await deps.loadBatchDomainSearchCount(params.batchId).catch(() => null)
     : null;
   ctx.domainSearches = { before: searchesBefore ?? 0, thisRun: 0 };
+  if (params.maxDomainSearches !== undefined) ctx.maxDomainSearches = params.maxDomainSearches;
   const storedReassigned = onlyFreeSource
     ? 0
     : ctx.deliveryCapped
