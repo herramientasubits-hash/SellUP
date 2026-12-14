@@ -351,6 +351,8 @@ export function ProspectChatWizard({
   // AGENT1-CRITERIA-QUICK-WINS-1 § 2 — por qué la corrida no llegó a la meta.
   const [shortfallReasons, setShortfallReasons] =
     React.useState<WizardShortfallReason[] | null>(null);
+  // FEEDBACK 14-12 — Apollo sin cupo: aviso de datos pobres al terminar.
+  const [dataQualityNotice, setDataQualityNotice] = React.useState<string | null>(null);
 
   // ── PERSISTENCE-READINESS-4 § 8 · resultado REAL de la escritura ────────────
   // Gana sobre historial y calidad al resolver el copy: un fallo de
@@ -873,6 +875,7 @@ export function ProspectChatWizard({
         setNoNewCandidatesBreakdown(result.noNewCandidatesBreakdown);
       }
       setShortfallReasons(result.ok ? (result.shortfallReasons ?? null) : null);
+      setDataQualityNotice(result.ok ? (result.dataQualityNotice ?? null) : null);
       if (result.ok && result.persistenceOutcome) {
         setPersistenceOutcome(result.persistenceOutcome);
       }
@@ -1148,6 +1151,7 @@ export function ProspectChatWizard({
                   twoRoundOutcome={twoRoundOutcome}
                   noNewCandidatesBreakdown={noNewCandidatesBreakdown}
                   shortfallReasons={shortfallReasons}
+                  dataQualityNotice={dataQualityNotice}
                   persistenceOutcome={persistenceOutcome}
                   bulkSearch={bulkSearch}
                   onBulkLaunch={handleBulkLaunch}

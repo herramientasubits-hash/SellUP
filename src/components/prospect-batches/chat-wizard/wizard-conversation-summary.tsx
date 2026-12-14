@@ -92,6 +92,7 @@ type WizardRunProviderSurfaceProps = {
   noNewCandidatesBreakdown?: NoNewCandidatesBreakdown | null;
   /** AGENT1-CRITERIA-QUICK-WINS-1 § 2 — por qué no se llegó a la meta. */
   shortfallReasons?: WizardShortfallReason[] | null;
+  dataQualityNotice?: string | null;
   /** PERSISTENCE-READINESS-4 § 8 — cifras reales de la escritura. `null` = no llegaron. */
   persistenceOutcome?: WizardPersistenceOutcome | null;
   /**
@@ -153,6 +154,7 @@ export function WizardConversationSummary({
   twoRoundOutcome = null,
   noNewCandidatesBreakdown = null,
   shortfallReasons = null,
+  dataQualityNotice = null,
   persistenceOutcome = null,
   budgetPreflight = null,
   defaultDiscoveryProvider = null,
@@ -244,6 +246,7 @@ export function WizardConversationSummary({
         twoRoundOutcome={twoRoundOutcome}
         noNewCandidatesBreakdown={noNewCandidatesBreakdown}
         shortfallReasons={shortfallReasons}
+        dataQualityNotice={dataQualityNotice}
         persistenceOutcome={persistenceOutcome}
         targetEligibleCompanies={apolloRunModeLimits?.targetEligibleCompanies ?? null}
       />
