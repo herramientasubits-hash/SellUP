@@ -30,6 +30,8 @@ export type ClassifiableCandidateRow = {
   tax_identifier?: string | null;
   /** Empleados ya conocidos (registro oficial, proveedor). `null` = sin tamaño. */
   employee_count?: number | null;
+  /** Tamaño en texto ya puesto (p. ej. «201-500»). `null` = sin tamaño. */
+  company_size?: string | null;
 };
 
 function failedConditions(metadata: Record<string, unknown> | null): string[] {
