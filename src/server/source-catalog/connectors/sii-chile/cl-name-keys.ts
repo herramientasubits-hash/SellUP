@@ -302,6 +302,28 @@ export const CL_OFFICIAL_COMPANY_DOMAINS: readonly ChileOfficialCompanyDomain[] 
   { rut: '77107650-5', legalName: 'VIU MANENT S.A.', domains: ['viumanent.cl'] },
   { rut: '77856200-6', legalName: 'MINERA TRES VALLES EN CONTINUIDAD DE ACTIVIDADES ECONOMICAS SPA', domains: ['mineratresvalles.cl'] },
   { rut: '99598300-1', legalName: 'SIGDO KOPPERS S A', domains: ['skc.cl', 'sigdokoppers.cl'] },
+  // Segunda tanda 14-12: la sociedad del directorio del SII cuyo nombre lleva la marca de la web.
+  { rut: '89218600-6', legalName: 'AGENCIA DE ADUANAS JORGE STEIN Y CIA LTDA', domains: ['stein.cl'] },
+  { rut: '76360577-9', legalName: 'ALFAPEOPLE CHILE SPA', domains: ['alfapeople.com'] },
+  { rut: '76881650-6', legalName: 'ALTERNATTIVA EMPRESA DE SERVICIOS TRANSITORIOS LIMITADA', domains: ['alternattiva.cl'] },
+  { rut: '96945440-8', legalName: 'SOC CONCESIONARIA AUTOPISTA CENTRAL S A', domains: ['autopistacentral.cl'] },
+  { rut: '79610100-8', legalName: 'INGENIERIA DE COMBUSTION BOSCA CHILE S A', domains: ['bosca.cl'] },
+  { rut: '90060000-3', legalName: 'CIA MOLINERA SAN CRISTOBAL S A', domains: ['sancristobal.cl'] },
+  { rut: '96678790-2', legalName: 'FORUM SERVICIOS FINANCIEROS S.A.', domains: ['forum.cl'] },
+  { rut: '76760440-8', legalName: 'FUERZA LABORAL EMPRESA DE SERVICIOS TRANSITORIOS SPA', domains: ['fuerzalaboral.cl'] },
+  { rut: '96889950-3', legalName: 'GARMENDIA MACUS SOCIEDAD POR ACCIONES', domains: ['garmendia.cl'] },
+  { rut: '93545000-4', legalName: 'SOC DE SERVICIOS TECNICOS GEOLOGI COS GEOTEC BOYLES BROS S A', domains: ['geotec.cl'] },
+  { rut: '89681600-4', legalName: 'SOC INCOSEC LIMITADA', domains: ['incosec.cl'] },
+  { rut: '78803130-0', legalName: 'MAGOTTEAUX ANDINO S.A.', domains: ['magotteaux.com'] },
+  { rut: '96711590-8', legalName: 'MANANTIAL S A', domains: ['manantial.com'] },
+  { rut: '76736471-7', legalName: 'MECAMIN CHILE SPA', domains: ['mecamin.cl'] },
+  { rut: '79899590-1', legalName: 'P P I CHILE SEGURIDAD SPA', domains: ['ppichile.cl'] },
+  { rut: '76244049-0', legalName: 'PRO DRILLING S.A.', domains: ['prodrilling.com'] },
+  { rut: '76296099-0', legalName: 'SALMONES AUSTRAL S.A.', domains: ['salmonesaustral.cl'] },
+  { rut: '99520820-2', legalName: 'SALMONES DE CHILE Y PRODUCTORA S.A.', domains: ['salmonesdechile.cl'] },
+  { rut: '78419560-0', legalName: 'DISTRIBUIDORA DE VEHICULOS SUZUVAL SPA', domains: ['suzuval.cl'] },
+  { rut: '78088970-5', legalName: 'COMERCIO INTERNACIONAL TAGLER SPA', domains: ['tagler.cl'] },
+  { rut: '76059313-3', legalName: 'TRI CICLOS SOCIEDAD ANONIMA', domains: ['triciclos.cl'] },
 ]);
 
 /** Una entidad de las tablas curadas (marca de grupo, sigla pública o empresa por su web). */
