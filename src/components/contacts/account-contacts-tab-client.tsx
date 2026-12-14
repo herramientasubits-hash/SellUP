@@ -27,11 +27,14 @@ export function AccountContactsTabClient({
   summary,
   hasHubSpotCompany = false,
   archived = false,
+  previousOwner = null,
 }: {
   accountId: string;
   contacts: Contact[];
   summary: ContactsSummary;
   hasHubSpotCompany?: boolean;
+  /** LLAMATON-2 — quien la tenía antes del llamatón (sus contactos llevan «De X»). */
+  previousOwner?: { id: string; name: string } | null;
   /** Empresa archivada: «Contactos de otras fuentes» se lista sin acciones. */
   archived?: boolean;
 }) {
@@ -53,6 +56,7 @@ export function AccountContactsTabClient({
         onViewContact={view}
         onContactsChanged={() => router.refresh()}
         hasHubSpotCompany={hasHubSpotCompany}
+        previousOwner={previousOwner}
       />
       <div className="mt-4">
         <AccountOtherSourcesContacts

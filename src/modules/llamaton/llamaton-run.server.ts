@@ -11,6 +11,7 @@ import { applyLlamatonPlan, type LlamatonApplyResult } from './llamaton-apply';
 import { canWriteLlamatonStatus, readLlamatonSwitches } from './llamaton-flags';
 import { readLlamatonStatusFilter, resolveLlamatonToken } from './llamaton-hubspot.server';
 import { buildLlamatonShadowReport, defaultLlamatonShadowDeps } from './llamaton-shadow.server';
+import { LLAMATON_ERROR_LOOKBACK_DAYS, llamatonErrorStreaks, type LlamatonAttempt } from './llamaton-retry';
 import { runLlamatonRound, type LlamatonRoundRecord, type LlamatonRoundRequest, type LlamatonRunDeps } from './llamaton-run';
 
 export const LLAMATON_AGENT_KEY = 'llamaton';
@@ -18,6 +19,8 @@ export const LLAMATON_ROUND_PATH = '/api/cron/llamaton';
 const TRIGGER_TIMEOUT_MS = 10_000;
 /** Rondas de una corrida que se leen para el aviso final (más que LLAMATON_MAX_ROUNDS). */
 const LLAMATON_MAX_ROUNDS_READ = 60;
+/** Rondas que se leen para contar días con error (40 rondas/día × 7 días como mucho). */
+const LLAMATON_ERROR_ROUNDS_READ = 300;
 
 /** Pide una ronda a la ruta del llamatón (responde 202 al instante). `true` si la aceptó. */
 export async function triggerLlamatonRound(request: LlamatonRoundRequest): Promise<boolean> {
@@ -60,6 +63,7 @@ async function recordRound(admin: SupabaseClient, record: LlamatonRoundRecord): 
       held: record.results.filter((r) => r.status === 'held').length,
       recent: record.results.filter((r) => r.status === 'recent').length,
       error: record.results.filter((r) => r.status === 'error').length,
+      gave_up: record.results.filter((r) => r.status === 'gave_up').length,
     },
     results: record.results.map(compactResult),
   };
@@ -103,6 +107,30 @@ async function loadChainResults(admin: SupabaseClient, chainId: string): Promise
   });
 }
 
+/** Rachas de días con error por empresa (decisión 12). Si no se puede leer, no se corta nada. */
+async function loadErrorStreaks(admin: SupabaseClient, now: Date): Promise<Map<string, number>> {
+  const since = new Date(now.getTime() - LLAMATON_ERROR_LOOKBACK_DAYS * 24 * 60 * 60 * 1000).toISOString();
+  const { data, error } = await admin
+    .from('agent_runs')
+    .select('created_at, metadata')
+    .eq('agent_key', LLAMATON_AGENT_KEY)
+    .gte('created_at', since)
+    .order('created_at', { ascending: false })
+    .limit(LLAMATON_ERROR_ROUNDS_READ);
+  if (error) {
+    console.error('[llamaton] error streaks read failed', error.message);
+    return new Map();
+  }
+  const attempts: LlamatonAttempt[] = (data ?? []).flatMap((row) => {
+    const results = (row.metadata as { results?: unknown } | null)?.results;
+    if (!Array.isArray(results)) return [];
+    return (results as Array<Partial<LlamatonApplyResult>>)
+      .filter((r) => typeof r.hubspotCompanyId === 'string' && typeof r.status === 'string')
+      .map((r) => ({ hubspotCompanyId: r.hubspotCompanyId as string, at: row.created_at as string, status: r.status as string }));
+  });
+  return llamatonErrorStreaks(attempts, now);
+}
+
 async function growthRecipients(admin: SupabaseClient): Promise<string[]> {
   const { data, error } = await admin
     .from('internal_users')
@@ -137,6 +165,7 @@ export function defaultLlamatonRunDeps(admin: SupabaseClient = createSupabaseAdm
     recordRound: (record) => recordRound(admin, record),
     loadChainResults: (chainId) => loadChainResults(admin, chainId),
     triggerNextRound: triggerLlamatonRound,
+    loadErrorStreaks: (now) => loadErrorStreaks(admin, now),
     growthRecipients: () => growthRecipients(admin),
     notify: (userIds, input, options) => notifySlackUsers(userIds, input, options),
     now: () => new Date(),

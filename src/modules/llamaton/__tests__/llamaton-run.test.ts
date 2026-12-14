@@ -21,8 +21,8 @@ function plans(n: number) {
 function result(id: string, status: LlamatonApplyResult['status'] = 'done'): LlamatonApplyResult {
   return {
     hubspotCompanyId: id, name: `E${id}`, accountId: `acc-${id}`, status, outcome: 'ready', created: true, restored: false,
-    owner: { action: 'assign', toUserId: 'u-ana', toName: 'Ana' }, filled: [], stillMissing: [], contactSearch: 'not_needed',
-    candidates: 0, hubspotStatus: 'off', error: status === 'error' ? 'x' : null,
+    owner: { action: 'assign', toUserId: 'u-ana', toName: 'Ana' }, filled: [], stillMissing: [], contactsWithReach: 1, contactSearch: 'not_needed',
+    candidates: 0, previousPending: null, hubspotStatus: 'off', error: status === 'error' ? 'x' : null,
   };
 }
 
@@ -43,6 +43,7 @@ function deps(over: Partial<LlamatonRunDeps> & { total?: number; tickMs?: number
     recordRound: async (record) => { log.records.push(record); return record.chainId ? 'round-x' : CHAIN; },
     loadChainResults: async () => [result('9')],
     triggerNextRound: async (req) => { log.triggers.push(req); return true; },
+    loadErrorStreaks: async () => new Map(),
     growthRecipients: async () => ['u-growth'],
     notify: async (ids, input) => { log.notices.push({ ids, title: input.title }); return ids.length; },
     now: () => new Date('2026-12-12T13:00:00Z'),
@@ -130,5 +131,54 @@ describe('llamatón · avisos y banderas', () => {
       ),
       true,
     );
+  });
+});
+
+
+describe('llamatón · reintentos con tope de 3 días', () => {
+  it('3 días seguidos con error ⇒ no se aplica, queda «gave_up», no se repite en la siguiente ronda y Growth lo ve', async () => {
+    const applied: string[] = [];
+    const { d, log } = deps({
+      total: 3,
+      loadErrorStreaks: async () => new Map([['2', 3]]),
+      apply: async (plan) => { applied.push(plan.hubspotCompanyId); return result(plan.hubspotCompanyId); },
+    });
+    const out = await runLlamatonRound({ round: 0, chainId: null, label: null, skipIds: [] }, { deadlineMs: 1000 }, d);
+    assert.deepEqual(applied, ['1', '3']);
+    const record = log.records[0] as { results: LlamatonApplyResult[] };
+    const gave = record.results.find((r) => r.hubspotCompanyId === '2');
+    assert.equal(gave?.status, 'gave_up');
+    assert.equal(out.status === 'ok' && out.processed, 3);
+    const growth = log.notices.find((n) => n.ids.includes('u-growth'));
+    assert.ok(growth);
+  });
+
+  it('2 días con error ⇒ se reintenta', async () => {
+    const applied: string[] = [];
+    const { d } = deps({
+      total: 2,
+      loadErrorStreaks: async () => new Map([['2', 2]]),
+      apply: async (plan) => { applied.push(plan.hubspotCompanyId); return result(plan.hubspotCompanyId); },
+    });
+    await runLlamatonRound({ round: 0, chainId: null, label: null, skipIds: [] }, { deadlineMs: 1000 }, d);
+    assert.deepEqual(applied, ['1', '2']);
+  });
+
+  it('las rondas siguientes no vuelven a leer las rachas', async () => {
+    let reads = 0;
+    const { d } = deps({ total: 1, loadErrorStreaks: async () => { reads += 1; return new Map(); } });
+    await runLlamatonRound({ round: 1, chainId: CHAIN, label: 'L', skipIds: [] }, { deadlineMs: 1000 }, d);
+    assert.equal(reads, 0);
+  });
+
+  it('una ronda que sólo marcó «sin reintentos» y no alcanzó a aplicar ninguna no pide otra', async () => {
+    const { d, log } = deps({ total: 3, loadErrorStreaks: async () => new Map([['1', 4]]) });
+    await runLlamatonRound({ round: 0, chainId: null, label: null, skipIds: [] }, { deadlineMs: 0 }, d);
+    assert.equal(log.triggers.length, 0);
+  });
+
+  it('el aviso a Growth nombra las que ya no se reintentan', () => {
+    const notices = buildLlamatonNotices('Llamatón 14/12', [{ ...result('7', 'gave_up'), name: 'Acme' }]);
+    assert.match(notices.growth?.message ?? '', /ya no se reintenta tras 3 días con error, revisar a mano: Acme/);
   });
 });

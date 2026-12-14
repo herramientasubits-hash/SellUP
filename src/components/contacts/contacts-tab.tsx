@@ -38,6 +38,11 @@ interface ContactsTabProps {
    * (feedback Sportium 25-11: en pantalla chica no se veía la sección de HubSpot).
    */
   hasHubSpotCompany?: boolean;
+  /**
+   * LLAMATON-2 (decisión 5): quien tenía la empresa antes de que el llamatón la reasignara.
+   * Los contactos que creó se marcan «De X» para que el nuevo responsable los retome.
+   */
+  previousOwner?: { id: string; name: string } | null;
 }
 
 export const EMPTY_CONTACTS_DESCRIPTION =
@@ -64,6 +69,7 @@ export function ContactsTab({
   onViewContact,
   onContactsChanged,
   hasHubSpotCompany = false,
+  previousOwner = null,
 }: ContactsTabProps) {
   return (
     <div className="space-y-4">
@@ -110,6 +116,7 @@ export function ContactsTab({
                 contact={contact}
                 onViewContact={onViewContact}
                 onActionComplete={onContactsChanged}
+                previousOwnerName={previousOwner && contact.created_by === previousOwner.id ? previousOwner.name : null}
               />
             ))}
           </TableBody>
@@ -141,10 +148,12 @@ function ContactRow({
   contact,
   onViewContact,
   onActionComplete,
+  previousOwnerName = null,
 }: {
   contact: Contact;
   onViewContact?: (id: string) => void;
   onActionComplete?: () => void;
+  previousOwnerName?: string | null;
 }) {
   return (
     <TableRow className="group">
@@ -171,6 +180,9 @@ function ContactRow({
               )}
               {contact.is_primary && (
                 <Star className="h-3 w-3 shrink-0 fill-warning text-warning" />
+              )}
+              {previousOwnerName && (
+                <Badge variant="outline" className="shrink-0">De {previousOwnerName}</Badge>
               )}
             </div>
           </div>

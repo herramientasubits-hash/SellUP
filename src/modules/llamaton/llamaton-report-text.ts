@@ -1,6 +1,6 @@
 // LLAMATON-1 — Textos del reporte del ensayo (puro, para la tabla de la pantalla Llamatón).
 
-import { ENRICHMENT_FIELD_LABELS } from '@/modules/accounts/hubspot-enrichment-request';
+import { ENRICHMENT_FIELD_LABELS, type EnrichmentField } from '@/modules/accounts/hubspot-enrichment-request';
 import type { LlamatonHubSpotFailure } from './llamaton-hubspot.server';
 import type { LlamatonCompanyPlan } from './llamaton-plan';
 import type { LlamatonApplyResult } from './llamaton-apply';
@@ -40,9 +40,15 @@ export function describeRestore(plan: LlamatonCompanyPlan): string | null {
   return null;
 }
 
+/** Lo que le falta para quedar «Completa»: los 7 datos y un contacto con correo o teléfono. */
+export function describeMissing(missing: readonly string[], contactsWithReach: number): string {
+  const parts = missing.map((field) => ENRICHMENT_FIELD_LABELS[field as EnrichmentField] ?? field);
+  if (contactsWithReach <= 0) parts.push('contacto con correo o teléfono');
+  return parts.length === 0 ? 'Completa' : parts.join(', ');
+}
+
 export function describeMissingFields(plan: LlamatonCompanyPlan): string {
-  if (plan.missingFields.length === 0) return 'Completa';
-  return plan.missingFields.map((field) => ENRICHMENT_FIELD_LABELS[field]).join(', ');
+  return describeMissing(plan.missingFields, plan.contacts.withReach);
 }
 
 export function describeContacts(plan: LlamatonCompanyPlan): string {
@@ -71,12 +77,13 @@ export function describeFailure(failure: LlamatonHubSpotFailure): string {
 // ── Corridas reales (modo real) ─────────────────────────────────────────────
 
 
-export function describeApplyStatusTone(result: LlamatonApplyResult): 'done' | 'held' | 'recent' | 'error' {
+export function describeApplyStatusTone(result: LlamatonApplyResult): LlamatonApplyResult['status'] {
   return result.status;
 }
 
 export function describeApplyStatus(result: LlamatonApplyResult): string {
   if (result.status === 'error') return `Falló: ${result.error ?? 'error'}`;
+  if (result.status === 'gave_up') return `No se reintenta más: ${result.error ?? 'falló varios días'} · revisar a mano`;
   if (result.status === 'recent') return 'Ya la tomó otro llamatón';
   if (result.status === 'held') return result.accountId ? 'Enriquecida, en espera' : 'En espera (sin ficha)';
   const parts = [result.created ? 'Ficha creada' : 'Ficha existente'];

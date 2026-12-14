@@ -30,20 +30,44 @@ export type LlamatonContactSearchOutcome =
   | 'no_results'
   | 'error';
 
+/** Trabajo pendiente del responsable anterior en la empresa (decisión 5), contado al reasignar. */
+export type LlamatonPreviousPending = {
+  /** Candidatos a contacto que pidió y siguen por revisar. */
+  candidates: number;
+  /** Primeros contactos (Rumbo) que preparó y no usó ni descartó. */
+  firstCalls: number;
+  /** Alertas suyas sin resolver (teléfono que no existe, no contesta…). */
+  alerts: number;
+  /** Contactos que creó en la empresa (para la etiqueta «De X»; no son «pendientes»). */
+  contacts: number;
+};
+
+export function llamatonPendingTotal(pending: LlamatonPreviousPending | null | undefined): number {
+  if (!pending) return 0;
+  return pending.candidates + pending.firstCalls + pending.alerts;
+}
+
 export type LlamatonApplyResult = {
   hubspotCompanyId: string;
   name: string;
   accountId: string | null;
-  /** done = procesada; held = espera (sin usuario/sin dueño y sin ficha); recent = ya la tomó un llamatón. */
-  status: 'done' | 'held' | 'recent' | 'error';
+  /**
+   * done = procesada; held = espera (sin usuario/sin dueño y sin ficha); recent = ya la tomó un
+   * llamatón; error = falló, se reintenta mañana; gave_up = falló 3 días seguidos, ya no se reintenta.
+   */
+  status: 'done' | 'held' | 'recent' | 'error' | 'gave_up';
   outcome: LlamatonCompanyPlan['outcome'];
   created: boolean;
   restored: boolean;
   owner: LlamatonOwnerAction;
   filled: string[];
   stillMissing: string[];
+  /** Contactos con correo o teléfono que ya tenía (SellUp + HubSpot): uno basta para «Completa». */
+  contactsWithReach: number;
   contactSearch: LlamatonContactSearchOutcome;
   candidates: number;
+  /** Lo que dejó el responsable anterior (sólo al reasignar). */
+  previousPending: LlamatonPreviousPending | null;
   hubspotStatus: 'off' | 'written' | 'failed';
   error: string | null;
 };
@@ -66,6 +90,16 @@ export interface LlamatonApplyDeps {
     error?: string | null;
   }>;
   writeHubSpotStatus: (hubspotCompanyId: string, propertyName: string, value: string) => Promise<boolean>;
+  countPreviousPending: (input: { accountId: string; previousOwnerId: string }) => Promise<LlamatonPreviousPending>;
+}
+
+/**
+ * ¿Cómo quedó la empresa? «Completa» = los 7 datos y al menos un contacto con correo o
+ * teléfono (decisiones 10 y 12, dueña 14-12). Los candidatos que encontró el llamatón no
+ * cuentan todavía: hasta que el vendedor los aprueba no son contactos.
+ */
+export function llamatonCompleteness(stillMissing: readonly string[], contactsWithReach: number): 'complete' | 'partial' {
+  return stillMissing.length === 0 && contactsWithReach > 0 ? 'complete' : 'partial';
 }
 
 export function isRecentLlamaton(lastLlamatonAt: string | null, now: Date): boolean {
@@ -109,6 +143,7 @@ export function llamatonMetadata(
   current: Record<string, unknown>,
   plan: LlamatonCompanyPlan,
   ctx: LlamatonApplyContext,
+  previousPending: LlamatonPreviousPending | null = null,
 ): Record<string, unknown> {
   const nowIso = ctx.now.toISOString();
   const block = {
@@ -123,7 +158,13 @@ export function llamatonMetadata(
     previous_status: plan.restore,
     previously_discarded: plan.previouslyDiscarded,
     previous_owner:
-      plan.owner.action === 'reassign' ? { id: plan.owner.fromUserId, name: plan.owner.fromName } : null,
+      plan.owner.action === 'reassign'
+        ? {
+            id: plan.owner.fromUserId,
+            name: plan.owner.fromName,
+            pending: previousPending ? { ...previousPending, total: llamatonPendingTotal(previousPending) } : null,
+          }
+        : null,
   };
   const history = Array.isArray(current.llamaton_history) ? (current.llamaton_history as unknown[]) : [];
   return {
@@ -133,7 +174,7 @@ export function llamatonMetadata(
   };
 }
 
-function baseResult(plan: LlamatonCompanyPlan): LlamatonApplyResult {
+export function baseResult(plan: LlamatonCompanyPlan): LlamatonApplyResult {
   return {
     hubspotCompanyId: plan.hubspotCompanyId,
     name: plan.name,
@@ -145,8 +186,10 @@ function baseResult(plan: LlamatonCompanyPlan): LlamatonApplyResult {
     owner: plan.owner,
     filled: [],
     stillMissing: plan.missingFields,
+    contactsWithReach: plan.contacts.withReach,
     contactSearch: 'not_needed',
     candidates: 0,
+    previousPending: null,
     hubspotStatus: 'off',
     error: null,
   };
@@ -228,12 +271,20 @@ export async function applyLlamatonPlan(
 
     Object.assign(result, await searchContactStep(accountId, plan, ownerId, ctx, deps));
 
+    // Decisión 5: lo que dejó el anterior se cuenta para el banner, la lista y el aviso.
+    if (plan.owner.action === 'reassign' && plan.owner.fromUserId && !result.created) {
+      result.previousPending = await deps.countPreviousPending({ accountId, previousOwnerId: plan.owner.fromUserId });
+    }
+
     // Al final, para no pisar lo que escribieron los pasos anteriores.
     const metadata = await deps.readMetadata(accountId);
-    await deps.updateAccount(accountId, { metadata: llamatonMetadata(metadata, plan, ctx) });
+    await deps.updateAccount(accountId, { metadata: llamatonMetadata(metadata, plan, ctx, result.previousPending) });
 
     if (plan.outcome === 'ready' && ctx.statusValues && canWriteLlamatonStatus(ctx.switches)) {
-      const value = result.stillMissing.length === 0 ? ctx.statusValues.complete : ctx.statusValues.partial;
+      const value =
+        llamatonCompleteness(result.stillMissing, plan.contacts.withReach) === 'complete'
+          ? ctx.statusValues.complete
+          : ctx.statusValues.partial;
       const ok = await deps.writeHubSpotStatus(plan.hubspotCompanyId, ctx.statusValues.propertyName, value);
       result.hubspotStatus = ok ? 'written' : 'failed';
     }

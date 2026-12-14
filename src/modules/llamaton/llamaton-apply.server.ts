@@ -19,7 +19,7 @@ import type { CompleteContactInput, CompleteContactResult } from '@/server/agent
 import type { LushaEmailFallbackResult } from '@/server/agents/contact-enrichment-toolkit/lusha-email-fallback';
 import type { NormalizedApolloContact } from '@/server/agents/contact-enrichment-toolkit/contact-normalizer';
 import { updateHubSpotCompanyProperties } from '@/server/integrations/hubspot-company-update';
-import type { LlamatonApplyDeps } from './llamaton-apply';
+import type { LlamatonApplyDeps, LlamatonPreviousPending } from './llamaton-apply';
 
 /** Perfiles que se piden a Apollo para dejar ≤1 contacto por revisar. */
 export const LLAMATON_CONTACT_SEARCH_MAX_PROFILES = 5;
@@ -76,7 +76,7 @@ async function step(label: string, accountId: string, run: () => Promise<unknown
   try {
     await run();
   } catch (err) {
-    // Un paso caído no frena los siguientes: lo que falte queda en «Datos que faltan».
+    // Un paso caído no frena los siguientes: lo que falte queda en «Le falta».
     console.error(`[llamaton] ${label} failed`, { accountId, error: err instanceof Error ? err.message : String(err) });
   }
 }
@@ -188,5 +188,63 @@ export function defaultLlamatonApplyDeps(admin: SupabaseClient): LlamatonApplyDe
       const result = await updateHubSpotCompanyProperties(hubspotCompanyId, { [propertyName]: value });
       return result.ok;
     },
+    countPreviousPending: (input) => countLlamatonPreviousPending(admin, input),
   };
+}
+
+/** Sólo cuenta (head + count): no lee datos de contactos ni escribe nada. Fallo ⇒ 0. */
+async function countRows(label: string, query: PromiseLike<{ count: number | null; error: { message: string } | null }>): Promise<number> {
+  const { count, error } = await query;
+  if (error) {
+    console.error(`[llamaton] previous pending ${label} failed`, error.message);
+    return 0;
+  }
+  return count ?? 0;
+}
+
+/** Decisión 5 — lo que el responsable anterior dejó pendiente en la empresa. */
+export async function countLlamatonPreviousPending(
+  admin: SupabaseClient,
+  { accountId, previousOwnerId }: { accountId: string; previousOwnerId: string },
+): Promise<LlamatonPreviousPending> {
+  const [candidates, firstCalls, alerts, contacts] = await Promise.all([
+    countRows(
+      'candidates',
+      admin
+        .from('contact_enrichment_candidates')
+        .select('id, run:contact_enrichment_runs!inner(account_id, triggered_by)', { count: 'exact', head: true })
+        .eq('status', 'pending_review')
+        .eq('run.account_id', accountId)
+        .eq('run.triggered_by', previousOwnerId),
+    ),
+    countRows(
+      'first calls',
+      admin
+        .from('first_call_packs')
+        .select('id', { count: 'exact', head: true })
+        .eq('account_id', accountId)
+        .eq('created_by', previousOwnerId)
+        .in('status', ['draft', 'needs_review']),
+    ),
+    countRows(
+      'alerts',
+      admin
+        .from('record_comments')
+        .select('id', { count: 'exact', head: true })
+        .eq('account_id', accountId)
+        .eq('author_id', previousOwnerId)
+        .eq('kind', 'alert')
+        .is('resolved_at', null),
+    ),
+    countRows(
+      'contacts',
+      admin
+        .from('contacts')
+        .select('id', { count: 'exact', head: true })
+        .eq('account_id', accountId)
+        .eq('created_by', previousOwnerId)
+        .is('archived_at', null),
+    ),
+  ]);
+  return { candidates, firstCalls, alerts, contacts };
 }

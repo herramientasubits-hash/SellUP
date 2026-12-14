@@ -301,6 +301,7 @@ export function mapPackRow(row: Record<string, unknown>): FirstCallPack {
     costUsd: num(row['cost_usd']),
     model: text(row['model']),
     createdAt: row['created_at'] as string,
+    createdBy: text(row['created_by']),
     usedAt: text(row['used_at']),
     discardedAt: text(row['discarded_at']),
     outcome: outcomeFrom(asRecord(row['pack'])?.['outcome']),

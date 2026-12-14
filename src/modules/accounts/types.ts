@@ -142,6 +142,8 @@ export interface AccountListItem {
   personal_view?: { id: string; name: string } | null;
   /** LLAMATON-1 — «Llamatón dd/mm» del último llamatón que la trajo (decisión 4). */
   llamaton_label?: string | null;
+  /** LLAMATON-2 (decisión 5) — trabajo pendiente que dejó quien la tenía antes del llamatón. */
+  llamaton_previous?: { name: string; pending: number } | null;
 }
 
 export interface CreateAccountInput {
