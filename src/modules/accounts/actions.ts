@@ -1,6 +1,8 @@
 'use server';
 
 import { checkAccountsAssignableTo } from './account-owner-assign-guard.server';
+import { loadHubSpotCompanyOwnership } from './hubspot-company-profile-sync.server';
+import type { HubSpotCompanyOwnership } from './hubspot-owner-guard';
 import { createClient } from '@/lib/supabase/server';
 import { redirect } from 'next/navigation';
 import { isCurrentUserAdmin } from '@/modules/access/actions';
@@ -16,6 +18,7 @@ import { findExistingAccountForCandidate } from '@/modules/prospect-batches/appr
 import { checkHubSpotCompanyCommercialStatus } from '@/server/agents/prospecting-toolkit/hubspot-commercial-checker';
 import {
   decideManualAccountHubSpot,
+  decideManualLinkedOwner,
   manualAccountIdentityError,
   MANUAL_ACCOUNT_MESSAGES,
 } from './manual-account-checks';
@@ -643,9 +646,22 @@ export async function addAccountManually(
     );
   } catch (err) {
     console.error('[addAccountManually] HubSpot check failed:', err instanceof Error ? err.message : err);
-    hubspot = { kind: 'create', notice: MANUAL_ACCOUNT_MESSAGES.hubspotUnavailable };
+    hubspot = { kind: 'block', error: MANUAL_ACCOUNT_MESSAGES.hubspotUnavailable };
   }
   if (hubspot.kind === 'block') return { success: false, error: hubspot.error };
+
+  // HUBSPOT-OWNER-GUARD-1 — vincular a una ficha de HubSpot que es de otra persona (y no está
+  // libre) se la daría a quien la agrega: se mira su dueño en vivo ANTES de crear.
+  if (hubspot.kind === 'link') {
+    const ownership = await loadHubSpotCompanyOwnership(createSupabaseAdminClient(), hubspot.hubspotCompanyId).catch(
+      (err: unknown): HubSpotCompanyOwnership => {
+        console.error('[addAccountManually] HubSpot owner check failed:', err instanceof Error ? err.message : err);
+        return { kind: 'unknown', reason: 'owner_check_failed' };
+      },
+    );
+    const ownerDecision = decideManualLinkedOwner(ownership, input.owner_id || internalUserId, name);
+    if (ownerDecision.kind === 'block') return { success: false, error: ownerDecision.error };
+  }
 
   const created = await createAccount(input);
   if (!created.success) return created;
