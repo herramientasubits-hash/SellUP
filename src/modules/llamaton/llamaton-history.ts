@@ -20,7 +20,7 @@ export type LlamatonRealRun = {
   finished: boolean;
   remaining: number;
   error: string | null;
-  counts: { done: number; held: number; recent: number; error: number };
+  counts: { done: number; held: number; recent: number; error: number; gaveUp: number };
   results: LlamatonApplyResult[];
 };
 
@@ -49,6 +49,7 @@ export function groupLlamatonRounds(rows: readonly LlamatonRoundRow[]): Llamaton
         held: results.filter((r) => r.status === 'held').length,
         recent: results.filter((r) => r.status === 'recent').length,
         error: results.filter((r) => r.status === 'error').length,
+        gaveUp: results.filter((r) => r.status === 'gave_up').length,
       },
       results,
     };

@@ -578,6 +578,30 @@ export function AccountsDataTableClient({
         meta: { label: 'Llamatón', popoverTitle: 'Llamatón (corrida que la trajo)', group: COMPANY_GROUP, unboundedFacets: true },
       },
       {
+        // LLAMATON-2 (decisión 5): «Con pendientes del anterior», el trabajo que dejó quien la tenía.
+        id: 'llamaton_previous',
+        accessorFn: (account) => (account.llamaton_previous ? `De ${account.llamaton_previous.name}` : null),
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title="Pendientes del anterior" />
+        ),
+        cell: ({ row }) =>
+          row.original.llamaton_previous ? (
+            <Badge variant="outline" className="gap-1">
+              De {row.original.llamaton_previous.name} · {row.original.llamaton_previous.pending}
+            </Badge>
+          ) : (
+            <EmptyCell label="Sin pendientes de otra persona" />
+          ),
+        size: 170,
+        minSize: 120,
+        meta: {
+          label: 'Pendientes del anterior',
+          popoverTitle: 'Con pendientes del anterior (llamatón)',
+          group: COMPANY_GROUP,
+          unboundedFacets: true,
+        },
+      },
+      {
         // Propuesta 03-12: la vista tuya en la que está (solo tú la ves).
         id: 'personal_view',
         accessorFn: (account) => account.personal_view?.name ?? null,

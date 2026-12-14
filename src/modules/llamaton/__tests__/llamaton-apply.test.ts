@@ -37,6 +37,7 @@ function deps(over: Partial<LlamatonApplyDeps> = {}) {
     enrich: async (input) => { calls.push(['enrich', input]); return { filled: ['country'], stillMissing: ['linkedin_url'] }; },
     searchContact: async () => { calls.push(['contact', null]); return { status: 'searched', candidates: 1 }; },
     writeHubSpotStatus: async (id, prop, value) => { calls.push(['hubspot', { id, prop, value }]); return true; },
+    countPreviousPending: async (input) => { calls.push(['pending', input]); return { candidates: 2, firstCalls: 1, alerts: 1, contacts: 3 }; },
     ...over,
   };
   return { d, calls, names: () => calls.map(([n]) => n) };
@@ -99,10 +100,25 @@ describe('llamatón · modo real por empresa', () => {
     for (const key of ['sales_status', 'sales_status_source', 'sales_status_reason', 'sales_status_retry_at', 'sales_status_at', 'sales_status_by']) {
       assert.equal(patch[key], null, key);
     }
-    const { d, names } = deps();
+    const { d, names, calls } = deps();
     const result = await applyLlamatonPlan(p, ctx(), d);
     assert.equal(result.restored, true);
     assert.deepEqual(names().filter((n) => n === 'audit').length, 2);
+    // Decisión 5: lo que dejó Luis se cuenta y queda en la ficha (banner, lista, aviso).
+    assert.deepEqual(calls.find(([n]) => n === 'pending')![1], { accountId: 'acc-1', previousOwnerId: 'u-luis' });
+    assert.deepEqual(result.previousPending, { candidates: 2, firstCalls: 1, alerts: 1, contacts: 3 });
+    const meta = (calls.filter(([n]) => n === 'update').at(-1)![1] as {
+      patch: { metadata: { llamaton: { previous_owner: { id: string; name: string; pending: { total: number } } } } };
+    }).patch.metadata;
+    assert.equal(meta.llamaton.previous_owner.name, 'Luis');
+    assert.equal(meta.llamaton.previous_owner.pending.total, 4, 'los contactos creados no son «pendientes»');
+  });
+
+  it('sin cambio de responsable no se cuenta nada del anterior', async () => {
+    const { d, names } = deps();
+    const result = await applyLlamatonPlan(plan({ existing: existing({ ownerId: 'u-ana', ownerName: 'Ana' }) }), ctx(), d);
+    assert.equal(result.previousPending, null);
+    assert.ok(!names().includes('pending'));
   });
 
   it('cliente o negocio abierto (estado de HubSpot) no se quita', () => {
@@ -121,7 +137,7 @@ describe('llamatón · modo real por empresa', () => {
     assert.ok(!names().includes('contact'));
   });
 
-  it('estado en HubSpot: sólo con bandera Y valores; «Completa» si no falta nada, si no «parcial»', async () => {
+  it('estado en HubSpot: sólo con bandera Y valores; «Completa» si no falta nada y tiene contacto, si no «parcial»', async () => {
     const values = { propertyName: 'enrichment_status', partial: 'v_partial', complete: 'v_complete' };
     const flagOnly = deps();
     await applyLlamatonPlan(plan(), ctx({ switches: { ...OFF, hubspotStatus: true }, statusValues: values }), flagOnly.d);
@@ -132,8 +148,12 @@ describe('llamatón · modo real por empresa', () => {
     assert.equal(r1.hubspotStatus, 'written');
     assert.equal((partial.calls.find(([n]) => n === 'hubspot')![1] as { value: string }).value, 'v_partial');
     const complete = deps({ enrich: async () => ({ filled: [], stillMissing: [] }) });
-    await applyLlamatonPlan(plan(), ctx({ switches: ready, statusValues: values }), complete.d);
+    await applyLlamatonPlan(plan({ contacts: { sellup: 1, hubspotOnly: 0 } }), ctx({ switches: ready, statusValues: values }), complete.d);
     assert.equal((complete.calls.find(([n]) => n === 'hubspot')![1] as { value: string }).value, 'v_complete');
+    // Los 7 datos pero ningún contacto con correo o teléfono ⇒ «parcial» (dueña 14-12).
+    const noContact = deps({ enrich: async () => ({ filled: [], stillMissing: [] }) });
+    await applyLlamatonPlan(plan({ contacts: { sellup: 0, hubspotOnly: 0 } }), ctx({ switches: ready, statusValues: values }), noContact.d);
+    assert.equal((noContact.calls.find(([n]) => n === 'hubspot')![1] as { value: string }).value, 'v_partial');
   });
 
   it('un error no lanza: queda en el resultado (se reintenta mañana)', async () => {

@@ -53,6 +53,8 @@ interface FirstCallTabProps {
   onRequestFirstContact?: (request: FirstContactLaunchRequest) => void;
   /** País de la empresa: cada preparación sugiere cuándo contactar en su hora. */
   countryCode?: string | null;
+  /** LLAMATON-2 (decisión 5): quien la tenía antes del llamatón; lo suyo se marca «De X». */
+  previousOwner?: { id: string; name: string } | null;
 }
 
 /** ¿La ficha sigue vigente? Entonces una preparación nueva no paga otra investigación. */
@@ -257,6 +259,7 @@ export function FirstCallTab({
   onChanged,
   onRequestFirstContact,
   countryCode = null,
+  previousOwner = null,
 }: FirstCallTabProps) {
   const router = useRouter();
   // Una preparación de esta empresa terminó con el panel cerrado: se recargan los datos.
@@ -375,7 +378,7 @@ export function FirstCallTab({
     };
   };
   const groups = groupByTarget(active);
-  const cardProps = { accountId, accountName, contacts, hasFreshBrief: fresh, canMoveToReady, enabled, onChanged, onRequestFirstContact, countryCode };
+  const cardProps = { accountId, accountName, contacts, hasFreshBrief: fresh, canMoveToReady, enabled, onChanged, onRequestFirstContact, countryCode, previousOwner };
 
   return (
     <div className="space-y-4" data-testid="first-contact-tab">

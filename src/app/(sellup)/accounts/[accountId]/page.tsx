@@ -1,6 +1,7 @@
 import { AccountSalesStatusChip } from '@/components/accounts/sales-status/account-sales-status-chip';
 import { AccountOwnerHubSpotNotice } from '@/components/accounts/account-owner-hubspot-notice';
 import { AccountLlamatonNotice } from '@/components/accounts/account-llamaton-notice';
+import { readLlamatonPreviousOwner } from '@/modules/llamaton/llamaton-account-notice';
 import { formatInAppZone } from '@/lib/format-date';
 import { notFound } from 'next/navigation';
 import {
@@ -148,6 +149,8 @@ export default async function AccountDetailPage({ params, searchParams }: Accoun
   const isRolledBack = safeMetadata.rollback_logical === true;
   const pendingHubSpotMatch = readPendingHubSpotMatch(safeMetadata);
   const hubspot = resolveHubSpotPresentation(account.hubspot_company_id, safeMetadata);
+  // LLAMATON-2 (decisión 5): lo que dejó quien la tenía antes del llamatón va marcado «De X».
+  const llamatonPreviousOwner = readLlamatonPreviousOwner(safeMetadata);
 
   const isArchived = account.pipeline_status === 'archived';
   const hubspotCompanyId = /^\d{1,20}$/.test(account.hubspot_company_id ?? '') ? account.hubspot_company_id : null;
@@ -319,6 +322,7 @@ export default async function AccountDetailPage({ params, searchParams }: Accoun
               summary={contactsSummary}
               hasHubSpotCompany={!!hubspotCompanyId}
               archived={isArchived}
+              previousOwner={llamatonPreviousOwner}
             />
             {hubspotCompanyId && (
               <div className="mt-4">
@@ -342,6 +346,7 @@ export default async function AccountDetailPage({ params, searchParams }: Accoun
               defaultContactId={preselectedContactId}
               canMoveToReady={account.pipeline_status !== 'ready_for_outreach'}
               countryCode={account.country_code}
+              previousOwner={llamatonPreviousOwner}
             />
           </TabsContent>
 

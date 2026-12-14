@@ -5,7 +5,8 @@
 // siguiente en una función nueva. Al terminar la última, un aviso por persona.
 
 import type { LlamatonSwitches } from './llamaton-flags';
-import type { LlamatonApplyContext, LlamatonApplyResult } from './llamaton-apply';
+import { baseResult, type LlamatonApplyContext, type LlamatonApplyResult } from './llamaton-apply';
+import { LLAMATON_MAX_ERROR_DAYS, llamatonShouldGiveUp } from './llamaton-retry';
 import { buildLlamatonNotices } from './llamaton-notices';
 import type { LlamatonCompanyPlan } from './llamaton-plan';
 import type { LlamatonShadowReport } from './llamaton-shadow.server';
@@ -22,7 +23,7 @@ export type LlamatonRoundRequest = {
   /** Id de la primera ronda: une las rondas de la misma corrida. `null` en la primera. */
   chainId: string | null;
   label: string | null;
-  /** Empresas que fallaron hoy: se reintentan mañana, no en la siguiente ronda. */
+  /** Empresas que fallaron hoy (o se dejaron de reintentar): no vuelven en la siguiente ronda. */
   skipIds: string[];
 };
 
@@ -46,6 +47,8 @@ export interface LlamatonRunDeps {
   /** Resultados de las rondas anteriores de la misma corrida (para el aviso final). */
   loadChainResults: (chainId: string) => Promise<LlamatonApplyResult[]>;
   triggerNextRound: (request: LlamatonRoundRequest) => Promise<boolean>;
+  /** Días seguidos con error (hasta ayer) por empresa de HubSpot. */
+  loadErrorStreaks: (now: Date) => Promise<Map<string, number>>;
   growthRecipients: () => Promise<string[]>;
   notify: (userIds: string[], input: SlackNotificationInput, options: { key?: 'assignments' }) => Promise<number>;
   now: () => Date;
@@ -102,8 +105,22 @@ export async function runLlamatonRound(
   const ctx: LlamatonApplyContext = { label, runId: request.chainId, now, switches, statusValues };
 
   const skip = new Set(request.skipIds);
-  const queue = report.plans.filter((plan) => !skip.has(plan.hubspotCompanyId));
   const results: LlamatonApplyResult[] = [];
+  // Decisión 12: tras 3 días seguidos con error ya no se reintenta (se mira una vez por corrida).
+  if (request.round === 0) {
+    const streaks = await deps.loadErrorStreaks(now);
+    for (const plan of report.plans) {
+      if (!llamatonShouldGiveUp(streaks.get(plan.hubspotCompanyId))) continue;
+      skip.add(plan.hubspotCompanyId);
+      results.push({
+        ...baseResult(plan),
+        status: 'gave_up',
+        error: `${streaks.get(plan.hubspotCompanyId)} días seguidos con error (tope ${LLAMATON_MAX_ERROR_DAYS})`,
+      });
+    }
+  }
+  const queue = report.plans.filter((plan) => !skip.has(plan.hubspotCompanyId));
+  const givenUp = results.length;
   let index = 0;
   for (; index < queue.length; index += 1) {
     if (deps.nowMs() - startedMs >= options.deadlineMs) break;
@@ -111,7 +128,7 @@ export async function runLlamatonRound(
   }
   const remaining = queue.length - index;
   // Una ronda que no alcanzó a procesar ninguna no pide otra: la siguiente tampoco alcanzaría.
-  const canContinue = remaining > 0 && results.length > 0 && request.round + 1 < LLAMATON_MAX_ROUNDS;
+  const canContinue = remaining > 0 && results.length > givenUp && request.round + 1 < LLAMATON_MAX_ROUNDS;
   const finished = !canContinue;
 
   const roundId = await deps.recordRound({ chainId: request.chainId, round: request.round, label, results, remaining, finished, error: null });
@@ -119,7 +136,7 @@ export async function runLlamatonRound(
 
   let nextRound = false;
   if (canContinue && chainId) {
-    const failed = results.filter((r) => r.status === 'error').map((r) => r.hubspotCompanyId);
+    const failed = results.filter((r) => r.status === 'error' || r.status === 'gave_up').map((r) => r.hubspotCompanyId);
     nextRound = await deps.triggerNextRound({
       round: request.round + 1,
       chainId,

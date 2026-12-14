@@ -15,14 +15,20 @@ import { formatAppDateTime } from '@/lib/format-date';
 import type { LlamatonApplyResult } from '@/modules/llamaton/llamaton-apply';
 import type { LlamatonRealRun } from '@/modules/llamaton/llamaton-history';
 import { LLAMATON_OUTCOME_LABELS } from '@/modules/llamaton/llamaton-plan';
-import { describeApplyContact, describeApplyOwner, describeApplyStatus, describeApplyStatusTone } from '@/modules/llamaton/llamaton-report-text';
-import { ENRICHMENT_FIELD_LABELS, type EnrichmentField } from '@/modules/accounts/hubspot-enrichment-request';
+import {
+  describeApplyContact,
+  describeApplyOwner,
+  describeApplyStatus,
+  describeApplyStatusTone,
+  describeMissing,
+} from '@/modules/llamaton/llamaton-report-text';
 
 const TONE: Record<ReturnType<typeof describeApplyStatusTone>, StatusType> = {
   done: 'active',
   held: 'warning',
   recent: 'neutral',
   error: 'error',
+  gave_up: 'error',
 };
 
 function runLabel(run: LlamatonRealRun): string {
@@ -72,13 +78,10 @@ export function LlamatonRealRuns({ runs }: { runs: LlamatonRealRun[] }) {
       },
       {
         id: 'missing',
-        accessorFn: (row) =>
-          row.stillMissing.length === 0
-            ? 'Completa'
-            : row.stillMissing.map((field) => ENRICHMENT_FIELD_LABELS[field as EnrichmentField] ?? field).join(', '),
-        header: ({ column }) => <DataTableColumnHeader column={column} title="Datos que faltan" />,
+        accessorFn: (row) => describeMissing(row.stillMissing, row.contactsWithReach ?? 0),
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Le falta" />,
         cell: ({ getValue }) => <span className="text-sm text-muted-foreground">{getValue<string>()}</span>,
-        meta: { label: 'Datos que faltan', disableFilter: true },
+        meta: { label: 'Le falta', disableFilter: true },
       },
       {
         id: 'contact',
@@ -135,7 +138,8 @@ export function LlamatonRealRuns({ runs }: { runs: LlamatonRealRun[] }) {
           { label: 'Procesadas', value: run.counts.done },
           { label: 'En espera', value: run.counts.held, hint: 'Su dueño aún no tiene usuario en SellUp o no tiene dueño en HubSpot.' },
           { label: 'Ya tomadas', value: run.counts.recent, hint: 'Un llamatón de los últimos 14 días ya las tomó.' },
-          { label: 'Con error', value: run.counts.error, hint: 'Se reintentan en la próxima corrida.' },
+          { label: 'Con error', value: run.counts.error, hint: 'Se reintentan en la próxima corrida, hasta 3 días seguidos.' },
+          { label: 'Sin reintentos', value: run.counts.gaveUp ?? 0, hint: 'Fallaron 3 días seguidos: ya no se reintentan. Revisarlas a mano.' },
         ]}
       />
 

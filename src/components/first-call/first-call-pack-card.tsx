@@ -135,6 +135,8 @@ interface FirstCallPackCardProps {
   onChanged?: () => void;
   /** País de la empresa: para sugerir cuándo contactar en su hora. */
   countryCode?: string | null;
+  /** LLAMATON-2 (decisión 5): quien la tenía antes; su preparación se marca «De X». */
+  previousOwner?: { id: string; name: string } | null;
 }
 
 const OUTCOME_STATUS: Record<FirstContactOutcome, StatusType> = {
@@ -190,6 +192,7 @@ export function FirstCallPackCard({
   enabled,
   onChanged,
   countryCode = null,
+  previousOwner = null,
 }: FirstCallPackCardProps) {
   const router = useRouter();
   const [editing, setEditing] = React.useState(false);
@@ -266,11 +269,14 @@ export function FirstCallPackCard({
               {pack.regenerationReason ? ` · otra versión: «${pack.regenerationReason}»` : ''}
             </p>
           </div>
-          {pack.outcome ? (
-            <StatusBadge status={OUTCOME_STATUS[pack.outcome.result]} label={FIRST_CONTACT_OUTCOME_LABELS[pack.outcome.result]} />
-          ) : (
-            <StatusBadge status={STATUS[pack.status].status} label={STATUS[pack.status].label} />
-          )}
+          <div className="flex shrink-0 items-center gap-2">
+            {previousOwner && pack.createdBy === previousOwner.id && <Badge variant="outline">De {previousOwner.name}</Badge>}
+            {pack.outcome ? (
+              <StatusBadge status={OUTCOME_STATUS[pack.outcome.result]} label={FIRST_CONTACT_OUTCOME_LABELS[pack.outcome.result]} />
+            ) : (
+              <StatusBadge status={STATUS[pack.status].status} label={STATUS[pack.status].label} />
+            )}
+          </div>
         </div>
         {content && pack.status !== 'failed' && (
           <div className="space-y-2 rounded-xl border border-border/60 bg-surface-subtle p-3">
