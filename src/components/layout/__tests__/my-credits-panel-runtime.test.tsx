@@ -78,15 +78,16 @@ describe('MyCreditsPanel', () => {
     assert.ok(screen.getByText(/Se renueva el 30 de nov, 7:00/));
   });
 
-  it('sin límite: «· sin límite» y anillo vacío; USD con formato de la app', async () => {
+  it('sin tope ni saldo de cuenta: «… este mes» (ya no «sin límite») y anillo vacío; USD con formato de la app', async () => {
     next = async () =>
       result([
         row({ providerKey: 'anthropic', displayName: 'Claude (Anthropic)', unit: 'usd', used: 0.03, limit: null, percent: null }),
         row({ providerKey: 'tavily', displayName: 'Tavily', unit: 'usd', used: 3.2, limit: 10, percent: 32 }),
       ]);
     render(<panel.MyCreditsPanel />);
-    assert.ok(await screen.findByText('US$0,03 · sin límite'));
-    assert.ok(screen.getByRole('img', { name: 'Claude (Anthropic): sin límite' }));
+    assert.ok(await screen.findByText('US$0,03 este mes'));
+    assert.equal(screen.queryByText(/sin límite/), null);
+    assert.ok(screen.getByRole('img', { name: 'Claude (Anthropic): sin tope propio' }));
     assert.ok(screen.getByText('US$3,20 de US$10,00'));
   });
 
@@ -97,8 +98,28 @@ describe('MyCreditsPanel', () => {
       ]);
     render(<panel.MyCreditsPanel />);
     assert.ok(await screen.findByText('Cuenta: 3.109 de 10.000'));
-    assert.ok(screen.getByText('Tú usaste 63 este mes'));
+    assert.ok(screen.getByText('Quedan 6.891 · tú usaste 63 este mes'));
     assert.ok(screen.getByRole('img', { name: 'Apollo.io: 31 % usado' }));
+  });
+
+  it('Claude, Lusha y Tavily: gastado y queda de la cuenta de SellUp (USD para Claude) y lo propio del mes', async () => {
+    next = async () =>
+      result([
+        row({ providerKey: 'lusha', displayName: 'Lusha', used: 15, limit: null, percent: null, account: { used: 56287, total: 61270, unit: 'credits', source: 'provider' } }),
+        row({ providerKey: 'anthropic', displayName: 'Claude (Anthropic)', unit: 'usd', used: 3.54, limit: null, percent: null, account: { used: 108.99, total: 500, unit: 'usd', source: 'sellup' } }),
+        row({ providerKey: 'tavily', displayName: 'Tavily Search', used: 2, limit: null, percent: null, account: { used: 91, total: 1000, unit: 'credits', source: 'sellup' } }),
+      ]);
+    render(<panel.MyCreditsPanel />);
+    assert.ok(await screen.findByText('Cuenta: 56.287 de 61.270'));
+    assert.ok(screen.getByText('Quedan 4.983 · tú usaste 15 este mes'));
+    assert.ok(screen.getByRole('img', { name: 'Lusha: 92 % usado' }));
+    assert.ok(screen.getByText('SellUp este mes: US$108,99 de US$500,00'));
+    assert.ok(screen.getByText('Quedan US$391,01 · tú usaste US$3,54 este mes'));
+    assert.ok(screen.getByRole('img', { name: 'Claude (Anthropic): 22 % usado' }));
+    assert.ok(screen.getByText('SellUp este mes: 91 de 1.000'));
+    assert.ok(screen.getByText('Quedan 909 · tú usaste 2 este mes'));
+    assert.ok(screen.getByRole('img', { name: 'Tavily Search: 9 % usado' }));
+    assert.equal(screen.queryByText(/sin límite/), null);
   });
 
   it('cupo compartido y extras del límite', async () => {

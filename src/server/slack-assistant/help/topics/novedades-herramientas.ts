@@ -15,10 +15,10 @@ export const NOVEDADES_HERRAMIENTAS_TOPICS: readonly HelpTopic[] = [
       '*Cupo de equipo:* si el límite es de tu grupo, dice «Cupo de equipo · tú usaste» cuánto gastaste tú. Si incluye créditos aprobados para ti, del mes anterior o recargas, también lo dice.',
       '*Sin créditos:* si la regla pide aprobación, la fila dice «Pedir más créditos» y te lleva a «Solicitudes de créditos»; si la regla bloquea, «Sin créditos este mes, habla con tu líder».',
       'Abajo, «Se renueva el» con la fecha y hora (hora de Colombia).',
-      '*Administradores:* en Apollo y Lusha sin cupo propio ven el saldo real de la cuenta del proveedor (“Cuenta: usados de total”) y abajo lo que usaron ellos.',
+      '*Administradores:* en Apollo, Lusha, Claude y Tavily sin cupo propio ven el saldo de la cuenta de SellUp: “Cuenta: gastado de total” (lo informa el proveedor) o “SellUp este mes: gastado de total” (lo cargado en Integraciones frente a lo gastado por todos este mes), y abajo cuánto queda y lo que usaron ellos.',
     ].join('\n'),
     limites:
-      'Sólo muestra; no pide créditos por sí mismo: la solicitud se abre sola cuando una búsqueda choca con una regla que requiere aprobación. Sin límite (p. ej. Claude) dice el gasto en dólares «sin límite». El saldo de cuenta de Apollo/Lusha se refresca cada 10 minutos.',
+      'Sólo muestra; no pide créditos por sí mismo: la solicitud se abre sola cuando una búsqueda choca con una regla que requiere aprobación. Sin cupo ni saldo de cuenta, la fila dice sólo lo gastado «este mes». El saldo del proveedor se refresca cada 10 minutos y lo gastado por SellUp cada 2.',
     etiquetas: [
       { texto: 'Mis créditos', archivo: 'src/components/layout/my-credits-panel.tsx' },
       { texto: 'Cupo de equipo · tú usaste', archivo: 'src/components/layout/my-credits-panel.tsx' },
@@ -26,7 +26,9 @@ export const NOVEDADES_HERRAMIENTAS_TOPICS: readonly HelpTopic[] = [
       { texto: 'Solicitudes de créditos', archivo: 'src/app/(sellup)/credit-approvals/page.tsx' },
       { texto: 'Sin créditos este mes, habla con tu líder', archivo: 'src/components/layout/my-credits-panel.tsx' },
       { texto: 'Se renueva el', archivo: 'src/components/layout/my-credits-panel.tsx' },
-      { texto: 'sin límite', archivo: 'src/components/layout/my-credits-panel.tsx' },
+      { texto: 'SellUp este mes', archivo: 'src/components/layout/my-credits-panel.tsx' },
+      { texto: 'Quedan', archivo: 'src/components/layout/my-credits-panel.tsx' },
+      { texto: 'este mes', archivo: 'src/components/layout/my-credits-panel.tsx' },
     ],
   },
   {

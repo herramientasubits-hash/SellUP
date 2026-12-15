@@ -82,7 +82,7 @@ export async function getMyCreditUsage(): Promise<MyCreditsResult | null> {
     ownByProvider.set(key, list);
   }
 
-  // Un admin ve siempre Apollo y Lusha (con el saldo de la cuenta si no tiene cupo propio).
+  // Un admin ve siempre Apollo, Lusha, Claude y Tavily (con el saldo de la cuenta si no tiene cupo propio).
   const providerKeys = [
     ...new Set([...rules.map((r) => r.provider_key), ...ownByProvider.keys(), ...(isAdmin ? ACCOUNT_QUOTA_PROVIDERS : [])]),
   ].filter(Boolean);
@@ -102,11 +102,12 @@ export async function getMyCreditUsage(): Promise<MyCreditsResult | null> {
           );
         }
 
-        // Sin cupo propio, un admin ve el saldo real de la cuenta del proveedor
-        // (sólo lectura, gratis; no toca el presupuesto).
+        // Sin cupo propio, un admin ve el saldo de la cuenta de SellUp en la fuente:
+        // gastado y total, del proveedor o de lo cargado en Integraciones (sólo
+        // lectura, gratis; no toca el presupuesto).
         const account =
           isAdmin && !rule && (ACCOUNT_QUOTA_PROVIDERS as readonly string[]).includes(providerKey)
-            ? await getAccountQuota(providerKey as AccountQuotaProvider)
+            ? await getAccountQuota(admin, providerKey as AccountQuotaProvider, { start: monthStart, end: monthEnd })
             : null;
 
         return {

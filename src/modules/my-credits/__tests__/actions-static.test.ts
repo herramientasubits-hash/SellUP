@@ -47,8 +47,14 @@ describe('getMyCreditUsage — candados', () => {
 
   it('leer el saldo de la cuenta NO escribe presupuesto ni tool_catalog', () => {
     const quota = readFileSync(join(process.cwd(), 'src/modules/my-credits/account-quota.server.ts'), 'utf8');
-    assert.doesNotMatch(quota, /\.from\(|\.update\(|\.insert\(|\.upsert\(|\.rpc\(/);
+    assert.doesNotMatch(quota, /\.update\(|\.insert\(|\.upsert\(|\.delete\(|\.rpc\(/);
+    // La única tabla que lee directo es el registro de uso (lo gastado por SellUp este mes).
+    const tables = [...quota.matchAll(/\.from\('([^']+)'\)/g)].map((m) => m[1]);
+    assert.deepEqual(tables, ['provider_usage_logs']);
+    assert.doesNotMatch(quota, /budget_credits|budget_rules|credit_reservations|budget_top_ups/);
     assert.match(quota, /fetchApolloQuota\(\)/);
     assert.match(quota, /fetchLushaQuota\(\)/);
+    assert.match(quota, /fetchTavilyQuota\(\)/);
+    assert.match(quota, /getActiveCatalogEntries\(admin\)/);
   });
 });
