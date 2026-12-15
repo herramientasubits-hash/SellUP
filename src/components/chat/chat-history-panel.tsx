@@ -86,7 +86,7 @@ export function ChatHistoryPanel({ className, ...list }: ChatHistoryPanelProps) 
   return (
     <aside
       aria-label={t("chat.history")}
-      className={cn("flex w-72 shrink-0 flex-col border-r border-border/40 bg-card/40 backdrop-blur-sm", className)}
+      className={cn("flex w-72 shrink-0 flex-col border-r border-border/40 bg-card/60", className)}
       data-testid="chat-history-panel"
       data-open="true"
     >
