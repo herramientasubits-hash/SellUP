@@ -15,7 +15,7 @@ export const NOVEDADES_HERRAMIENTAS_TOPICS: readonly HelpTopic[] = [
       '*Cupo de equipo:* si el límite es de tu grupo, dice «Cupo de equipo · tú usaste» cuánto gastaste tú. Si incluye créditos aprobados para ti, del mes anterior o recargas, también lo dice.',
       '*Sin créditos:* si la regla pide aprobación, la fila dice «Pedir más créditos» y te lleva a «Solicitudes de créditos»; si la regla bloquea, «Sin créditos este mes, habla con tu líder».',
       'Abajo, «Se renueva el» con la fecha y hora (hora de Colombia).',
-      '*Administradores:* en Apollo, Lusha, Claude y Tavily sin cupo propio ven el saldo de la cuenta de SellUp: “Cuenta: gastado de total” (lo informa el proveedor) o “SellUp este mes: gastado de total” (lo cargado en Integraciones frente a lo gastado por todos este mes), y abajo cuánto queda y lo que usaron ellos.',
+      '*Sin cupo propio en una fuente* (p. ej. Claude y Tavily para todos, o Apollo/Lusha si no estás en un grupo con cupo): ves el saldo de la cuenta de SellUp: “Cuenta: gastado de total” (lo informa el proveedor) o “SellUp este mes: gastado de total” (lo cargado en Integraciones frente a lo gastado por todos este mes), y abajo cuánto queda y lo que usaste tú.',
     ].join('\n'),
     limites:
       'Sólo muestra; no pide créditos por sí mismo: la solicitud se abre sola cuando una búsqueda choca con una regla que requiere aprobación. Sin cupo ni saldo de cuenta, la fila dice sólo lo gastado «este mes». El saldo del proveedor se refresca cada 10 minutos y lo gastado por SellUp cada 2.',

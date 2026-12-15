@@ -41,8 +41,10 @@ describe('getMyCreditUsage — candados', () => {
     assert.doesNotMatch(SRC, /projectedCredits/);
   });
 
-  it('el saldo de la cuenta del proveedor sólo lo ve un admin sin cupo propio', () => {
-    assert.match(SRC, /isAdmin && !rule && \(ACCOUNT_QUOTA_PROVIDERS as readonly string\[\]\)\.includes\(providerKey\)/);
+  it('el saldo de la cuenta lo ve cualquiera sin cupo propio en la fuente (con cupo, manda el cupo)', () => {
+    assert.match(SRC, /!rule && \(ACCOUNT_QUOTA_PROVIDERS as readonly string\[\]\)\.includes\(providerKey\)/);
+    assert.doesNotMatch(SRC, /isAdmin|isCurrentUserAdmin/);
+    assert.match(SRC, /\.\.\.ACCOUNT_QUOTA_PROVIDERS\]/);
   });
 
   it('leer el saldo de la cuenta NO escribe presupuesto ni tool_catalog', () => {
