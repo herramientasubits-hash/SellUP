@@ -12,7 +12,7 @@ const OFF: LlamatonSwitches = { enabled: true, contactSearch: false, hubspotStat
 
 function existing(over: Partial<LlamatonExistingAccount> = {}): LlamatonExistingAccount {
   return {
-    id: 'acc-1', name: 'Acme SA', matchedBy: 'hubspot_id', linkedToOtherHubSpotId: null, ownerId: null, ownerName: null,
+    id: 'acc-1', name: 'Acme SA', matchedBy: 'hubspot_id', ownerId: null, ownerName: null,
     archivedAt: null, salesStatus: null, salesStatusReason: null, salesStatusAt: null,
     snapshot: { owner_id: null, tax_identifier: null, legal_name: null, country: null, industry: null, company_size: null, website: null, linkedin_url: null },
     ...over,

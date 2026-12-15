@@ -36,9 +36,8 @@ export type LlamatonOwnerResolution =
 export type LlamatonExistingAccount = {
   id: string;
   name: string;
+  /** `domain`: sólo fichas sin vínculo con HubSpot (las de otra empresa no se toman). */
   matchedBy: 'hubspot_id' | 'domain';
-  /** Encontrada por dominio pero vinculada a OTRA ficha de HubSpot. */
-  linkedToOtherHubSpotId: string | null;
   ownerId: string | null;
   ownerName: string | null;
   archivedAt: string | null;
@@ -201,7 +200,7 @@ export function planLlamatonCompany(input: LlamatonCompanyInput): LlamatonCompan
           accountId: existing.id,
           accountName: existing.name,
           matchedBy: existing.matchedBy,
-          linkHubSpotId: existing.matchedBy === 'domain' && existing.linkedToOtherHubSpotId === null,
+          linkHubSpotId: existing.matchedBy === 'domain',
         }
       : { action: 'create' },
     restore: decideRestore(existing),

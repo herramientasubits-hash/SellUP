@@ -17,7 +17,6 @@ function existing(over: Partial<LlamatonExistingAccount> = {}): LlamatonExisting
     id: 'acc-1',
     name: 'Acme SA',
     matchedBy: 'hubspot_id',
-    linkedToOtherHubSpotId: null,
     ownerId: null,
     ownerName: null,
     archivedAt: null,
@@ -108,11 +107,11 @@ describe('llamatón · plan por empresa', () => {
     assert.equal(planLlamatonCompany(input({ contacts: { sellup: 0, hubspotOnly: 1 } })).contacts.willSearch, false);
   });
 
-  it('por dominio y sin vínculo a HubSpot ⇒ se vincula; con vínculo a OTRA ficha, no', () => {
+  it('por dominio y sin vínculo a HubSpot ⇒ se vincula; por id ya lo está', () => {
     const free = planLlamatonCompany(input({ existing: existing({ matchedBy: 'domain' }) }));
     assert.equal(free.account.action === 'use_existing' && free.account.linkHubSpotId, true);
-    const other = planLlamatonCompany(input({ existing: existing({ matchedBy: 'domain', linkedToOtherHubSpotId: '555' }) }));
-    assert.equal(other.account.action === 'use_existing' && other.account.linkHubSpotId, false);
+    const linked = planLlamatonCompany(input({ existing: existing({ matchedBy: 'hubspot_id' }) }));
+    assert.equal(linked.account.action === 'use_existing' && linked.account.linkHubSpotId, false);
   });
 });
 
