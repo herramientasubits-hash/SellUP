@@ -33,10 +33,20 @@ export type LlamatonNoticePlan = {
   growth: SlackNotificationInput | null;
 };
 
-/** El último resultado de cada empresa (una corrida puede pasar varias veces por la misma). */
+/** Pasadas en las que no se hizo nada con la empresa. */
+const UNTOUCHED_STATUSES: ReadonlySet<LlamatonApplyResult['status']> = new Set(['recent', 'held']);
+
+/**
+ * El último resultado de cada empresa (una corrida puede pasar varias veces por la misma).
+ * 🔴 Una pasada que no hizo nada no tapa lo que ya se hizo: mientras la empresa siga en «Envío
+ * SellUp», cada ronda la vuelve a ver como «recent» y su vendedor se quedaría sin aviso.
+ */
 export function latestResultPerCompany(results: readonly LlamatonApplyResult[]): LlamatonApplyResult[] {
   const byId = new Map<string, LlamatonApplyResult>();
-  for (const result of results) byId.set(result.hubspotCompanyId, result);
+  for (const result of results) {
+    if (byId.has(result.hubspotCompanyId) && UNTOUCHED_STATUSES.has(result.status)) continue;
+    byId.set(result.hubspotCompanyId, result);
+  }
   return [...byId.values()];
 }
 

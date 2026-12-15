@@ -4,6 +4,7 @@ import { parseLlamatonRoundRequest, runLlamatonRound, type LlamatonRunDeps } fro
 import type { LlamatonApplyResult } from '../llamaton-apply';
 import { planLlamatonCompany } from '../llamaton-plan';
 import { buildLlamatonNotices } from '../llamaton-notices';
+import { groupLlamatonRounds } from '../llamaton-history';
 import { readLlamatonSwitches, canWriteLlamatonStatus } from '../llamaton-flags';
 
 const CHAIN = '11111111-2222-3333-4444-555555555555';
@@ -180,5 +181,58 @@ describe('llamatón · reintentos con tope de 3 días', () => {
   it('el aviso a Growth nombra las que ya no se reintentan', () => {
     const notices = buildLlamatonNotices('Llamatón 14/12', [{ ...result('7', 'gave_up'), name: 'Acme' }]);
     assert.match(notices.growth?.message ?? '', /ya no se reintenta tras 3 días con error, revisar a mano: Acme/);
+  });
+});
+
+describe('llamatón · una empresa hecha vuelve a aparecer en las rondas siguientes', () => {
+  // Con el estado de HubSpot apagado la empresa sigue en «Envío SellUp»: cada ronda la lee otra
+  // vez y `applyLlamatonPlan` responde «recent» (o «held» si espera usuario), ya sin reasignar.
+  const again = (id: string, status: 'recent' | 'held'): LlamatonApplyResult => ({
+    ...result(id, status), created: false, owner: { action: 'keep', userId: 'u-ana', name: 'Ana' },
+  });
+
+  it('🔴 el aviso final incluye lo de TODAS las rondas, también a quien la tenía antes', async () => {
+    const rounds: LlamatonApplyResult[][] = [];
+    const done = new Set<string>();
+    const moved: LlamatonApplyResult['owner'] = { action: 'reassign', toUserId: 'u-ana', toName: 'Ana', fromUserId: 'u-luis', fromName: 'Luis' };
+    let clock = 0;
+    const { d, log } = deps({
+      total: 5,
+      nowMs: () => clock,
+      apply: async (plan) => {
+        const id = plan.hubspotCompanyId;
+        if (done.has(id)) return again(id, 'recent');
+        done.add(id);
+        clock += 50;
+        return id === '1' ? { ...result(id), created: false, owner: moved } : result(id);
+      },
+      recordRound: async (record) => { rounds.push(record.results); return record.chainId ? 'round-x' : CHAIN; },
+      loadChainResults: async () => rounds.flat(),
+    });
+    for (let round = 0; round < 3; round += 1) {
+      await runLlamatonRound({ round, chainId: round === 0 ? null : CHAIN, label: 'L', skipIds: [] }, { deadlineMs: 100 }, d);
+    }
+    assert.equal(done.size, 5);
+    assert.match(log.notices.find((n) => n.ids[0] === 'u-ana')?.title ?? '', /5 empresas/);
+    assert.match(log.notices.find((n) => n.ids[0] === 'u-luis')?.title ?? '', /1 empresa tuya/);
+    assert.match(log.notices.find((n) => n.ids[0] === 'u-growth')?.title ?? '', /5 empresas listas/);
+  });
+
+  it('la pantalla cuenta como hechas las de rondas anteriores', () => {
+    const row = (id: string, createdAt: string, results: LlamatonApplyResult[]) => ({
+      id, createdAt, status: 'completed', errorMessage: null, metadata: { chain_id: id === CHAIN ? null : CHAIN, results },
+    });
+    const [run] = groupLlamatonRounds([
+      row(CHAIN, '2026-12-16T13:00:00Z', [result('1'), { ...result('2'), outcome: 'pending_user', owner: { action: 'none' } }]),
+      row('r-2', '2026-12-16T13:04:00Z', [again('1', 'recent'), again('2', 'held'), result('3')]),
+    ]);
+    assert.deepEqual(run!.counts, { done: 3, held: 0, recent: 0, error: 0, gaveUp: 0 });
+    assert.deepEqual(run!.results[0]!.owner, { action: 'assign', toUserId: 'u-ana', toName: 'Ana' });
+  });
+
+  it('una empresa trabajada en un llamatón anterior sigue como «recent»', () => {
+    const notices = buildLlamatonNotices('L', [again('1', 'recent'), again('1', 'recent')]);
+    assert.equal(notices.sellers.length, 0);
+    assert.equal(notices.growth, null);
   });
 });
