@@ -1,7 +1,7 @@
 /**
- * Saldo de la CUENTA de SellUp en cada fuente para «Mis créditos» (sólo admins y
- * sólo en las fuentes donde la persona no tiene cupo propio): cuánto se ha
- * gastado y cuánto queda de lo que hay para todos.
+ * Saldo de la CUENTA de SellUp en cada fuente para «Mis créditos» (para todos,
+ * en las fuentes donde la persona no tiene cupo propio): cuánto se ha gastado y
+ * cuánto queda de lo que hay para todos.
  *
  * De dónde sale (ver `resolveProviderAccount` en core.ts):
  *   · Apollo, Lusha y Tavily: el endpoint de saldo del proveedor, que no cobra.

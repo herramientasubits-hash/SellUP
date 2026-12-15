@@ -15,7 +15,7 @@
  * lectura y la cookie no puede elegir a nadie si quien la manda no está autorizado.
  */
 
-import { getCurrentActiveUser, isCurrentUserAdmin } from '@/modules/access/actions';
+import { getCurrentActiveUser } from '@/modules/access/actions';
 import { readRolePreview } from '@/modules/access/role-preview.server';
 import { ACCOUNT_QUOTA_PROVIDERS, getAccountQuota, type AccountQuotaProvider } from './account-quota.server';
 import { fetchAllPages } from '@/lib/supabase/paginated-read';
@@ -53,7 +53,7 @@ export async function getMyCreditUsage(): Promise<MyCreditsResult | null> {
   const monthStart = month.start.toISOString();
   const monthEnd = month.end.toISOString();
 
-  const [rules, catalog, ownRead, isAdmin] = await Promise.all([
+  const [rules, catalog, ownRead] = await Promise.all([
     getAllActiveRules(admin),
     getToolCatalog(admin),
     fetchAllPages<OwnUsageRow>((from, to) =>
@@ -67,7 +67,6 @@ export async function getMyCreditUsage(): Promise<MyCreditsResult | null> {
         .order('id', { ascending: true })
         .range(from, to),
     ),
-    isCurrentUserAdmin().catch(() => false),
   ]);
 
   let partial = Boolean(ownRead.error) || ownRead.truncated;
@@ -82,9 +81,11 @@ export async function getMyCreditUsage(): Promise<MyCreditsResult | null> {
     ownByProvider.set(key, list);
   }
 
-  // Un admin ve siempre Apollo, Lusha, Claude y Tavily (con el saldo de la cuenta si no tiene cupo propio).
+  // Todos ven siempre Apollo, Lusha, Claude y Tavily: con su cupo si lo tienen, o
+  // con el saldo de la cuenta de SellUp si no (decisión de la dueña, 14-12: esos
+  // créditos se agotan para todos aunque no haya tope por persona).
   const providerKeys = [
-    ...new Set([...rules.map((r) => r.provider_key), ...ownByProvider.keys(), ...(isAdmin ? ACCOUNT_QUOTA_PROVIDERS : [])]),
+    ...new Set([...rules.map((r) => r.provider_key), ...ownByProvider.keys(), ...ACCOUNT_QUOTA_PROVIDERS]),
   ].filter(Boolean);
 
   const inputs = await Promise.all(
@@ -102,11 +103,11 @@ export async function getMyCreditUsage(): Promise<MyCreditsResult | null> {
           );
         }
 
-        // Sin cupo propio, un admin ve el saldo de la cuenta de SellUp en la fuente:
+        // Sin cupo propio, cualquiera ve el saldo de la cuenta de SellUp en la fuente:
         // gastado y total, del proveedor o de lo cargado en Integraciones (sólo
         // lectura, gratis; no toca el presupuesto).
         const account =
-          isAdmin && !rule && (ACCOUNT_QUOTA_PROVIDERS as readonly string[]).includes(providerKey)
+          !rule && (ACCOUNT_QUOTA_PROVIDERS as readonly string[]).includes(providerKey)
             ? await getAccountQuota(admin, providerKey as AccountQuotaProvider, { start: monthStart, end: monthEnd })
             : null;
 

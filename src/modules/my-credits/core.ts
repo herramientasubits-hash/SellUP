@@ -46,7 +46,7 @@ export interface MyCreditsProviderInput {
   /** Lo gastado por la persona misma (en el período de su regla, o en el mes). */
   own: { credits: number; usd: number; rows: number };
   /**
-   * Saldo de la CUENTA de SellUp en el proveedor (sólo admins y sólo sin regla):
+   * Saldo de la CUENTA de SellUp en el proveedor (sólo sin regla, para todos):
    * lo gastado y el total, del proveedor o de lo cargado en Integraciones.
    * null ⇒ no se pudo leer.
    */
