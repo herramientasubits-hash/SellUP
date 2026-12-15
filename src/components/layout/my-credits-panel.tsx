@@ -164,13 +164,13 @@ function CreditsRow({ row }: { row: MyCreditsRow }) {
         <span className="block truncate text-sm font-medium text-foreground">{row.displayName}</span>
         <span
           className={cn(
-            "block truncate text-xs tabular-nums",
+            "block text-xs tabular-nums text-pretty",
             tone === "danger" ? "font-semibold text-destructive" : "text-text-muted",
           )}
         >
           {detail}
         </span>
-        {note && <span className="block truncate text-xs text-text-muted">{note}</span>}
+        {note && <span className="block text-xs tabular-nums text-pretty text-text-muted">{note}</span>}
         {row.exhausted &&
           (askMore ? (
             <span className="block text-xs font-semibold text-primary">Sin créditos · Pedir más créditos</span>
