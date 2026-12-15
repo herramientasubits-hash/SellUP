@@ -41,14 +41,22 @@ describe('getMyCreditUsage — candados', () => {
     assert.doesNotMatch(SRC, /projectedCredits/);
   });
 
-  it('el saldo de la cuenta del proveedor sólo lo ve un admin sin cupo propio', () => {
-    assert.match(SRC, /isAdmin && !rule && \(ACCOUNT_QUOTA_PROVIDERS as readonly string\[\]\)\.includes\(providerKey\)/);
+  it('el saldo de la cuenta lo ve cualquiera sin cupo propio en la fuente (con cupo, manda el cupo)', () => {
+    assert.match(SRC, /!rule && \(ACCOUNT_QUOTA_PROVIDERS as readonly string\[\]\)\.includes\(providerKey\)/);
+    assert.doesNotMatch(SRC, /isAdmin|isCurrentUserAdmin/);
+    assert.match(SRC, /\.\.\.ACCOUNT_QUOTA_PROVIDERS\]/);
   });
 
   it('leer el saldo de la cuenta NO escribe presupuesto ni tool_catalog', () => {
     const quota = readFileSync(join(process.cwd(), 'src/modules/my-credits/account-quota.server.ts'), 'utf8');
-    assert.doesNotMatch(quota, /\.from\(|\.update\(|\.insert\(|\.upsert\(|\.rpc\(/);
+    assert.doesNotMatch(quota, /\.update\(|\.insert\(|\.upsert\(|\.delete\(|\.rpc\(/);
+    // La única tabla que lee directo es el registro de uso (lo gastado por SellUp este mes).
+    const tables = [...quota.matchAll(/\.from\('([^']+)'\)/g)].map((m) => m[1]);
+    assert.deepEqual(tables, ['provider_usage_logs']);
+    assert.doesNotMatch(quota, /budget_credits|budget_rules|credit_reservations|budget_top_ups/);
     assert.match(quota, /fetchApolloQuota\(\)/);
     assert.match(quota, /fetchLushaQuota\(\)/);
+    assert.match(quota, /fetchTavilyQuota\(\)/);
+    assert.match(quota, /getActiveCatalogEntries\(admin\)/);
   });
 });

@@ -46,8 +46,9 @@ export interface MyCreditsProviderInput {
   /** Lo gastado por la persona misma (en el período de su regla, o en el mes). */
   own: { credits: number; usd: number; rows: number };
   /**
-   * Saldo de la CUENTA del proveedor (sólo admins y sólo sin regla): lo usado y el
-   * total del ciclo que informa el propio proveedor. null ⇒ no se leyó.
+   * Saldo de la CUENTA de SellUp en el proveedor (sólo sin regla, para todos):
+   * lo gastado y el total, del proveedor o de lo cargado en Integraciones.
+   * null ⇒ no se pudo leer.
    */
   account?: MyCreditsAccount | null;
 }
@@ -55,6 +56,64 @@ export interface MyCreditsProviderInput {
 export interface MyCreditsAccount {
   used: number;
   total: number;
+  /** Créditos (Apollo, Lusha, Tavily) o dólares (Claude). Sin dato = créditos. */
+  unit?: MyCreditsUnit;
+  /**
+   * De dónde sale: `provider` = lo informa el proveedor (su ciclo);
+   * `sellup` = lo cargado en Integraciones para el mes frente a lo gastado por
+   * todo SellUp este mes en el registro de uso.
+   */
+  source?: 'provider' | 'sellup';
+}
+
+/** Lo que dice la API de saldo del proveedor (cualquiera de los tres puede faltar). */
+export interface LiveAccountReading {
+  used: number | null;
+  total: number | null;
+  remaining: number | null;
+}
+
+/** Lo cargado en SellUp para la fuente (`tool_catalog`, Integraciones), por mes. */
+export interface MonthlyAllowance {
+  credits: number | null;
+  usd: number | null;
+}
+
+function positive(n: number | null | undefined): number | null {
+  return typeof n === 'number' && Number.isFinite(n) && n > 0 ? n : null;
+}
+
+/**
+ * Saldo de la cuenta de SellUp en una fuente, de la mejor fuente disponible:
+ *   1. La API de saldo del proveedor (Apollo, Lusha, Tavily). Si sólo dice cuánto
+ *      queda (Lusha), el total es lo cargado en Integraciones.
+ *   2. Lo cargado en Integraciones para el mes (créditos, o USD si sólo hay USD,
+ *      como Claude) frente a lo gastado por todo SellUp este mes.
+ * Sin nada de eso ⇒ null. PURO: sólo lee lo que recibe.
+ */
+export function resolveProviderAccount(input: {
+  live: LiveAccountReading | null;
+  allowance: MonthlyAllowance;
+  orgMonth: { credits: number; usd: number };
+}): MyCreditsAccount | null {
+  const { live, allowance, orgMonth } = input;
+  const allowanceCredits = positive(allowance.credits);
+  if (live) {
+    const direct = toAccount(live.used, live.total, live.remaining);
+    if (direct) return { ...direct, unit: 'credits', source: 'provider' };
+    const remaining = typeof live.remaining === 'number' && Number.isFinite(live.remaining) ? Math.max(0, live.remaining) : null;
+    if (remaining !== null && allowanceCredits !== null && remaining <= allowanceCredits) {
+      return { used: allowanceCredits - remaining, total: allowanceCredits, unit: 'credits', source: 'provider' };
+    }
+  }
+  if (allowanceCredits !== null) {
+    return { used: safe(orgMonth.credits), total: allowanceCredits, unit: 'credits', source: 'sellup' };
+  }
+  const allowanceUsd = positive(allowance.usd);
+  if (allowanceUsd !== null) {
+    return { used: safe(orgMonth.usd), total: allowanceUsd, unit: 'usd', source: 'sellup' };
+  }
+  return null;
 }
 
 /**
@@ -141,16 +200,22 @@ export function buildMyCreditsRow(input: MyCreditsProviderInput): MyCreditsRow |
     };
   }
 
-  const account =
+  const account: MyCreditsAccount | null =
     input.account && Number.isFinite(input.account.total) && input.account.total > 0
-      ? { used: safe(input.account.used), total: input.account.total }
+      ? {
+          used: safe(input.account.used),
+          total: input.account.total,
+          unit: input.account.unit ?? 'credits',
+          source: input.account.source ?? 'provider',
+        }
       : null;
   // Sin límite: solo se muestra si la persona gastó algo en la fuente, o si hay
   // saldo de cuenta que mostrar.
   if (own.rows <= 0 && !account) return null;
   const credits = safe(own.credits);
   const usd = safe(own.usd);
-  const unit: MyCreditsUnit = credits === 0 && usd > 0 ? 'usd' : 'credits';
+  // Con saldo de cuenta, la fila habla en la misma unidad que la cuenta (Claude en USD).
+  const unit: MyCreditsUnit = account?.unit ?? (credits === 0 && usd > 0 ? 'usd' : 'credits');
   return {
     ...base,
     unit,

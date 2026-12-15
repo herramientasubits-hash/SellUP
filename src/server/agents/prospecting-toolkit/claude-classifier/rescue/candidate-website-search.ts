@@ -11,13 +11,19 @@
  */
 
 import type { ClassifiableCandidateRow } from '../classification-metadata';
-import type { DomainFinderOutcome } from '../domain-finder';
+import { domainCarriesName, domainIsDistinctiveNameWord, type DomainFinderOutcome } from '../domain-finder';
+import { evaluateExternalPlatformGate } from '../../external-platform-blocklist';
+import { normalizeDomain } from '../../normalization';
 import {
   CLAUDE_DOMAIN_SEARCH_EVIDENCE_KEY,
   DOMAIN_SEARCH_MAX_ATTEMPTS,
+  UNVERIFIED_HINT_VERIFICATION,
+  buildDomainFinderInput,
   buildDomainSearchStaysEvidence,
   type DomainSearchRow,
+  type FoundWebsite,
 } from './domain-search';
+import { institutionWebMatchesName } from './institution-web-name-match';
 import { CLAUDE_RESCUE_METADATA_KEY } from './rescue-patch';
 
 type Metadata = Record<string, unknown>;
@@ -106,4 +112,38 @@ export function buildCandidateWebsiteNotFoundMetadata(params: {
       ...(retryable ? { [RETRYABLE_FLAG]: true } : {}),
     },
   };
+}
+
+const GOVERNMENT_HOST = /\.(gob|gov|mil)(\.[a-z]{2})?$/;
+
+/**
+ * Dueña 14-12 — «¿es posible mejorar lo de encontrarlas?». Prod 14-12: de 229 candidatas
+ * importadas a las que Claude les propuso una web que no se pudo comprobar, 69 eran de la
+ * empresa (el nombre está en el dominio); la mayoría porque la página no abrió a nuestro
+ * robot (bloqueo, certificado). Igual que en el banco (`unverifiedWebsiteHint`), la web
+ * propuesta se toma como PISTA sin confirmar cuando:
+ *  - la página no abrió, o abrió sin confirmar la identidad; y
+ *  - el dominio lleva el nombre completo («azucareravaldez.com») o ES su palabra
+ *    distintiva, sola o con el país («langosmar.com» ← EXPORTADORA LANGOSMAR SA).
+ *    La web de un grupo con otro nombre («tonicorp.com» ← DIPOR) no vale.
+ * Nunca si redirige a otro sitio, si es de gobierno, una plataforma (redes, directorios)
+ * o la web institucional de otra entidad. Después pasa igual por duplicados y por el
+ * completado de Claude, que vuelve a leer la página.
+ */
+export function candidateClaimedWebsiteHint(
+  row: DomainSearchRow,
+  outcome: DomainFinderOutcome,
+): FoundWebsite | null {
+  if (outcome.found || !outcome.claimedUrl) return null;
+  const pageDidNotOpen = outcome.reason === 'page_unreachable';
+  const identityOnly = outcome.reason === 'identity_not_confirmed' || outcome.reason === 'not_in_search_results';
+  if (!pageDidNotOpen && !identityOnly) return null;
+  const domain = normalizeDomain(outcome.claimedUrl);
+  if (!domain || GOVERNMENT_HOST.test(domain)) return null;
+  if (!evaluateExternalPlatformGate(outcome.claimedUrl, row.name).allowed) return null;
+  const input = buildDomainFinderInput(row, null);
+  const names = [input.name, ...(input.alternateNames ?? [])].filter((name): name is string => !!name);
+  if (!institutionWebMatchesName(domain, names)) return null;
+  if (!domainCarriesName(domain, names) && !domainIsDistinctiveNameWord(domain, names)) return null;
+  return { website: `https://${domain}`, domain, verification: UNVERIFIED_HINT_VERIFICATION };
 }

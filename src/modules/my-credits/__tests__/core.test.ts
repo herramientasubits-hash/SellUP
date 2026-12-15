@@ -5,6 +5,7 @@ import {
   buildMyCreditsRow,
   buildMyCreditsRows,
   sumOwnUsage,
+  resolveProviderAccount,
   toAccount,
   toneForPercent,
   type MyCreditsProviderInput,
@@ -169,12 +170,65 @@ describe('saldo de la cuenta del proveedor (admin sin cupo propio)', () => {
       input({ providerKey: 'apollo', displayName: 'Apollo', rule: null, own: NO_OWN, account: { used: 3109, total: 10000 } }),
     )!;
     assert.equal(row.limit, null);
-    assert.deepEqual(row.account, { used: 3109, total: 10000 });
+    assert.deepEqual(row.account, { used: 3109, total: 10000, unit: 'credits', source: 'provider' });
+  });
+
+  it('con saldo de cuenta en USD (Claude), la fila habla en USD aunque no haya uso propio', () => {
+    const row = buildMyCreditsRow(
+      input({ providerKey: 'anthropic', displayName: 'Claude', rule: null, own: NO_OWN, account: { used: 108.99, total: 500, unit: 'usd', source: 'sellup' } }),
+    )!;
+    assert.equal(row.unit, 'usd');
+    assert.deepEqual(row.account, { used: 108.99, total: 500, unit: 'usd', source: 'sellup' });
   });
 
   it('con regla, el saldo de cuenta no se usa (manda el cupo)', () => {
     const row = buildMyCreditsRow(input({ rule: rule({ poolCredits: 5 }), account: { used: 1, total: 2 } }))!;
     assert.equal(row.account, null);
     assert.equal(row.limit, 100);
+  });
+});
+
+describe('resolveProviderAccount — saldo de la cuenta de SellUp por fuente', () => {
+  const NO_ALLOWANCE = { credits: null, usd: null };
+  const ORG = { credits: 91, usd: 108.99 };
+
+  it('Apollo: lo que informa el proveedor (usado + total) manda', () => {
+    assert.deepEqual(
+      resolveProviderAccount({ live: { used: 3662, total: 10000, remaining: 6338 }, allowance: { credits: 500, usd: null }, orgMonth: ORG }),
+      { used: 3662, total: 10000, unit: 'credits', source: 'provider' },
+    );
+  });
+
+  it('Lusha: el proveedor sólo dice cuánto queda ⇒ el total es lo cargado en Integraciones', () => {
+    assert.deepEqual(
+      resolveProviderAccount({ live: { used: null, total: null, remaining: 4983 }, allowance: { credits: 61270, usd: null }, orgMonth: ORG }),
+      { used: 56287, total: 61270, unit: 'credits', source: 'provider' },
+    );
+  });
+
+  it('si queda más de lo cargado, no se inventa: pasa a lo cargado frente a lo gastado este mes', () => {
+    assert.deepEqual(
+      resolveProviderAccount({ live: { used: null, total: null, remaining: 5000 }, allowance: { credits: 1000, usd: null }, orgMonth: ORG }),
+      { used: 91, total: 1000, unit: 'credits', source: 'sellup' },
+    );
+  });
+
+  it('Tavily sin respuesta del proveedor: créditos cargados frente a lo gastado por SellUp este mes', () => {
+    assert.deepEqual(
+      resolveProviderAccount({ live: null, allowance: { credits: 1000, usd: 8 }, orgMonth: ORG }),
+      { used: 91, total: 1000, unit: 'credits', source: 'sellup' },
+    );
+  });
+
+  it('Claude (sin API de saldo): USD cargados frente a USD gastados por SellUp este mes', () => {
+    assert.deepEqual(
+      resolveProviderAccount({ live: null, allowance: { credits: null, usd: 500 }, orgMonth: ORG }),
+      { used: 108.99, total: 500, unit: 'usd', source: 'sellup' },
+    );
+  });
+
+  it('sin proveedor ni nada cargado ⇒ null (la fila sigue sin anillo)', () => {
+    assert.equal(resolveProviderAccount({ live: null, allowance: NO_ALLOWANCE, orgMonth: ORG }), null);
+    assert.equal(resolveProviderAccount({ live: null, allowance: { credits: 0, usd: 0 }, orgMonth: ORG }), null);
   });
 });
