@@ -11,6 +11,8 @@ import assert from 'node:assert/strict';
 
 import { needsCandidateRescue, rescueBatchWithClaude, type RescueBatchDeps } from '../rescue-batch';
 import {
+  candidateAsDomainSearchRow,
+  candidateClaimedWebsiteHint,
   candidateWebsiteSearchPending,
   isUncompletedImport,
   restoreRescueMarker,
@@ -297,5 +299,65 @@ describe('Dueña 14-12 «súbelo» — tope de una importación crece con su tam
     );
     assert.equal(decideRescueContinuation({ summary: base, continuationsDone: 4, spentUsd: 1 }).continue, false, 'búsqueda: 4 vueltas');
     assert.ok(parseRescueContinuationRequest({ batchId: '0ef658fd-8842-4df7-bf8b-f2b4a7dc9c48', continuation: 7, spentUsd: 12 }));
+  });
+});
+
+describe('Dueña 14-12 «mejorar lo de encontrarlas» — web propuesta que no se pudo comprobar', () => {
+  const miss = (reason: string, claimedUrl: string) =>
+    ({ found: false, reason, claimedUrl, usage: null }) as never;
+  const hintFor = (name: string, reason: string, url: string) =>
+    candidateClaimedWebsiteHint(candidateAsDomainSearchRow(imported({ name })), miss(reason, url));
+
+  it('la página no abrió y el dominio lleva el nombre ⇒ pista (casos reales de Prod 14-12)', () => {
+    assert.deepEqual(hintFor('COMPANIA AZUCARERA VALDEZ SA', 'page_unreachable', 'https://www.azucareravaldez.com'), {
+      website: 'https://azucareravaldez.com',
+      domain: 'azucareravaldez.com',
+      verification: 'unverified_hint',
+    });
+    assert.equal(
+      hintFor('ECUAQUIMICA ECUATORIANA DE PRODUCTOS QUIMICOS CA', 'page_unreachable', 'https://www.ecuaquimica.com.ec')?.domain,
+      'ecuaquimica.com.ec',
+    );
+  });
+
+  it('abrió sin confirmar identidad: el dominio es su palabra distintiva; la web del grupo no', () => {
+    assert.equal(hintFor('EXPORTADORA LANGOSMAR SA', 'identity_not_confirmed', 'www.langosmar.com')?.domain, 'langosmar.com');
+    // La web del grupo (Toni) no es la de la distribuidora.
+    assert.equal(hintFor('DISTRIBUIDORA IMPORTADORA DIPOR S.A.', 'identity_not_confirmed', 'www.tonicorp.com'), null);
+  });
+
+  it('nunca si redirige a otro sitio, si es gobierno, una red social u otra entidad pública', () => {
+    assert.equal(hintFor('Swissotel', 'redirected_offsite', 'https://www.swissotel.com/hotels/quito/'), null);
+    assert.equal(hintFor('Fondo Nacional de Garantias SA', 'page_unreachable', 'https://www.fng.gov.co'), null);
+    assert.equal(hintFor('EXPORTADORA LANGOSMAR SA', 'page_unreachable', 'https://www.facebook.com/langosmar'), null);
+    assert.equal(hintFor('EXPORTADORA LANGOSMAR SA', 'no_candidate', 'https://www.langosmar.com'), null);
+  });
+
+  it('el rescate guarda la pista, revisa duplicados y completa con Claude', async () => {
+    const f = fakeDeps([imported({ name: 'COMPANIA AZUCARERA VALDEZ SA' })], {
+      domainSearch: {
+        findWebsite: async () => ({ found: false, reason: 'page_unreachable', claimedUrl: 'https://www.azucareravaldez.com', usage: FOUND.usage }),
+        checkDuplicate: async () => ({ status: 'new_candidate', summary: 'Nueva' }),
+      },
+    });
+    const s = await rescueBatchWithClaude({ batchId: 'b-ec', triggeredBy: 'u1' }, f.deps);
+    assert.ok(s.ok);
+    const after = f.state.get('c-ec-1')!;
+    assert.equal(after.website, 'https://azucareravaldez.com');
+    assert.equal((after.metadata?.claude_domain_search as { verification: string }).verification, 'unverified_hint');
+    assert.deepEqual(f.rechecked, ['c-ec-1']);
+    assert.equal(f.classifiedCompanies[0].websiteOrDomain, 'https://azucareravaldez.com');
+  });
+
+  it('una web propuesta sin el nombre sigue quedando sin web', async () => {
+    const f = fakeDeps([imported({ name: 'DISTRIBUIDORA IMPORTADORA DIPOR S.A.' })], {
+      domainSearch: {
+        findWebsite: async () => ({ found: false, reason: 'identity_not_confirmed', claimedUrl: 'https://www.tonicorp.com', usage: FOUND.usage }),
+        checkDuplicate: async () => ({ status: 'new_candidate', summary: 'Nueva' }),
+      },
+    });
+    await rescueBatchWithClaude({ batchId: 'b-ec', triggeredBy: 'u1' }, f.deps);
+    assert.equal(f.state.get('c-ec-1')!.website, null);
+    assert.equal(f.classifiedCompanies.length, 0);
   });
 });

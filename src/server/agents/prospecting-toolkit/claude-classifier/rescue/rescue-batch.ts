@@ -98,6 +98,7 @@ import { institutionWebMatchesName } from './institution-web-name-match';
 import {
   buildCandidateWebsiteNotFoundMetadata,
   candidateAsDomainSearchRow,
+  candidateClaimedWebsiteHint,
   candidateLacksWebsite,
   candidateWebsiteSearchPending,
   isUncompletedImport,
@@ -711,7 +712,9 @@ async function findCandidateWebsite(
     : institutionWebMatchesName(outcome.domain, [row.name ?? ''])
       ? null
       : { found: false, reason: 'identity_not_confirmed', claimedUrl: outcome.website, usage: null };
-  if (notFound || !outcome.found) {
+  // Dueña 14-12 — la web propuesta que no se pudo comprobar, como pista si lleva el nombre.
+  const hint = notFound ? candidateClaimedWebsiteHint(searchRow, notFound) : null;
+  if (!hint && (notFound || !outcome.found)) {
     const miss = notFound ?? { found: false as const, reason: 'identity_not_confirmed' as const, usage: null };
     const saved = await deps.patchCandidate(row.id, (metadata) => ({
       metadata: buildCandidateWebsiteNotFoundMetadata({ metadata, previous: row.metadata, outcome: miss, decidedAt: searchedAt }),
@@ -719,7 +722,9 @@ async function findCandidateWebsite(
     return { kind: 'stop', outcome: { tag: saved ? 'unchanged' : 'failed', cost } };
   }
 
-  const found = { website: outcome.website, domain: outcome.domain, verification: outcome.verification };
+  const found =
+    hint ?? (outcome.found ? { website: outcome.website, domain: outcome.domain, verification: outcome.verification } : null);
+  if (!found) return { kind: 'stop', outcome: { tag: 'failed', cost } };
   const saved = await deps.patchCandidate(row.id, (metadata) => ({
     website: found.website,
     domain: found.domain,
