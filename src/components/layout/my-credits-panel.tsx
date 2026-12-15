@@ -76,7 +76,7 @@ const TONE_TO_STROKE: Record<MyCreditsTone, string> = {
 
 /**
  * Anillo de consumo (port de Thema `workspaceUsage.tsx`): «cuánto llevas de lo
- * que tienes» se lee de un vistazo. Sin tope, el anillo queda vacío y dice «—».
+ * que tienes» se lee de un vistazo. Sin tope ni saldo de cuenta, el anillo queda vacío y dice «—».
  */
 export function UsageRing({ percent, tone, label }: { percent: number | null; tone: MyCreditsTone; label: string }) {
   const pct = percent === null ? null : Math.max(0, Math.round(percent));
@@ -92,7 +92,7 @@ export function UsageRing({ percent, tone, label }: { percent: number | null; to
   return (
     <span
       role="img"
-      aria-label={pct === null ? `${label}: sin límite` : `${label}: ${pct} % usado`}
+      aria-label={pct === null ? `${label}: sin tope propio` : `${label}: ${pct} % usado`}
       className="relative flex size-11 shrink-0 items-center justify-center"
     >
       <svg viewBox="0 0 36 36" className="size-11 -rotate-90" aria-hidden>
@@ -137,15 +137,20 @@ export function describeCreditsRow(row: MyCreditsRow): { detail: string; percent
     };
   }
   if (row.account) {
-    const percent = (row.account.used / row.account.total) * 100;
+    const { account } = row;
+    const accountAmount = (v: number) => formatMyCreditsAmount({ unit: account.unit ?? "credits" }, v);
+    const percent = (account.used / account.total) * 100;
+    const remaining = Math.max(0, account.total - account.used);
+    // Del proveedor: su ciclo. De Integraciones: lo cargado para el mes en SellUp.
+    const label = account.source === "sellup" ? "SellUp este mes" : "Cuenta";
     return {
-      detail: `Cuenta: ${countFormat.format(Math.round(row.account.used))} de ${countFormat.format(Math.round(row.account.total))}`,
+      detail: `${label}: ${accountAmount(account.used)} de ${accountAmount(account.total)}`,
       percent,
       tone: toneForPercent(percent),
-      note: `Tú usaste ${amount(row.used)} este mes`,
+      note: `Quedan ${accountAmount(remaining)} · tú usaste ${amount(row.used)} este mes`,
     };
   }
-  return { detail: `${amount(row.used)} · sin límite`, percent: null, tone: "normal", note: null };
+  return { detail: `${amount(row.used)} este mes`, percent: null, tone: "normal", note: null };
 }
 
 function CreditsRow({ row }: { row: MyCreditsRow }) {
