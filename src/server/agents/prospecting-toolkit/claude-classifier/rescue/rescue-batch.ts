@@ -290,6 +290,11 @@ export type RescueBatchDeps = {
    * de encontrar la web (marca la duplicada sin sacarla de revisión). Ausente = no se mira.
    */
   recheckCandidateDuplicates?: (candidateId: string) => Promise<void>;
+  /**
+   * Dueña 14-12 — topes del lote si es una IMPORTACIÓN (crecen con su tamaño, ver
+   * `import-rescue-caps.ts`); `null` = no es importación. Ausente o fallo = los de siempre.
+   */
+  loadBatchImportCaps?: (batchId: string) => Promise<{ costUsd: number; domainSearches: number } | null>;
   nowIso: () => string;
   nowMs: () => number;
 };
@@ -315,6 +320,8 @@ export type RescueBatchSummary =
       /** Dueña 14-11 — rescatadas sin lugar en la búsqueda: guardadas en el banco gratuito. */
       dispositionsBanked?: number;
       /** AUDIT-A1-WS7 — el gasto acumulado del lote llegó al tope: no se empezaron más empresas. */
+      /** Dueña 14-12 — tope de gasto del lote cuando es una importación (no el de siempre). */
+      batchCostCapUsd?: number;
       batchBudgetReached?: boolean;
       /** 21-10 — descartadas sin web que no se buscaron: el lote llegó al tope de búsquedas. */
       dispositionsSearchCapped?: number;
@@ -1807,14 +1814,19 @@ async function rescueBatchWithClaudeUnlocked(
   let spentThisRun = 0;
   // 21-10 — sin lectura del gasto anterior cuenta al menos el de ESTA corrida (antes, con
   // `null`, la corrida no tenía tope alguno, contra lo que dice `loadBatchRescueSpentUsd`).
-  const batchCostCap = params.batchCostCapUsd ?? RESCUE_BATCH_MAX_COST_USD;
+  const importCaps =
+    params.batchCostCapUsd === undefined && deps.loadBatchImportCaps
+      ? await deps.loadBatchImportCaps(params.batchId).catch(() => null)
+      : null;
+  const batchCostCap = params.batchCostCapUsd ?? importCaps?.costUsd ?? RESCUE_BATCH_MAX_COST_USD;
   const batchBudgetReached = () => (spentBefore ?? 0) + spentThisRun >= batchCostCap;
   // 21-10 — tope de búsquedas del sitio por lote (todas las corridas).
   const searchesBefore = deps.loadBatchDomainSearchCount
     ? await deps.loadBatchDomainSearchCount(params.batchId).catch(() => null)
     : null;
   ctx.domainSearches = { before: searchesBefore ?? 0, thisRun: 0 };
-  if (params.maxDomainSearches !== undefined) ctx.maxDomainSearches = params.maxDomainSearches;
+  const maxDomainSearches = params.maxDomainSearches ?? importCaps?.domainSearches;
+  if (maxDomainSearches !== undefined) ctx.maxDomainSearches = maxDomainSearches;
   const storedReassigned = onlyFreeSource
     ? 0
     : ctx.deliveryCapped
@@ -1857,6 +1869,7 @@ async function rescueBatchWithClaudeUnlocked(
     dispositionsCapped: count('capped'),
     dispositionsBanked: count('banked'),
     ...(batchBudgetReached() ? { batchBudgetReached: true } : {}),
+    ...(importCaps ? { batchCostCapUsd: batchCostCap } : {}),
     ...(count('search_capped') > 0 ? { dispositionsSearchCapped: count('search_capped') } : {}),
   };
 }

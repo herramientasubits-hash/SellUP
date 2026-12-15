@@ -50,11 +50,12 @@ import {
   type RecentDomainSearchRow,
 } from './domain-search';
 import { findKnownCompanyMatch, type KnownCompanyRow } from './known-company-guard';
-import type { RescueBatchDeps } from './rescue-batch';
+import { RESCUE_BATCH_MAX_COST_USD, RESCUE_BATCH_MAX_DOMAIN_SEARCHES, type RescueBatchDeps } from './rescue-batch';
 import { RESCUABLE_DISPOSITION_REASON_CODES, type RescuableDispositionRow } from './rescue-dispositions';
 import { SECTOR_MISMATCH_DISCARD_REASON } from './reassign-stored';
 import { attachIndustryCatalogVersion, CLAUDE_RESCUE_METADATA_KEY, type CandidateRescuePatch } from './rescue-patch';
 import { recheckCandidateDuplicates } from '@/server/prospect-batches/candidate-duplicate-recheck.server';
+import { importRescueCaps, isImportBatchMetadata } from './import-rescue-caps';
 
 /** Versión de catálogo de una macroindustria (la tabla exige industria + versión). */
 async function loadIndustryCatalogVersion(industryId: string): Promise<string | null> {
@@ -534,6 +535,18 @@ export function buildLiveRescueBatchDeps(triggeredBy: string | null): RescueBatc
     resolveOfficialIdentity: buildLiveRescueOfficialIdentityResolver(),
     logUsage: logProviderUsage,
     patchCandidate: (candidateId, buildPatch) => patchCandidate(candidateId, buildPatch),
+    loadBatchImportCaps: async (batchId) => {
+      const admin = createSupabaseAdminClient();
+      const { data: batch, error } = await admin.from('prospect_batches').select('metadata').eq('id', batchId).maybeSingle();
+      if (error || !isImportBatchMetadata((batch as { metadata?: unknown } | null)?.metadata)) return null;
+      const { count, error: countError } = await admin
+        .from('prospect_candidates')
+        .select('id', { count: 'exact', head: true })
+        .eq('batch_id', batchId)
+        .eq('status', 'needs_review');
+      if (countError || count === null) return null;
+      return importRescueCaps(count, { costUsd: RESCUE_BATCH_MAX_COST_USD, domainSearches: RESCUE_BATCH_MAX_DOMAIN_SEARCHES });
+    },
     recheckCandidateDuplicates: async (candidateId) => {
       const outcome = await recheckCandidateDuplicates(createSupabaseAdminClient(), candidateId);
       if (!outcome.ok) console.error('[claude-rescue] candidate duplicate recheck:', outcome.reason);
