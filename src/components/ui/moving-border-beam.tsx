@@ -13,9 +13,9 @@ export interface MovingBorderBeamProps {
 /**
  * El borde que recorre (Thema · `MovingBorderBeam`).
  *
- * Thema mueve un punto de luz con framer-motion; aquí es un cono que gira sobre
- * una propiedad registrada (`--su-beam-angle`) y se recorta al anillo del borde
- * con una máscara. El color sale de los tokens de IA del tema (`.su-border-beam`
+ * Thema mueve un punto de luz con framer-motion; aquí es un cono que gira con
+ * `transform` (en la tarjeta gráfica, sin repintar) y se recorta al anillo del
+ * borde con una máscara. El color sale de los tokens de IA del tema (`.su-border-beam`
  * en `globals.css`), el radio se hereda del contenedor, y con
  * `prefers-reduced-motion` no se pinta.
  */

@@ -941,8 +941,10 @@
     position: sticky;
     top: 0;
     z-index: 10;
-    background: color-mix(in oklab, var(--card) 95%, transparent);
-    backdrop-filter: blur(8px);
+    /* Fondo sólido, sin desenfoque: con `backdrop-filter` cada celda de la
+       cabecera se volvía a desenfocar en cada cuadro del desplazamiento, y en
+       tablas largas eso trababa el navegador (Chrome «No responde», 15-12). */
+    background: var(--card);
   }
 }
 
@@ -980,12 +982,6 @@
    `transform` y `opacity`, y cada animación se apaga con
    `prefers-reduced-motion`.
 ───────────────────────────────────────────────────────────────────────────── */
-@property --su-beam-angle {
-  syntax: "<angle>";
-  inherits: false;
-  initial-value: 0deg;
-}
-
 /* Cuánto se invirtió el relleno de IA (.su-ai-gradient): 0 % en reposo, 100 % al pasar el cursor. */
 @property --su-ai-turn {
   syntax: "<percentage>";
@@ -1027,12 +1023,12 @@
   to { opacity: 1; transform: translateY(0); }
 }
 @keyframes su-beam-travel {
-  to { --su-beam-angle: 360deg; }
+  to { transform: rotate(360deg); }
 }
 @keyframes mesh-drift {
-  0% { background-position: 20% 10%; }
-  50% { background-position: 60% 30%; }
-  100% { background-position: 30% 50%; }
+  0% { transform: translate3d(5.7%, 5.7%, 0); }
+  50% { transform: translate3d(-5.7%, 0, 0); }
+  100% { transform: translate3d(2.9%, -5.7%, 0); }
 }
 @keyframes mirror-shimmer-anim {
   0% { transform: translateX(-120%) skewX(-22deg); }
@@ -1073,14 +1069,30 @@
   /* La malla del panel del agente. No trae color de fondo: quien la usa pone
      su superficie (`bg-card`), o en oscuro los tintes caen sobre casi negro. */
   .ai-mesh-agent {
+    position: relative;
+    isolation: isolate;
+  }
+  /* La malla vive en una capa propia que se desplaza con `transform`: se mueve
+     en la tarjeta gráfica sin volver a pintar el panel en cada cuadro (antes
+     animaba `background-position` y repintaba todo el panel sin parar). */
+  .ai-mesh-agent::before {
+    content: "";
+    position: absolute;
+    /* Mismo tamaño (140 %) y punto medio que el fondo que antes se desplazaba. */
+    top: -12%;
+    left: -16%;
+    width: 140%;
+    height: 140%;
+    z-index: -1;
+    pointer-events: none;
     background-image:
       radial-gradient(55% 34% at 18% 0%, color-mix(in srgb, var(--su-ai-stop-1) 24%, transparent), transparent 65%),
       radial-gradient(45% 30% at 55% 0%, color-mix(in srgb, var(--su-ai-stop-2) 14%, transparent), transparent 65%),
       radial-gradient(50% 34% at 88% 0%, color-mix(in srgb, var(--su-ai-stop-3) 20%, transparent), transparent 65%);
-    background-size: 140% 140%;
     animation: mesh-drift 14s ease-in-out infinite alternate;
+    will-change: transform;
   }
-  .dark .ai-mesh-agent {
+  .dark .ai-mesh-agent::before {
     background-image:
       radial-gradient(55% 34% at 18% 0%, color-mix(in srgb, var(--su-ai-stop-1) 34%, transparent), transparent 65%),
       radial-gradient(45% 30% at 55% 0%, color-mix(in srgb, var(--su-ai-stop-2) 22%, transparent), transparent 65%),
@@ -1159,21 +1171,14 @@
   }
 
   /* El borde que recorre (MovingBorderBeam de Thema, en CSS): un cono que gira
-     sobre `--su-beam-angle`, recortado al anillo del borde con una máscara. */
+     con `transform`, recortado al anillo del borde con una máscara. */
   .su-border-beam {
     position: absolute;
     inset: 0;
     border-radius: inherit;
     padding: var(--su-beam-width, 1.5px);
     pointer-events: none;
-    background: conic-gradient(
-      from var(--su-beam-angle),
-      transparent 0deg,
-      transparent 250deg,
-      var(--su-ai-stop-1) 300deg,
-      var(--su-ai-stop-5) 350deg,
-      transparent 360deg
-    );
+    overflow: hidden;
     -webkit-mask:
       linear-gradient(#000 0 0) content-box,
       linear-gradient(#000 0 0);
@@ -1182,7 +1187,28 @@
       linear-gradient(#000 0 0) content-box,
       linear-gradient(#000 0 0);
     mask-composite: exclude;
+  }
+  /* El cono es una capa cuadrada que gira con `transform` (en la tarjeta
+     gráfica); antes giraba una propiedad registrada y el borde se volvía a
+     pintar en cada cuadro mientras el chat estuviera abierto. */
+  .su-border-beam::before {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 150%;
+    aspect-ratio: 1;
+    translate: -50% -50%;
+    background: conic-gradient(
+      from 0deg,
+      transparent 0deg,
+      transparent 250deg,
+      var(--su-ai-stop-1) 300deg,
+      var(--su-ai-stop-5) 350deg,
+      transparent 360deg
+    );
     animation: su-beam-travel var(--su-beam-duration, 6s) linear infinite;
+    will-change: transform;
   }
 
   /* El halo del botón de enviar: gira despacio y se enciende cuando hay texto. */
@@ -1201,10 +1227,11 @@
     filter: blur(8px);
     opacity: 0;
     transition: opacity 300ms ease;
-    animation: chat-spin 9s linear infinite;
   }
+  /* Sólo gira cuando se ve: apagado (opacidad 0) seguía girando y desenfocando. */
   .chat-send-halo--on {
     opacity: 0.6;
+    animation: chat-spin 9s linear infinite;
   }
 
   /* ── El texto que se escribe solo ── */
@@ -1307,9 +1334,9 @@
     .chat-caret::after,
     .chat-shimmer,
     .chat-rise,
-    .ai-mesh-agent,
+    .ai-mesh-agent::before,
     .shimmer-mirror::after,
-    .su-border-beam,
+    .su-border-beam::before,
     .ai-spark-pulse {
       animation: none;
     }
