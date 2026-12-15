@@ -1,8 +1,9 @@
 // El ensayo con dependencias falsas: sin base, sin HubSpot, sin red.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildLlamatonShadowReport, type LlamatonShadowDeps } from '../llamaton-shadow.server';
-import type { LlamatonHubSpotCompany } from '../llamaton-plan';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { buildLlamatonShadowReport, defaultLlamatonShadowDeps, type LlamatonShadowDeps } from '../llamaton-shadow.server';
+import type { LlamatonExistingAccount, LlamatonHubSpotCompany } from '../llamaton-plan';
 
 const FILTER = { propertyName: 'enrichment_status', propertyLabel: 'Enrichment status', value: 'envio', valueLabel: 'Envío SellUp' };
 
@@ -35,7 +36,7 @@ function deps(over: Partial<LlamatonShadowDeps> = {}): LlamatonShadowDeps & { ca
     },
     findAccount: async (company) => (company.hubspotCompanyId === '1'
       ? {
-          id: 'acc-1', name: 'Uno SA', matchedBy: 'hubspot_id', linkedToOtherHubSpotId: null, ownerId: 'u-ana', ownerName: 'Ana',
+          id: 'acc-1', name: 'Uno SA', matchedBy: 'hubspot_id', ownerId: 'u-ana', ownerName: 'Ana',
           archivedAt: null, salesStatus: null, salesStatusReason: null, salesStatusAt: null,
           snapshot: { owner_id: 'u-ana', tax_identifier: null, legal_name: null, country: 'CO', industry: null, company_size: null, website: null, linkedin_url: null },
         }
@@ -110,5 +111,84 @@ describe('llamatón · ensayo (modo sombra)', () => {
       deps({ searchCompanies: async () => ({ ok: false, failure: { stage: 'search', httpStatus: 500, message: null } }) }),
     );
     assert.equal(search.status === 'unavailable' && search.failure.httpStatus, 500);
+  });
+});
+
+type FakeAccount = { id: string; name: string; domain: string; hubspot_company_id: string | null; owner_id: string; archived_at: string | null };
+
+/** Base falsa de `accounts`: aplica los filtros que usa `findAccount`. */
+function fakeAccountsAdmin(rows: FakeAccount[]): SupabaseClient {
+  const from = () => {
+    let current = [...rows];
+    const query = {
+      select: () => query,
+      eq: (column: keyof FakeAccount, value: string) => {
+        current = current.filter((row) => row[column] === value);
+        return query;
+      },
+      is: (column: keyof FakeAccount, value: null) => {
+        current = current.filter((row) => row[column] === value);
+        return query;
+      },
+      or: (filter: string) => {
+        current = current.filter((row) => filter.includes(`(${row.domain},`));
+        return query;
+      },
+      order: () => query,
+      limit: () => query,
+      maybeSingle: async () => ({ data: current[0] ?? null, error: null }),
+    };
+    return query;
+  };
+  return { from } as unknown as SupabaseClient;
+}
+
+describe('llamatón · empresas que comparten sitio web', () => {
+  const heinekenMx: FakeAccount = {
+    id: 'acc-mx', name: 'HEINEKEN MX', domain: 'heineken.com', hubspot_company_id: '900', owner_id: 'u-seb', archived_at: null,
+  };
+  const heinekenEc: LlamatonHubSpotCompany = {
+    hubspotCompanyId: '901', name: 'Heineken Ecuador', domain: 'heineken.com', hubspotOwnerId: '10', associatedContacts: 0,
+  };
+
+  it('🔴 la ficha de OTRA empresa de HubSpot con el mismo sitio web no se toma (Heineken MX ≠ Ecuador)', async () => {
+    const { findAccount } = defaultLlamatonShadowDeps(fakeAccountsAdmin([heinekenMx]));
+    assert.equal(await findAccount(heinekenEc), null);
+    assert.equal((await findAccount({ ...heinekenEc, hubspotCompanyId: '900' }))?.id, 'acc-mx');
+  });
+
+  it('si además hay una ficha sin vínculo con ese sitio web, se usa ésa', async () => {
+    const free: FakeAccount = { ...heinekenMx, id: 'acc-libre', name: 'Heineken', hubspot_company_id: null };
+    const { findAccount } = defaultLlamatonShadowDeps(fakeAccountsAdmin([heinekenMx, free]));
+    const found = await findAccount(heinekenEc);
+    assert.equal(found?.id, 'acc-libre');
+    assert.equal(found?.matchedBy, 'domain');
+  });
+
+  it('🔴 dos empresas de la tanda no se quedan con la misma ficha: la segunda se crea (Alsea)', async () => {
+    const alsea = (id: string, name: string): LlamatonHubSpotCompany => ({
+      hubspotCompanyId: id, name, domain: 'alsea.net', hubspotOwnerId: '10', associatedContacts: 0,
+    });
+    const free: LlamatonExistingAccount = {
+      id: 'acc-alsea', name: 'Alsea', matchedBy: 'domain', ownerId: 'u-otro', ownerName: 'Otro',
+      archivedAt: null, salesStatus: null, salesStatusReason: null, salesStatusAt: null,
+      snapshot: { owner_id: 'u-otro', tax_identifier: null, legal_name: null, country: null, industry: null, company_size: null, website: null, linkedin_url: null },
+    };
+    const report = await buildLlamatonShadowReport(
+      deps({
+        searchCompanies: async () => ({ ok: true, companies: [alsea('1', 'Alsea Uruguay'), alsea('2', 'Alsea Sudamérica')], truncated: false }),
+        findAccount: async () => free,
+        loadSellUpContacts: async () => ({ withReach: 5, hubspotContactIds: new Set(), emails: new Set() }),
+      }),
+    );
+    assert.equal(report.status, 'ok');
+    if (report.status !== 'ok') return;
+    assert.deepEqual(report.plans.map((p) => p.name), ['Alsea Uruguay', 'Alsea Sudamérica']);
+    assert.equal(report.plans[0]!.account.action, 'use_existing');
+    assert.deepEqual(report.plans[1]!.account, { action: 'create' });
+    assert.equal(report.plans[1]!.owner.action, 'assign');
+    // Los contactos de la otra ficha no cuentan como suyos.
+    assert.equal(report.plans[1]!.contacts.withReach, 0);
+    assert.equal(report.summary.reassigned, 1);
   });
 });

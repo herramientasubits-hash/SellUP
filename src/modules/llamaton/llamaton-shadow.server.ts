@@ -132,11 +132,14 @@ export async function buildLlamatonShadowReport(deps: LlamatonShadowDeps): Promi
 
   const userCache = new Map<string, Promise<{ id: string; name: string } | null>>();
   const failed: Array<{ hubspotCompanyId: string; name: string; error: string }> = [];
-  const rows = await mapWithConcurrency(search.companies, CONCURRENCY, async (company): Promise<LlamatonShadowPlanRow | null> => {
+  const planOne = async (
+    company: LlamatonHubSpotCompany,
+    findExisting: LlamatonShadowDeps['findAccount'],
+  ): Promise<LlamatonShadowPlanRow | null> => {
     try {
       const [owner, existing] = await Promise.all([
         resolveOwner(company, owners.owners, deps, userCache),
-        deps.findAccount(company),
+        findExisting(company),
       ]);
       const discarded = !existing && company.domain ? await deps.findDiscarded(company.domain) : null;
       const contacts = await countContacts(company, existing, deps);
@@ -145,8 +148,20 @@ export async function buildLlamatonShadowReport(deps: LlamatonShadowDeps): Promi
       failed.push({ hubspotCompanyId: company.hubspotCompanyId, name: company.name, error: err instanceof Error ? err.message : String(err) });
       return null;
     }
-  });
-  const plans = rows.filter((row): row is LlamatonShadowPlanRow => row !== null);
+  };
+  const rows = await mapWithConcurrency(search.companies, CONCURRENCY, (company) => planOne(company, deps.findAccount));
+  // Dos empresas de la tanda con el mismo sitio web (Alsea Uruguay / Alsea Sudamérica) no se
+  // quedan con la misma ficha: la primera la toma y las demás tienen la suya.
+  const takenAccountIds = new Set<string>();
+  const plans: LlamatonShadowPlanRow[] = [];
+  for (const [index, row] of rows.entries()) {
+    const account = row?.account;
+    const isTaken = account?.action === 'use_existing' && account.matchedBy === 'domain' && takenAccountIds.has(account.accountId);
+    const plan = isTaken ? await planOne(search.companies[index] as LlamatonHubSpotCompany, async () => null) : row;
+    if (!plan) continue;
+    if (plan.account.action === 'use_existing') takenAccountIds.add(plan.account.accountId);
+    plans.push(plan);
+  }
   const now = deps.now();
   return {
     status: 'ok',
@@ -163,7 +178,7 @@ export async function buildLlamatonShadowReport(deps: LlamatonShadowDeps): Promi
 // ── Lecturas de SellUp (sólo SELECT) ─────────────────────────────────────────
 
 const ACCOUNT_SELECT =
-  'id, name, owner_id, archived_at, sales_status, sales_status_reason, sales_status_at, hubspot_company_id, tax_identifier, legal_name, country, industry, company_size, website, linkedin_url, llamaton:metadata->llamaton, owner:internal_users!accounts_owner_id_fkey(full_name)';
+  'id, name, owner_id, archived_at, sales_status, sales_status_reason, sales_status_at, tax_identifier, legal_name, country, industry, company_size, website, linkedin_url, llamaton:metadata->llamaton, owner:internal_users!accounts_owner_id_fkey(full_name)';
 
 type AccountRow = {
   id: string;
@@ -173,7 +188,6 @@ type AccountRow = {
   sales_status: string | null;
   sales_status_reason: string | null;
   sales_status_at: string | null;
-  hubspot_company_id: string | null;
   tax_identifier: string | null;
   legal_name: string | null;
   country: string | null;
@@ -185,13 +199,12 @@ type AccountRow = {
   owner: { full_name: string | null } | Array<{ full_name: string | null }> | null;
 };
 
-function toExisting(row: AccountRow, matchedBy: 'hubspot_id' | 'domain', hubspotCompanyId: string): LlamatonExistingAccount {
+function toExisting(row: AccountRow, matchedBy: 'hubspot_id' | 'domain'): LlamatonExistingAccount {
   const owner = Array.isArray(row.owner) ? row.owner[0] : row.owner;
   return {
     id: row.id,
     name: row.name,
     matchedBy,
-    linkedToOtherHubSpotId: row.hubspot_company_id && row.hubspot_company_id !== hubspotCompanyId ? row.hubspot_company_id : null,
     ownerId: row.owner_id,
     ownerName: owner?.full_name ?? null,
     archivedAt: row.archived_at,
@@ -243,19 +256,22 @@ export function defaultLlamatonShadowDeps(admin: SupabaseClient): LlamatonShadow
         .limit(1)
         .maybeSingle();
       if (byId.error) throw new Error(`ficha: ${byId.error.message}`);
-      if (byId.data) return toExisting(byId.data as unknown as AccountRow, 'hubspot_id', company.hubspotCompanyId);
+      if (byId.data) return toExisting(byId.data as unknown as AccountRow, 'hubspot_id');
       const domainFilter = accountDomainOrFilter(company.domain);
       if (!domainFilter) return null;
       const byDomain = await admin
         .from('accounts')
         .select(ACCOUNT_SELECT)
         .or(domainFilter)
+        // Un sitio web puede ser de varias empresas (Heineken MX y Heineken Ecuador): la ficha ya
+        // vinculada a otra empresa de HubSpot es de esa otra, no se toma.
+        .is('hubspot_company_id', null)
         .order('archived_at', { ascending: false, nullsFirst: true })
         .order('created_at', { ascending: true })
         .limit(1)
         .maybeSingle();
       if (byDomain.error) throw new Error(`ficha por dominio: ${byDomain.error.message}`);
-      return byDomain.data ? toExisting(byDomain.data as unknown as AccountRow, 'domain', company.hubspotCompanyId) : null;
+      return byDomain.data ? toExisting(byDomain.data as unknown as AccountRow, 'domain') : null;
     },
     findDiscarded: async (domain) => {
       const { data, error } = await admin
