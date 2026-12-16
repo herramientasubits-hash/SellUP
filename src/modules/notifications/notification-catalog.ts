@@ -110,8 +110,8 @@ export const NOTIFICATION_CATALOG: readonly NotificationDefinition[] = [
   {
     key: 'cost_alerts',
     group: 'alertas',
-    label: 'Consumo de proveedores (80 % y 100 %)',
-    description: 'Cuando un proveedor pasa el 80 % o llega al 100 % de su cuota del mes, con el día proyectado de agotamiento.',
+    label: 'Consumo y saldo de proveedores',
+    description: 'Cuando un proveedor pasa el 80 % o llega al 100 % de su cuota del mes; y cuando a Apollo o Lusha les queda el 20 % o el 10 % de sus créditos. Con el día proyectado de agotamiento.',
     roles: ['admin'],
     defaultOn: ['admin'],
   },

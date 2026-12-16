@@ -50,7 +50,7 @@ function QuotaDetails({ row }: { row: AdminProviderBudgetRow }) {
   return (
     <>
       <InfoList>
-        <InfoRow label="Fuente" value={<span className="text-muted-foreground">{quotaSourceLabel(row.quotaSource)}</span>} />
+        <InfoRow label="Fuente" value={<span className="text-muted-foreground">{quotaSourceLabel(row.quotaSource, row.quotaFromLiveBalance)}</span>} />
         <InfoRow
           // SETTINGS-PROVIDER-CONTRACT-PLAN-1 — la API de Lusha devuelve el
           // total del PLAN anual, no un cupo mensual: rotularlo «mensual»
@@ -129,6 +129,12 @@ export function QuotaSection({ row, isSyncing, syncFeedback, onEditQuota, onSync
           Sync de costo requiere Admin API key. Anthropic requiere una Admin API key
           para sincronizar costo USD. Mientras tanto, configura el presupuesto
           mensual de forma manual.
+        </p>
+      )}
+      {row.quotaFromLiveBalance && (
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          SellUp consulta el saldo de la cuenta cada 10 minutos y con eso decide si se puede
+          gastar. La cuota manual sólo se usa si no hay un saldo que leer.
         </p>
       )}
       <InlineFeedback feedback={syncFeedback} />

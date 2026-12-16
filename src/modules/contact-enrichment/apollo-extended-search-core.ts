@@ -92,7 +92,8 @@ export const EXTENDED_SEARCH_ERROR_COPY: Readonly<Record<string, string>> = {
   already_has_value: 'Este contacto ya tiene ese dato.',
   missing_identity: 'Faltan datos del contacto (LinkedIn, o nombre y dominio) para buscarlo en Apollo.',
   already_pending: 'Ya hay una búsqueda extendida en curso para este dato.',
-  budget_blocked: 'No te quedan créditos de Apollo en tu presupuesto para la búsqueda extendida.',
+  budget_blocked: 'No hay créditos de Apollo suficientes para la búsqueda extendida.',
+  budget_check_failed: 'No pudimos revisar los créditos de Apollo. Intenta de nuevo en unos minutos.',
   webhook_not_configured: 'Falta configurar la respuesta de Apollo en SellUp. Avísale a un admin.',
   waterfall_not_configured:
     'Apollo rechazó la búsqueda extendida: el waterfall no está configurado para este dato en la cuenta de Apollo.',

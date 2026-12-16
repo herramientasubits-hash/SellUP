@@ -319,6 +319,13 @@ async function syncApollo(
     await applyFailedSync(admin, 'apollo', result.error, result.obs).catch(() => {});
     return { success: false, error: result.error };
   }
+  // Ese saldo decide si se puede gastar: la bolsa de todo el equipo no es lo que
+  // SellUp puede gastar con su llave, así que no se guarda como si lo fuera.
+  if (result.data.remainingScope !== 'user_cap') {
+    const errMsg = 'Apollo no informó el saldo de la cuenta de SellUp';
+    await applyFailedSync(admin, 'apollo', errMsg, result.obs).catch(() => {});
+    return { success: false, error: errMsg };
+  }
 
   return applySuccessfulSync(admin, 'apollo', {
     creditsRemaining: result.data.creditsRemaining,

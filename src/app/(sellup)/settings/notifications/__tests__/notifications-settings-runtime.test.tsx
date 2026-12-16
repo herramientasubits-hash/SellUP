@@ -158,8 +158,8 @@ describe('Avisos por rol — la matriz', () => {
     assert.equal(isChecked(switchFor('Boletín semanal — Líder comercial')), true, 'semanal encendido por defecto para líderes');
     assert.equal(isChecked(switchFor('Boletín semanal — Vendedor')), false);
     // Las alertas de consumo sólo aplican a administración.
-    assert.ok(switchFor('Consumo de proveedores (80 % y 100 %) — Administrador'));
-    assert.equal(screen.queryByRole('switch', { name: 'Consumo de proveedores (80 % y 100 %) — Vendedor' }), null);
+    assert.ok(switchFor('Consumo y saldo de proveedores — Administrador'));
+    assert.equal(screen.queryByRole('switch', { name: 'Consumo y saldo de proveedores — Vendedor' }), null);
   });
 
   it('🔴 mover un interruptor guarda la regla de ESE rol y ESE aviso', async () => {

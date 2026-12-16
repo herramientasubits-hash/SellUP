@@ -141,7 +141,11 @@ export function formatDate(iso: string): string {
 }
 
 /** De dónde sale la cuota del proveedor, en palabras. */
-export function quotaSourceLabel(quotaSource: AdminProviderBudgetRow['quotaSource']): string {
+export function quotaSourceLabel(
+  quotaSource: AdminProviderBudgetRow['quotaSource'],
+  fromLiveBalance: boolean = false,
+): string {
+  if (fromLiveBalance) return 'Saldo real de la cuenta (automático)';
   if (quotaSource === 'api_synced') return 'API del proveedor';
   if (quotaSource === 'manual') return 'Configuración manual';
   if (quotaSource === 'sync_error') return 'Error de sincronización';

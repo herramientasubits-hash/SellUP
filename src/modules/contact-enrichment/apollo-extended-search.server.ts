@@ -15,6 +15,7 @@ import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 import { isApolloExtendedSearchEnabled } from '@/lib/feature-flags.server';
 import { fetchApolloPhoneRevealWebhookResult, startApolloWaterfallMatch } from '@/server/integrations/apollo-client';
 import { checkConfiguredProviderLimit } from '@/modules/budgets/budget-resolution';
+import { configuredLimitMessage } from '@/modules/budgets/configured-limit-gate';
 import { logProviderUsage } from '@/modules/usage-tracking/logging';
 import { estimateProviderCreditCostUsd } from '@/modules/usage-tracking/provider-credit-cost';
 import { notifySlackUsers } from '@/modules/notifications/slack-notify.server';
@@ -71,7 +72,8 @@ export interface ExtendedSearchRow {
 
 export type StartExtendedSearchResult =
   | { ok: true; search: ExtendedSearchRow }
-  | { ok: false; errorCode: string };
+  /** `message`: la causa con sus cifras, cuando el código solo no alcanza. */
+  | { ok: false; errorCode: string; message?: string };
 
 function mapRow(row: Record<string, unknown>): ExtendedSearchRow {
   const num = (value: unknown): number | null =>
@@ -224,9 +226,12 @@ export async function startExtendedSearch(
     const decision = await checkConfiguredProviderLimit('apollo', userId, EXTENDED_SEARCH_EXPECTED_CREDITS[channel], {
       requestApproval: true,
     });
-    if (decision.status === 'blocked') return { ok: false, errorCode: 'budget_blocked' };
-  } catch {
-    return { ok: false, errorCode: 'budget_blocked' };
+    if (decision.status === 'blocked') {
+      return { ok: false, errorCode: 'budget_blocked', message: configuredLimitMessage('apollo', decision) };
+    }
+  } catch (error) {
+    console.error('[extended-search] budget check failed:', error instanceof Error ? error.message.slice(0, 200) : 'error');
+    return { ok: false, errorCode: 'budget_check_failed' };
   }
 
   // La fila va ANTES de la llamada: el índice único impide dos búsquedas en curso
