@@ -10,6 +10,7 @@
 // HubSpot. Si es de una persona activa, la actividad de otro nunca se la quita.
 //
 // HUBSPOT-OWNER-FOLLOW-1 (16-12): si en HubSpot la pasaron a otra persona, el responsable la sigue.
+// Y si alguien la asignó (a mano, Llamatón, HubSpot), la regla por actividad no la mueve.
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { buildAccountFillPatch } from './hubspot-company-profile-mapping';
@@ -20,8 +21,8 @@ import {
   type AccountProfileSnapshot,
 } from './hubspot-company-profile-sync.server';
 import { isHubSpotProfileSyncStale } from './account-hubspot-refresh';
-import { loadHubSpotActivityOwner } from './account-owner-recent-activity.server';
-import { buildHubSpotOwnerSnapshot } from './account-owner-hubspot';
+import { isAccountOwnerProtected, loadHubSpotActivityOwner } from './account-owner-recent-activity.server';
+import { buildHubSpotOwnerSnapshot, describeOwnerVsHubSpot, ownerVsHubSpotCopy } from './account-owner-hubspot';
 import { handedOverAtMs, resolveHubSpotOwnerFollow } from './account-owner-hubspot-follow.server';
 import { decideActivityOwnerChange } from './account-owner-recent-activity';
 import { isAccountOwnerFromActivityEnabled } from '@/lib/feature-flags.server';
@@ -29,7 +30,8 @@ import { isAccountOwnerFromActivityEnabled } from '@/lib/feature-flags.server';
 export interface AccountHubSpotRefreshResult {
   /** Columnas de SellUp que se llenaron con HubSpot. Vacío = nada cambió. */
   filled: string[];
-  status: 'filled' | 'unchanged' | 'fresh' | 'not_linked' | 'unavailable';
+  /** `notice_changed` = no se llenó nada, pero el aviso del responsable ya no es el mismo. */
+  status: 'filled' | 'notice_changed' | 'unchanged' | 'fresh' | 'not_linked' | 'unavailable';
 }
 
 export async function refreshAccountFromHubSpotIfStale(
@@ -63,7 +65,13 @@ export async function refreshAccountFromHubSpotIfStale(
     ownership: load.ownership,
     handedOverAtMs: handedOverAtMs(load, followedOwnerId ?? account.owner_id),
   });
-  const byActivity = ownerChange.change && isAccountOwnerFromActivityEnabled() ? ownerChange.ownerId : null;
+  const byActivity =
+    !followedOwnerId &&
+    ownerChange.change &&
+    isAccountOwnerFromActivityEnabled() &&
+    !(await isAccountOwnerProtected(admin, account))
+      ? ownerChange.ownerId
+      : null;
   const newOwnerId = followedOwnerId ?? byActivity;
   const ownerSource = followedOwnerId ? 'hubspot_owner_changed' : 'recent_activity';
   const previous =
@@ -71,36 +79,39 @@ export async function refreshAccountFromHubSpotIfStale(
       ? (account.metadata.hubspot_profile_sync as Record<string, unknown>)
       : {};
 
+  const metadata = {
+    ...(account.metadata ?? {}),
+    hubspot_activity_owner: activityOwner,
+    ...(newOwnerId
+      ? { owner_origin: { source: ownerSource, decided_at: input.nowIso, previous_owner_id: account.owner_id } }
+      : {}),
+    // El dueño de HubSpot se guarda al día cuando la empresa es de una persona; si está
+    // libre, ese dueño puede ser el vendedor anterior y sólo se guarda al seguir un traspaso.
+    ...(followedOwnerId || load.ownership.kind === 'person'
+      ? {
+          hubspot_owner: buildHubSpotOwnerSnapshot({
+            hubspotOwnerId: load.mapping.hubspotOwnerId,
+            hubspotOwnerEmail: load.mapping.hubspotOwnerEmail,
+            hubspotOwnerUserId: load.hubspotOwnerUserId,
+            nowIso: input.nowIso,
+          }),
+        }
+      : {}),
+    hubspot_profile_sync: {
+      ...previous,
+      synced_at: input.nowIso,
+      hubspot_company_id: input.hubspotCompanyId,
+      profile_status: 'found',
+      filled_columns: filled,
+      trigger: 'account_view',
+    },
+  };
   const { error: updateError } = await admin
     .from('accounts')
     .update({
       ...patch,
       ...(newOwnerId ? { owner_id: newOwnerId } : {}),
-      metadata: {
-        ...(account.metadata ?? {}),
-        hubspot_activity_owner: activityOwner,
-        ...(newOwnerId
-          ? { owner_origin: { source: ownerSource, decided_at: input.nowIso, previous_owner_id: account.owner_id } }
-          : {}),
-        ...(followedOwnerId
-          ? {
-              hubspot_owner: buildHubSpotOwnerSnapshot({
-                hubspotOwnerId: load.mapping.hubspotOwnerId,
-                hubspotOwnerEmail: load.mapping.hubspotOwnerEmail,
-                hubspotOwnerUserId: load.hubspotOwnerUserId,
-                nowIso: input.nowIso,
-              }),
-            }
-          : {}),
-        hubspot_profile_sync: {
-          ...previous,
-          synced_at: input.nowIso,
-          hubspot_company_id: input.hubspotCompanyId,
-          profile_status: 'found',
-          filled_columns: filled,
-          trigger: 'account_view',
-        },
-      },
+      metadata,
     })
     .eq('id', input.accountId);
   if (updateError) {
@@ -120,5 +131,11 @@ export async function refreshAccountFromHubSpotIfStale(
     });
     console.info('[account-hubspot-refresh] responsable actualizado', { source: ownerSource, accountId: input.accountId, from: account.owner_id, to: newOwnerId });
   }
-  return { filled, status: filled.length > 0 || newOwnerId ? 'filled' : 'unchanged' };
+  if (filled.length > 0 || newOwnerId) return { filled, status: 'filled' };
+  const noticeOf = (metadata: unknown) => {
+    const notice = describeOwnerVsHubSpot({ ownerId: account.owner_id, metadata });
+    return notice ? ownerVsHubSpotCopy(notice) : null;
+  };
+  const noticeChanged = JSON.stringify(noticeOf(account.metadata)) !== JSON.stringify(noticeOf(metadata));
+  return { filled, status: noticeChanged ? 'notice_changed' : 'unchanged' };
 }

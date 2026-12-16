@@ -145,7 +145,7 @@ export function ownerVsHubSpotCopy(notice: OwnerVsHubSpotNotice): { title: strin
   if (notice.kind === 'activity_other') {
     return {
       title: `En los últimos 3 meses esta empresa la trabaja ${notice.activityOwnerEmail}`,
-      description: `Tiene ${notice.count} de ${notice.total} actividades en HubSpot. Por la regla comercial, la empresa debería quedar a su nombre.`,
+      description: `Tiene ${notice.count} de ${notice.total} actividades en HubSpot. Si la empresa fue asignada a su responsable, o es suya en HubSpot, sigue a su nombre.`,
     };
   }
   if (notice.kind === 'other_sellup_user') {

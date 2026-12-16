@@ -789,7 +789,7 @@ export async function updateAccount(
 /**
  * Bryan 02-12 — al abrir la ficha o la página de una empresa, completa sus vacíos con HubSpot
  * (p. ej. la Macro industria que alguien llenó allá después). Sólo lectura de HubSpot, sólo
- * vacíos en SellUp, como mucho una vez cada 10 minutos. `true` si llenó algo (hay que releer).
+ * vacíos en SellUp, como mucho una vez cada 10 minutos. `true` si cambió algo visible (hay que releer).
  */
 export async function refreshAccountFromHubSpot(accountId: string): Promise<boolean> {
   try {
@@ -801,7 +801,7 @@ export async function refreshAccountFromHubSpot(accountId: string): Promise<bool
       hubspotCompanyId: account.hubspot_company_id,
       nowIso: new Date().toISOString(),
     });
-    return result.status === 'filled';
+    return result.status === 'filled' || result.status === 'notice_changed';
   } catch (error) {
     console.error('[refreshAccountFromHubSpot] failed', { accountId, error: error instanceof Error ? error.message : error });
     return false;

@@ -21,7 +21,7 @@ import {
 } from './hubspot-company-profile-mapping';
 import { buildHubSpotOwnerSnapshot } from './account-owner-hubspot';
 import { safeAccountDomain, sameDomainList } from './account-domain-filter';
-import { loadHubSpotActivityOwner } from './account-owner-recent-activity.server';
+import { isAccountOwnerProtected, loadHubSpotActivityOwner } from './account-owner-recent-activity.server';
 import { decideActivityOwnerChange } from './account-owner-recent-activity';
 import { isAccountOwnerFromActivityEnabled } from '@/lib/feature-flags.server';
 import { getHubSpotToken } from '@/server/integrations/hubspot-company-create';
@@ -262,7 +262,14 @@ export async function syncAccountFromHubSpotProfile(
     ownership: profile?.ownership ?? null,
     handedOverAtMs: profile ? handedOverAtMs(profile, followedOwnerId ?? decided.patch.owner_id ?? account.owner_id) : null,
   });
-  const byActivity = !followedOwnerId && ownerChange.change && isAccountOwnerFromActivityEnabled() ? ownerChange.ownerId : null;
+  // Si alguien asignó la empresa a su responsable, la actividad de otro no se la quita (16-12).
+  const byActivity =
+    !followedOwnerId &&
+    ownerChange.change &&
+    isAccountOwnerFromActivityEnabled() &&
+    (decided.patch.owner_id || !(await isAccountOwnerProtected(admin, account)))
+      ? ownerChange.ownerId
+      : null;
   const newOwnerId = followedOwnerId ?? byActivity;
   const patch = newOwnerId ? { ...decided.patch, owner_id: newOwnerId } : decided.patch;
   const ownerSource: AccountOwnerSource | null = followedOwnerId

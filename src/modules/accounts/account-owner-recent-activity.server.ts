@@ -4,7 +4,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { readHubSpotActivity } from '@/server/integrations/hubspot-lookup/hubspot-lookup.server';
 import { getHubSpotOwnerEmailById } from '@/server/integrations/hubspot-company-search';
-import { decideRecentActivityOwner } from './account-owner-recent-activity';
+import { decideRecentActivityOwner, isOwnerAssignedOnPurpose } from './account-owner-recent-activity';
 import type { HubSpotActivityOwnerSnapshot } from './account-owner-hubspot';
 import { findActiveInternalUserIdByEmail } from './hubspot-company-profile-sync.server';
 
@@ -36,4 +36,31 @@ export async function loadHubSpotActivityOwner(
     });
     return null;
   }
+}
+
+/**
+ * ¿Alguien asignó la empresa a su responsable actual? Entonces la regla por actividad no la
+ * mueve. Si el historial no se puede leer, se protege: ante la duda no se le quita a nadie.
+ */
+export async function isAccountOwnerProtected(
+  admin: SupabaseClient,
+  account: { id: string; owner_id: string | null; metadata: unknown },
+): Promise<boolean> {
+  const { data, error } = await admin
+    .from('account_audit')
+    .select('created_at, details')
+    .eq('account_id', account.id)
+    .eq('action_type', 'account_owner_changed')
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) {
+    console.error('[account-owner-recent-activity] historial no disponible', { accountId: account.id, error: error.message });
+    return true;
+  }
+  return isOwnerAssignedOnPurpose({
+    ownerId: account.owner_id,
+    lastChange: data ? { at: data.created_at as string, details: data.details } : null,
+    metadata: account.metadata,
+  });
 }

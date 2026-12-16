@@ -64,7 +64,11 @@ describe('sincronización con HubSpot (código)', () => {
   it('sólo agrega UN cambio de responsable: el de la actividad reciente, detrás de su bandera', () => {
     // Feedback 04-12: el responsable sigue la actividad de los últimos 90 días (ENABLE_ACCOUNT_OWNER_FROM_ACTIVITY).
     assert.equal(source.match(/owner_id:/g)?.length, 4);
-    assert.match(source, /ownerChange\.change && isAccountOwnerFromActivityEnabled\(\) \? ownerChange\.ownerId : null/);
+    // Rosario 16-12: y sólo si nadie la asignó a propósito. Igual al abrir la ficha.
+    const refresh = readFileSync(join(__dirname, '..', 'account-hubspot-refresh.server.ts'), 'utf8');
+    for (const code of [source, refresh]) {
+      assert.match(code, /ownerChange\.change &&\s+isAccountOwnerFromActivityEnabled\(\) &&[^?]*!\(await isAccountOwnerProtected\(admin, account\)\)\)?\s+\? ownerChange\.ownerId/);
+    }
   });
 });
 
