@@ -8,6 +8,9 @@
  * persona como dueña). Si en HubSpot es de una persona activa y no está libre, manda ese dueño:
  * la actividad de otro nunca se la quita.
  *
+ * Rosario 16-12 (Corporación Fernández): si alguien ASIGNÓ la empresa a su responsable (a mano,
+ * por el Llamatón o pasándola en HubSpot), la actividad de otro sólo se avisa: no se la quita.
+ *
  * Núcleo puro: recibe la actividad ya leída y decide. No lee ni escribe nada.
  */
 
@@ -73,20 +76,22 @@ export function decideRecentActivityOwner(
 }
 
 export type ActivityOwnerChange =
-  | { change: false; reason: 'no_activity' | 'same_owner' | 'not_sellup_user' | 'not_free' }
+  | { change: false; reason: 'no_activity' | 'same_owner' | 'not_sellup_user' | 'not_free' | 'handed_over' }
   | { change: true; ownerId: string };
 
 /**
  * ¿Hay que cambiar el responsable de SellUp? Sólo si quien trabajó la empresa es un usuario
  * ACTIVO de SellUp (`activityOwnerUserId`), no es ya el responsable y la empresa puede pasar a
  * esa persona (`ownership`: libre, o es su dueño en HubSpot). Sin `ownership` (no se pudo
- * comprobar HubSpot) no cambia nada.
+ * comprobar HubSpot) no cambia nada. Si en HubSpot la pasaron al responsable actual DESPUÉS
+ * de esa actividad (`handedOverAtMs`), tampoco: el traspaso es más nuevo.
  */
 export function decideActivityOwnerChange(input: {
   currentOwnerId: string | null;
   activity: RecentActivityOwner | null;
   activityOwnerUserId: string | null;
   ownership: HubSpotCompanyOwnership | null;
+  handedOverAtMs?: number | null;
 }): ActivityOwnerChange {
   if (!input.activity) return { change: false, reason: 'no_activity' };
   if (!input.activityOwnerUserId) return { change: false, reason: 'not_sellup_user' };
@@ -94,5 +99,40 @@ export function decideActivityOwnerChange(input: {
   if (!input.ownership || !canAssignHubSpotCompanyTo(input.ownership, input.activityOwnerUserId)) {
     return { change: false, reason: 'not_free' };
   }
+  if (input.handedOverAtMs != null && input.handedOverAtMs > Date.parse(input.activity.lastActivityAt)) {
+    return { change: false, reason: 'handed_over' };
+  }
   return { change: true, ownerId: input.activityOwnerUserId };
+}
+
+/** Último `account_owner_changed` del historial de la empresa. */
+export interface OwnerChangeRecord {
+  at: string;
+  details: unknown;
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};
+}
+
+/**
+ * ¿El responsable actual lo puso alguien a propósito? Sí: a mano, por el Llamatón, al pedirla
+ * con «Enriquecer empresa de HubSpot» o porque en HubSpot se la pasaron. No: lo que SellUp
+ * dedujo solo (quien buscó, la actividad) o el dueño que traía HubSpot al crearla.
+ */
+export function isOwnerAssignedOnPurpose(input: {
+  ownerId: string | null;
+  lastChange: OwnerChangeRecord | null;
+  metadata: unknown;
+}): boolean {
+  if (!input.ownerId) return false;
+  const { lastChange } = input;
+  const details = asRecord(lastChange?.details);
+  if (lastChange && details.to === input.ownerId && (details.automatic !== true || details.source === 'hubspot_owner_changed')) {
+    return true;
+  }
+  // El Llamatón no deja un cambio en el historial si la empresa YA era de esa persona.
+  const llamaton = asRecord(asRecord(input.metadata).llamaton);
+  if (llamaton.outcome !== 'ready' || typeof llamaton.processed_at !== 'string') return false;
+  return !lastChange || Date.parse(llamaton.processed_at) >= Date.parse(lastChange.at);
 }

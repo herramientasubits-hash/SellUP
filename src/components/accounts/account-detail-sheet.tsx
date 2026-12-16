@@ -271,6 +271,8 @@ export function AccountDetailSheet({
     try {
       const account = await getAccountById(id);
       if (!account) {
+        // Pudo pasar a otra persona mientras estaba abierta: no se dejan los datos viejos.
+        setData(null);
         setLoadFailed(true);
         return;
       }

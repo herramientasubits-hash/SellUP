@@ -7,8 +7,10 @@ import assert from 'node:assert/strict';
 
 import {
   decideActivityOwnerChange,
+  isOwnerAssignedOnPurpose,
   decideRecentActivityOwner,
 } from '../account-owner-recent-activity';
+import { isAccountOwnerProtected } from '../account-owner-recent-activity.server';
 
 const NOW = Date.parse('2026-12-04T12:00:00Z');
 const daysAgo = (n: number) => new Date(NOW - n * 86_400_000).toISOString();
@@ -94,9 +96,63 @@ describe('decideActivityOwnerChange', () => {
     );
   });
 
+  it('si en HubSpot la pasaron al responsable después de esa actividad, no se la quita', () => {
+    const base = { currentOwnerId: 'u1', activity, activityOwnerUserId: 'u2', ownership: open };
+    assert.deepEqual(decideActivityOwnerChange({ ...base, handedOverAtMs: Date.parse(daysAgo(1)) }), { change: false, reason: 'handed_over' });
+    assert.deepEqual(decideActivityOwnerChange({ ...base, handedOverAtMs: Date.parse(daysAgo(5)) }), { change: true, ownerId: 'u2' });
+  });
+
   it('no cambia si ya es el responsable, si no usa SellUp o si no hubo actividad', () => {
     assert.deepEqual(decideActivityOwnerChange({ currentOwnerId: 'u1', activity, activityOwnerUserId: 'u1', ownership: open }), { change: false, reason: 'same_owner' });
     assert.deepEqual(decideActivityOwnerChange({ currentOwnerId: 'u1', activity, activityOwnerUserId: null, ownership: open }), { change: false, reason: 'not_sellup_user' });
     assert.deepEqual(decideActivityOwnerChange({ currentOwnerId: 'u1', activity: null, activityOwnerUserId: 'u2', ownership: open }), { change: false, reason: 'no_activity' });
+  });
+});
+
+// Rosario 16-12 (Corporación Fernández): lo que alguien asignó no lo mueve la actividad de otro.
+describe('isOwnerAssignedOnPurpose', () => {
+  const at = '2026-12-16T13:08:31Z';
+  const change = (details: Record<string, unknown>) => ({ ownerId: 'u1', lastChange: { at, details }, metadata: {} });
+
+  it('protege lo asignado a mano, por el Llamatón o por un cambio en HubSpot', () => {
+    assert.equal(isOwnerAssignedOnPurpose(change({ from: 'u2', to: 'u1' })), true);
+    assert.equal(isOwnerAssignedOnPurpose(change({ from: null, to: 'u1', via: 'llamaton' })), true);
+    assert.equal(isOwnerAssignedOnPurpose(change({ to: 'u1', source: 'hubspot_owner_changed', automatic: true })), true);
+  });
+
+  it('no protege lo que SellUp dedujo solo, ni sin responsable o historial', () => {
+    assert.equal(isOwnerAssignedOnPurpose(change({ to: 'u1', source: 'recent_activity', automatic: true })), false);
+    assert.equal(isOwnerAssignedOnPurpose(change({ to: 'u1', source: 'searcher', automatic: true })), false);
+    assert.equal(isOwnerAssignedOnPurpose(change({ to: 'u-otro' })), false);
+    assert.equal(isOwnerAssignedOnPurpose({ ownerId: 'u1', lastChange: null, metadata: null }), false);
+    assert.equal(isOwnerAssignedOnPurpose({ ...change({ to: 'u1' }), ownerId: null }), false);
+  });
+
+  it('el Llamatón protege aunque la empresa ya fuera de esa persona; un cambio posterior manda', () => {
+    const metadata = { llamaton: { outcome: 'ready', processed_at: '2026-12-16T13:06:34Z' } };
+    const automatic = (when: string) => ({ at: when, details: { to: 'u1', source: 'recent_activity', automatic: true } });
+    assert.equal(isOwnerAssignedOnPurpose({ ownerId: 'u1', lastChange: null, metadata }), true);
+    assert.equal(isOwnerAssignedOnPurpose({ ownerId: 'u1', lastChange: automatic('2026-12-01T00:00:00Z'), metadata }), true);
+    assert.equal(isOwnerAssignedOnPurpose({ ownerId: 'u1', lastChange: automatic('2026-12-16T20:59:50Z'), metadata }), false);
+    assert.equal(isOwnerAssignedOnPurpose({ ownerId: 'u1', lastChange: null, metadata: { llamaton: { outcome: 'pending_user', processed_at: null } } }), false);
+  });
+});
+
+describe('isAccountOwnerProtected', () => {
+  const adminWith = (result: { data: unknown; error: unknown }) => {
+    const query: Record<string, unknown> = { maybeSingle: async () => result };
+    for (const method of ['select', 'eq', 'order', 'limit']) query[method] = () => query;
+    return { from: () => query } as unknown as Parameters<typeof isAccountOwnerProtected>[0];
+  };
+  const account = { id: 'a1', owner_id: 'u1', metadata: {} };
+
+  it('lee el último cambio de responsable', async () => {
+    const row = { created_at: '2026-12-16T13:08:31Z', details: { to: 'u1', via: 'llamaton' } };
+    assert.equal(await isAccountOwnerProtected(adminWith({ data: row, error: null }), account), true);
+    assert.equal(await isAccountOwnerProtected(adminWith({ data: null, error: null }), account), false);
+  });
+
+  it('si el historial no se puede leer, no se le quita a nadie', async () => {
+    assert.equal(await isAccountOwnerProtected(adminWith({ data: null, error: { message: 'x' } }), account), true);
   });
 });

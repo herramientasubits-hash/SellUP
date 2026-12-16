@@ -3,6 +3,7 @@
 import { canActOnAccount, canActOnContact, OUT_OF_SCOPE_MESSAGE } from '@/modules/access/record-scope.server';
 import { createClient } from '@/lib/supabase/server';
 import { getVisibleSince } from '@/lib/visible-since';
+import { readAllAccountRows } from '@/modules/accounts/account-rows-read';
 import { redirect } from 'next/navigation';
 import { isCommercialScopeEnabled } from '@/lib/feature-flags.server';
 import { resolveCommercialScope } from '@/modules/access/commercial-scope';
@@ -180,30 +181,36 @@ export async function getAllContacts(): Promise<ContactListItem[]> {
 
   // With a scope, the account embed becomes an inner join filtered by the
   // account's owner/creator, so only contacts of visible companies come back.
-  let query = supabase
-    .from('contacts')
-    .select(
-      scopeIds
-        ? `*, account:account_id!inner ( ${CONTACT_LIST_ACCOUNT_FIELDS}, owner_id, created_by )`
-        : `*, account:account_id ( ${CONTACT_LIST_ACCOUNT_FIELDS} )`,
-    )
-    .is('archived_at', null);
-  // Corte de visibilidad: los contactos de antes de la entrega siguen guardados (banco de
-  // contactos de las empresas archivadas) pero no aparecen en la lista.
+  //
+  // Sin tope (16-12; antes 500): la búsqueda y los filtros de la tabla y ⌘K corren en el
+  // navegador, así que necesitan todos. Se leen de a 1.000.
   const visibleSince = getVisibleSince();
-  if (visibleSince) query = query.gte('created_at', visibleSince);
-  if (scopeIds) {
-    query = query.or(contactAccountScopeOrClause(scopeIds), { referencedTable: 'account' });
-  }
+  const readPage = (from: number, to: number) => {
+    let query = supabase
+      .from('contacts')
+      .select(
+        scopeIds
+          ? `*, account:account_id!inner ( ${CONTACT_LIST_ACCOUNT_FIELDS}, owner_id, created_by )`
+          : `*, account:account_id ( ${CONTACT_LIST_ACCOUNT_FIELDS} )`,
+      )
+      .is('archived_at', null);
+    // Corte de visibilidad: los contactos de antes de la entrega siguen guardados (banco de
+    // contactos de las empresas archivadas) pero no aparecen en la lista.
+    if (visibleSince) query = query.gte('created_at', visibleSince);
+    if (scopeIds) {
+      query = query.or(contactAccountScopeOrClause(scopeIds), { referencedTable: 'account' });
+    }
+    return query.order('created_at', { ascending: false }).order('id', { ascending: true }).range(from, to);
+  };
 
-  const { data, error } = await query.order('created_at', { ascending: false }).limit(500);
+  const { rows, error } = await readAllAccountRows<Contact & { account: ContactListAccountEmbed | null }>(readPage);
 
   if (error) throw new Error(`getAllContacts: ${error.message}`);
 
-  return (data ?? []).map((row) => {
-    const account = (row as unknown as { account: ContactListAccountEmbed | null }).account;
+  return rows.map((row) => {
+    const { account } = row;
     return {
-      ...(row as unknown as Contact),
+      ...row,
       account_name: account?.name ?? null,
       account_domain: account?.domain ?? null,
       account_website: account?.website ?? null,

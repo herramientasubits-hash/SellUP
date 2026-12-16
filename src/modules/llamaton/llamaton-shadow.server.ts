@@ -1,9 +1,9 @@
-// LLAMATON-1 — Ensayo del llamatón (modo sombra, decisión 3).
+// LLAMATON-1 — El plan de cada corrida del llamatón (nació como «ensayo», decisión 3).
 //
 // Lee las empresas con «Envío SellUp» en HubSpot y arma, para cada una, el plan de
 // `planLlamatonCompany`. SÓLO LECTURA: no crea ni cambia nada en SellUp ni en HubSpot, no
-// llama a Claude ni a Apollo, no manda avisos. Lo que devuelve es el reporte que se
-// muestra en la pantalla «Llamatón».
+// llama a Claude ni a Apollo, no manda avisos. Lo que devuelve es el plan que aplica el
+// modo real (`llamaton-run`). La pantalla ya no lo muestra (16-12).
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { accountDomainOrFilter } from '@/modules/accounts/account-domain-filter';

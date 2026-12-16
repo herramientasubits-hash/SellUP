@@ -23,7 +23,7 @@ export interface WorkspaceMenuProps {
   /** Nombre del producto, para encabezar el menú. */
   productName: string;
   tagline?: string;
-  /** Los ajustes, agrupados: un grupo es una fila que abre su submenú. */
+  /** Los ajustes, agrupados: un grupo es una fila que abre su submenú (o va directo si tiene una sola opción). */
   groups: readonly WorkspaceSettingsGroup[];
   /** La puerta a toda la configuración, al pie. */
   all?: { label: string; href: string };
@@ -43,7 +43,8 @@ export interface WorkspaceMenuProps {
  *
  * 1. la identidad del producto;
  * 2. `extra`: cómo se ve y se usa la plataforma (`PersonalizationMenu`);
- * 3. los ajustes agrupados —un grupo, una fila que abre su submenú—;
+ * 3. los ajustes agrupados —un grupo, una fila que abre su submenú; si sólo
+ *    tiene una opción, la fila lleva directo a ella—;
  * 4. «Toda la configuración», al pie.
  *
  * El shell no sabe qué hay dentro de `extra`; solo le da un sitio y la manera
@@ -92,25 +93,37 @@ export function WorkspaceMenu({
             {/* Un grupo, una fila: desplegar las ocho secciones de golpe daba
                 una lista que había que recorrer con la vista. */}
             <DropdownMenuGroup aria-label="Configuración">
-              {groups.map((group) => (
-                <DropdownMenuSub key={group.id}>
-                  <DropdownMenuSubTrigger>
+              {groups.map((group) =>
+                // Con una sola opción no hay nada que elegir: la fila lleva directo (16-12).
+                group.items.length === 1 ? (
+                  <DropdownMenuItem
+                    key={group.id}
+                    render={<Link href={group.items[0].href} />}
+                    onClick={onNavigate}
+                  >
                     <group.icon className="size-4 shrink-0 text-text-muted" />
-                    {group.label}
-                  </DropdownMenuSubTrigger>
-                  <DropdownMenuSubContent className="w-60">
-                    {group.items.map((item) => (
-                      <DropdownMenuItem
-                        key={item.id}
-                        render={<Link href={item.href} />}
-                        onClick={onNavigate}
-                      >
-                        {item.label}
-                      </DropdownMenuItem>
-                    ))}
-                  </DropdownMenuSubContent>
-                </DropdownMenuSub>
-              ))}
+                    {group.items[0].label}
+                  </DropdownMenuItem>
+                ) : (
+                  <DropdownMenuSub key={group.id}>
+                    <DropdownMenuSubTrigger>
+                      <group.icon className="size-4 shrink-0 text-text-muted" />
+                      {group.label}
+                    </DropdownMenuSubTrigger>
+                    <DropdownMenuSubContent className="w-60">
+                      {group.items.map((item) => (
+                        <DropdownMenuItem
+                          key={item.id}
+                          render={<Link href={item.href} />}
+                          onClick={onNavigate}
+                        >
+                          {item.label}
+                        </DropdownMenuItem>
+                      ))}
+                    </DropdownMenuSubContent>
+                  </DropdownMenuSub>
+                ),
+              )}
             </DropdownMenuGroup>
           </>
         )}

@@ -17,7 +17,8 @@ export interface HubSpotOwnerSnapshot {
 
 /** De dónde salió el responsable, guardado en `accounts.metadata.owner_origin`. */
 export interface AccountOwnerOrigin {
-  source: 'hubspot_owner' | 'searcher' | 'recent_activity';
+  /** `hubspot_owner_changed` — en HubSpot la pasaron a otra persona y SellUp lo siguió. */
+  source: 'hubspot_owner' | 'searcher' | 'recent_activity' | 'hubspot_owner_changed';
   decided_at: string;
 }
 
@@ -97,6 +98,14 @@ export type OwnerVsHubSpotNotice =
   /** El dueño de HubSpot no tiene usuario activo en SellUp (buzón genérico, ya no está…). */
   | { kind: 'not_in_sellup'; hubspotOwnerEmail: string; readAt: string };
 
+/** ¿SellUp siguió un cambio de dueño de HubSpot posterior a esa actividad? */
+function wasOwnerChangedInHubSpotAfter(metadata: unknown, lastActivityAt: string): boolean {
+  if (!isRecord(metadata) || !isRecord(metadata.owner_origin)) return false;
+  const { source, decided_at: decidedAt } = metadata.owner_origin;
+  if (source !== 'hubspot_owner_changed' || typeof decidedAt !== 'string') return false;
+  return Date.parse(decidedAt) > Date.parse(lastActivityAt);
+}
+
 /**
  * ¿Hay que avisar en la ficha? Sólo cuando HubSpot tiene un dueño con correo y no es el
  * responsable actual. Sin lectura de HubSpot guardada, no se avisa (no se adivina).
@@ -105,13 +114,19 @@ export function describeOwnerVsHubSpot(input: {
   ownerId: string | null;
   metadata: unknown;
 }): OwnerVsHubSpotNotice | null {
-  // La actividad de los últimos 3 meses manda sobre el dueño que figura en HubSpot (04-12).
+  const snapshot = readHubSpotOwnerSnapshot(input.metadata);
+  // La actividad de los últimos 3 meses manda sobre el dueño que figura en HubSpot (04-12),
+  // salvo que en HubSpot la hayan pasado al responsable DESPUÉS de esa actividad (16-12).
   const activity = readActivityOwnerSnapshot(input.metadata);
-  if (activity?.email && activity.sellup_user_id) {
+  const handedOverAfterActivity =
+    activity !== null &&
+    input.ownerId !== null &&
+    snapshot?.sellup_user_id === input.ownerId &&
+    wasOwnerChangedInHubSpotAfter(input.metadata, activity.last_activity_at);
+  if (!handedOverAfterActivity && activity?.email && activity.sellup_user_id) {
     const base = { activityOwnerEmail: activity.email, count: activity.count, total: activity.total, readAt: activity.read_at };
     return activity.sellup_user_id === input.ownerId ? { kind: 'activity_owner', ...base } : { kind: 'activity_other', ...base };
   }
-  const snapshot = readHubSpotOwnerSnapshot(input.metadata);
   if (!snapshot?.email) return null;
   if (snapshot.sellup_user_id && snapshot.sellup_user_id === input.ownerId) return null;
   return snapshot.sellup_user_id
@@ -130,7 +145,7 @@ export function ownerVsHubSpotCopy(notice: OwnerVsHubSpotNotice): { title: strin
   if (notice.kind === 'activity_other') {
     return {
       title: `En los últimos 3 meses esta empresa la trabaja ${notice.activityOwnerEmail}`,
-      description: `Tiene ${notice.count} de ${notice.total} actividades en HubSpot. Por la regla comercial, la empresa debería quedar a su nombre.`,
+      description: `Tiene ${notice.count} de ${notice.total} actividades en HubSpot. Si la empresa fue asignada a su responsable, o es suya en HubSpot, sigue a su nombre.`,
     };
   }
   if (notice.kind === 'other_sellup_user') {

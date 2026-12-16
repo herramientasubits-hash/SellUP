@@ -6,7 +6,7 @@
 
 import { createClient } from '@/lib/supabase/server';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
-import { canActOnAccount, explainAccountOutOfScope } from '@/modules/access/record-scope.server';
+import { canActOnAccountFollowingHubSpot, explainAccountOutOfScope } from '@/modules/access/record-scope.server';
 import { canSeeContactCandidate } from './candidate-scope.server';
 import { applyCandidateCompanyReassignment } from './candidate-company-reassignment-core';
 import { isNextControlFlowSignal } from './next-control-flow-signal';
@@ -38,7 +38,7 @@ export async function getContactCandidateApprovalBlockAction(candidateId: string
       row.enrichment_metadata,
     );
     if (!effective.account_id) return null;
-    if (await canActOnAccount(effective.account_id)) return null;
+    if (await canActOnAccountFollowingHubSpot(effective.account_id)) return null;
     return explainAccountOutOfScope(effective.account_id, 'approve_contact');
   } catch (err) {
     if (isNextControlFlowSignal(err)) throw err;

@@ -15,7 +15,7 @@
 
 import { createClient } from '@/lib/supabase/server';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
-import { canActOnAccount, currentScopeUserIds, explainAccountOutOfScope } from '@/modules/access/record-scope.server';
+import { canActOnAccountFollowingHubSpot, currentScopeUserIds, explainAccountOutOfScope } from '@/modules/access/record-scope.server';
 import { buildReassignedCompanyMessage } from './candidate-company-reassignment-message';
 import { resolveCompanyForContactEnrichment } from '@/server/agents/contact-enrichment-toolkit/company-resolver-core';
 import {
@@ -113,7 +113,7 @@ export async function reassignContactCandidateCompanyAction(
         return { updated: (data ?? []).length > 0 };
       },
       // La empresa destino: sólo una de quien reasigna o de su equipo (en cascada).
-      isAccountInScope: (accountId) => canActOnAccount(accountId),
+      isAccountInScope: (accountId) => canActOnAccountFollowingHubSpot(accountId),
       explainOutOfScope: (accountId) => explainAccountOutOfScope(accountId, 'associate_contact'),
     });
 

@@ -35,6 +35,8 @@ export const HUBSPOT_COMPANY_PROFILE_PROPERTIES = [
   'rfc_mx_',
   'hubspot_owner_id',
   'owneremail',
+  // Cuándo se asignó ese dueño: dice si el cambio en HubSpot es posterior al de SellUp.
+  'hubspot_owner_assigneddate',
   'linkedin_company_page',
   // Fase 2 (migración 171): los dominios secundarios de la ficha (fusiones).
   'hs_additional_domains',
@@ -70,6 +72,8 @@ export interface HubSpotCompanyProfileMapping {
   /** Dueño de la empresa en HubSpot (`hubspot_owner_id`) y su correo, si HubSpot lo trae. */
   hubspotOwnerId: string | null;
   hubspotOwnerEmail: string | null;
+  /** Cuándo se asignó ese dueño en HubSpot (`hubspot_owner_assigneddate`). */
+  hubspotOwnerAssignedAt: string | null;
 }
 
 function clean(value: string | null | undefined): string | null {
@@ -175,6 +179,7 @@ export function mapHubSpotCompanyProfile(
     additionalDomains: accountAdditionalDomainsFromHubSpot(properties, null),
     hubspotOwnerId: clean(properties.hubspot_owner_id),
     hubspotOwnerEmail: clean(properties.owneremail)?.toLowerCase() ?? null,
+    hubspotOwnerAssignedAt: clean(properties.hubspot_owner_assigneddate),
   };
 }
 
@@ -224,7 +229,7 @@ export function buildAccountFillPatch(
   return patch;
 }
 
-export type AccountOwnerSource = 'hubspot_owner' | 'searcher' | 'recent_activity';
+export type AccountOwnerSource = 'hubspot_owner' | 'searcher' | 'recent_activity' | 'hubspot_owner_changed';
 
 export interface AccountOwnerDecision {
   ownerId: string | null;

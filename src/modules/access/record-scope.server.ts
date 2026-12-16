@@ -56,6 +56,18 @@ export async function canActOnAccount(accountId: string): Promise<boolean> {
   return people !== null && anyInScope(scopeIds, people);
 }
 
+/**
+ * HUBSPOT-OWNER-FOLLOW-1 (16-12) — como `canActOnAccount`, pero antes de decir que NO lee
+ * HubSpot en vivo: si allá ya pasaron la empresa a otra persona, SellUp actualiza el
+ * responsable y se vuelve a mirar. Para el momento del bloqueo, no para listas ni sondeos.
+ */
+export async function canActOnAccountFollowingHubSpot(accountId: string): Promise<boolean> {
+  if (await canActOnAccount(accountId)) return true;
+  if (!accountId) return false;
+  const { followHubSpotOwnerNow } = await import('@/modules/accounts/account-owner-hubspot-follow.server');
+  return (await followHubSpotOwnerNow(createSupabaseAdminClient(), accountId)) && canActOnAccount(accountId);
+}
+
 /** ¿Puede tocar este contacto? Va con su empresa (como la lista de Contactos). */
 export async function canActOnContact(contactId: string): Promise<boolean> {
   const scopeIds = await currentScopeUserIds();
@@ -94,7 +106,7 @@ export async function requireAccountInScope(
   accountId: string,
   action: AccountBlockedAction = 'act',
 ): Promise<void> {
-  if (!(await canActOnAccount(accountId))) throw new Error(await explainAccountOutOfScope(accountId, action));
+  if (!(await canActOnAccountFollowingHubSpot(accountId))) throw new Error(await explainAccountOutOfScope(accountId, action));
 }
 
 /**
