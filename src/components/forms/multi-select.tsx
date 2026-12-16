@@ -19,6 +19,15 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 
+const normalizeText = (text: string) =>
+  text.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+
+/** Todas las palabras buscadas están en el texto de la opción, sin importar tildes. */
+export function matchesOptionText(_value: string, search: string, keywords: string[] = []): number {
+  const text = normalizeText(keywords.join(" "));
+  return normalizeText(search).split(/\s+/).every((word) => text.includes(word)) ? 1 : 0;
+}
+
 export type MultiSelectOption = {
   value: string;
   label: string;
@@ -27,6 +36,9 @@ export type MultiSelectOption = {
 };
 
 export type MultiSelectProps = {
+  /** Los pone `Field` para que la etiqueta y la ayuda nombren al control. */
+  id?: string;
+  "aria-describedby"?: string;
   options: MultiSelectOption[];
   value?: string[];
   onValueChange?: (value: string[]) => void;
@@ -46,6 +58,8 @@ export type MultiSelectProps = {
 };
 
 export function MultiSelect({
+  id,
+  "aria-describedby": ariaDescribedBy,
   options,
   value = [],
   onValueChange,
@@ -82,6 +96,8 @@ export function MultiSelect({
       <PopoverTrigger
         render={
           <Button
+            id={id}
+            aria-describedby={ariaDescribedBy}
             variant="outline"
             role="combobox"
             aria-expanded={open}
@@ -142,7 +158,8 @@ export function MultiSelect({
           contentClassName,
         )}
       >
-        <Command>
+        {/* El valor suele ser un id: se busca por lo que la persona lee. */}
+        <Command filter={matchesOptionText}>
           <CommandInput placeholder={searchPlaceholder} />
           <CommandList className="max-h-[280px] overflow-y-auto">
             <CommandEmpty>{emptyMessage}</CommandEmpty>
@@ -151,6 +168,7 @@ export function MultiSelect({
                 <CommandItem
                   key={option.value}
                   value={option.value}
+                  keywords={[option.label, option.description ?? ""]}
                   disabled={option.disabled}
                   onSelect={() => handleSelect(option.value)}
                   className={cn(

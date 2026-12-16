@@ -10,26 +10,13 @@ import { revalidatePath } from 'next/cache';
 import { getCurrentUser, isCurrentUserAdmin } from '@/modules/access/actions';
 import { getAdminClient, getAllOrgGroups } from './queries';
 import { getPeriodBounds } from './periods';
+import { cleanCreditNote, parseCreditAmount } from './credit-input-core';
 import { readRulePoolConsumption, resolveRuleCreditBalance } from './budget-resolution';
 import type { BudgetRule, RuleCreditBalance } from './types';
 
 export interface ActionResult {
   success: boolean;
   error?: string;
-}
-
-/** Créditos válidos para una recarga o una aprobación: entero positivo con tope sano. */
-const MAX_CREDITS_PER_ACTION = 1_000_000;
-
-function parseCredits(value: number): number | null {
-  if (!Number.isFinite(value)) return null;
-  const rounded = Math.round(value);
-  return rounded > 0 && rounded <= MAX_CREDITS_PER_ACTION ? rounded : null;
-}
-
-function cleanNote(note: string | null | undefined): string | null {
-  const trimmed = (note ?? '').trim();
-  return trimmed ? trimmed.slice(0, 500) : null;
 }
 
 // ─── Recargar el período actual de una regla ─────────────────────────────────
@@ -41,7 +28,7 @@ export async function topUpBudgetRule(input: {
 }): Promise<ActionResult> {
   const isAdmin = await isCurrentUserAdmin();
   if (!isAdmin) return { success: false, error: 'No autorizado.' };
-  const credits = parseCredits(input.credits);
+  const credits = parseCreditAmount(input.credits);
   if (credits === null) return { success: false, error: 'Escribe cuántos créditos agregar (un número entero mayor a 0).' };
 
   const admin = getAdminClient();
@@ -61,7 +48,7 @@ export async function topUpBudgetRule(input: {
     period_start: getPeriodBounds(rule.period_type as BudgetRule['period_type']).start.toISOString(),
     kind: 'top_up',
     credits,
-    note: cleanNote(input.note),
+    note: cleanCreditNote(input.note),
     created_by: me?.id ?? null,
   });
   if (error) {

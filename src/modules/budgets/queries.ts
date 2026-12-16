@@ -10,6 +10,7 @@ import type { BudgetRule } from '@/modules/usage-tracking/types';
 import { fetchAllPages, type PageFetcher } from '@/lib/supabase/paginated-read';
 import type { OrgGroupLike } from '@/modules/access/group-tree';
 import type { UserBudgetContext } from './types';
+import { groupAncestorChain } from './rule-match-core';
 import {
   WATERFALL_USAGE_CORRELATION_KEY,
   type ReservationSnapshotRow,
@@ -172,16 +173,7 @@ export function buildGroupAncestorChain(
   groupId: string,
   allGroups: OrgGroupLike[],
 ): string[] {
-  const byId = new Map(allGroups.map((g) => [g.id, g]));
-  const chain: string[] = [];
-  const visited = new Set<string>();
-  let current: string | null = groupId;
-  while (current !== null && !visited.has(current)) {
-    visited.add(current);
-    chain.push(current);
-    current = byId.get(current)?.parent_group_id ?? null;
-  }
-  return chain;
+  return groupAncestorChain(groupId, allGroups);
 }
 
 /**

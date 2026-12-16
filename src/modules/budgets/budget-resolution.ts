@@ -28,6 +28,7 @@ import type {
   UsdCostTruth,
 } from './types';
 import { getPeriodBounds } from './periods';
+import { matchRule } from './rule-match-core';
 import { decideConfiguredLimit, type ConfiguredLimitDecision } from './configured-limit-gate';
 import { collectGroupSubtreeIds } from '@/modules/access/group-tree';
 import {
@@ -65,51 +66,6 @@ import {
 import { getRuleCreditAdjustments } from './credit-adjustment-queries';
 import { requestBudgetApproval } from './approval-requests.server';
 import { getBudgetCheckActivity } from './budget-check-activity';
-
-// ─── Rule matching ────────────────────────────────────────────────────────────
-
-/**
- * Picks the most specific active rule for a user from a pre-sorted list.
- * Priority: user → group (closest ancestor wins) → role → global.
- *
- * scope_id stores:
- *   user   → userId (UUID string)
- *   group  → groupId (UUID string) — matched against the ancestor chain
- *   role   → role key (text)
- *   global → null
- *
- * groupAncestorIds: ordered closest-first [userGroupId, parentId, …].
- * The first ancestor that has a group rule wins, so a child group rule
- * always beats a parent group rule.
- */
-function matchRule(
-  rules: BudgetRule[],
-  userId: string,
-  roleKey: string | null,
-  groupAncestorIds: string[],
-): { rule: BudgetRule; scope: Exclude<BudgetScopeApplied, 'none'> } | null {
-  // 1. user
-  const userRule = rules.find((r) => r.scope_type === 'user' && r.scope_id === userId);
-  if (userRule) return { rule: userRule, scope: 'user' };
-
-  // 2. group — walk up the ancestor chain so the most specific group wins
-  for (const ancestorId of groupAncestorIds) {
-    const groupRule = rules.find((r) => r.scope_type === 'group' && r.scope_id === ancestorId);
-    if (groupRule) return { rule: groupRule, scope: 'group' };
-  }
-
-  // 3. role
-  if (roleKey) {
-    const roleRule = rules.find((r) => r.scope_type === 'role' && r.scope_id === roleKey);
-    if (roleRule) return { rule: roleRule, scope: 'role' };
-  }
-
-  // 4. global
-  const globalRule = rules.find((r) => r.scope_type === 'global');
-  if (globalRule) return { rule: globalRule, scope: 'global' };
-
-  return null;
-}
 
 function toMatchedRule(
   rule: BudgetRule,

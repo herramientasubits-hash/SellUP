@@ -61,7 +61,16 @@ export async function resolveRuleApprovers(
 
 async function notify(
   admin: AdminClient,
-  rows: Array<{ recipient: string; type: string; title: string; message: string; entityId: string; credits?: number }>,
+  rows: Array<{
+    recipient: string;
+    type: string;
+    title: string;
+    message: string;
+    entityId: string;
+    credits?: number;
+    /** Sin solicitud detrás (un aumento directo) no hay nada que abrir. */
+    withoutRequest?: boolean;
+  }>,
 ): Promise<void> {
   // Una por una: el índice que evita duplicados es parcial (031) y PostgREST no
   // lo acepta como `onConflict`; un 23505 sólo significa «ya se avisó».
@@ -71,9 +80,9 @@ async function notify(
       notification_type: row.type,
       title: row.title,
       message: row.message,
-      action_label: 'Ver solicitud',
-      action_url: CREDIT_APPROVALS_PATH,
-      entity_type: 'budget_approval_request',
+      action_label: row.withoutRequest ? null : 'Ver solicitud',
+      action_url: row.withoutRequest ? null : CREDIT_APPROVALS_PATH,
+      entity_type: row.withoutRequest ? 'budget_rule_adjustment' : 'budget_approval_request',
       entity_id: row.entityId,
     });
     if (error && error.code !== '23505') {
@@ -84,7 +93,12 @@ async function notify(
     if (!error) {
       await notifySlackUsers(
         [row.recipient],
-        { title: row.title, message: row.message, actionLabel: 'Ver solicitud', actionUrl: CREDIT_APPROVALS_PATH },
+        {
+          title: row.title,
+          message: row.message,
+          actionLabel: row.withoutRequest ? null : 'Ver solicitud',
+          actionUrl: row.withoutRequest ? null : CREDIT_APPROVALS_PATH,
+        },
         {
           key: row.type === 'budget_approval_requested' ? 'credit_requests' : 'credit_decisions',
           extraButtons:
@@ -195,4 +209,31 @@ export async function notifyApprovalDecision(
       entityId: input.requestId,
     },
   ]);
+}
+
+/** Le avisa a cada persona que un administrador le subió los créditos. Nunca lanza. */
+export async function notifyDirectGrants(
+  admin: AdminClient,
+  input: {
+    providerKey: string;
+    granterName: string;
+    grants: ReadonlyArray<{ adjustmentId: string; userId: string; credits: number }>;
+  },
+): Promise<void> {
+  const provider = providerLabel(input.providerKey);
+  try {
+    await notify(
+      admin,
+      input.grants.map((grant) => ({
+        recipient: grant.userId,
+        type: 'budget_credits_granted',
+        title: `Te agregaron ${grant.credits.toLocaleString('es-CO')} créditos de ${provider}`,
+        message: `${input.granterName} te los dio sólo a ti para este período. Ya puedes usarlos.`,
+        entityId: grant.adjustmentId,
+        withoutRequest: true,
+      })),
+    );
+  } catch (err) {
+    console.error('[budget-grants] notification failed:', err instanceof Error ? err.message.slice(0, 200) : 'error');
+  }
 }

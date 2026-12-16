@@ -15,41 +15,9 @@ import assert from 'node:assert/strict';
 import type { BudgetRule } from '@/modules/usage-tracking/types';
 import type { MatchedRule } from '../types';
 import { buildGroupAncestorChain } from '../queries';
+import { matchRule } from '../rule-match-core';
 import type { OrgGroupLike } from '@/modules/access/group-tree';
 import { collectGroupSubtreeIds } from '@/modules/access/group-tree';
-
-// ─── In-process re-implementation of matchRule (mirrors budget-resolution.ts) ─
-
-type ScopeApplied = 'user' | 'group' | 'role' | 'global' | 'none';
-
-function matchRule(
-  rules: BudgetRule[],
-  userId: string,
-  roleKey: string | null,
-  groupAncestorIds: string[],
-): { rule: BudgetRule; scope: Exclude<ScopeApplied, 'none'> } | null {
-  // 1. user
-  const userRule = rules.find((r) => r.scope_type === 'user' && r.scope_id === userId);
-  if (userRule) return { rule: userRule, scope: 'user' };
-
-  // 2. group — walk up ancestor chain, most specific (closest) wins
-  for (const ancestorId of groupAncestorIds) {
-    const groupRule = rules.find((r) => r.scope_type === 'group' && r.scope_id === ancestorId);
-    if (groupRule) return { rule: groupRule, scope: 'group' };
-  }
-
-  // 3. role
-  if (roleKey) {
-    const roleRule = rules.find((r) => r.scope_type === 'role' && r.scope_id === roleKey);
-    if (roleRule) return { rule: roleRule, scope: 'role' };
-  }
-
-  // 4. global
-  const globalRule = rules.find((r) => r.scope_type === 'global');
-  if (globalRule) return { rule: globalRule, scope: 'global' };
-
-  return null;
-}
 
 function computeAllowance(
   matched: MatchedRule | null,

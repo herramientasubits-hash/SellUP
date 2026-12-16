@@ -154,8 +154,7 @@ export function ProviderRulesSection({
 
       <TopUpRuleDrawer
         rule={topUpRule}
-        onClose={() => setTopUpRule(null)}
-        onSuccess={() => { setTopUpRule(null); startTransition(onRefresh); }}
+        onClose={(changed) => { setTopUpRule(null); if (changed) startTransition(onRefresh); }}
       />
 
       <DeleteBudgetRuleDialog
