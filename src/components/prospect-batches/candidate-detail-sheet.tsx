@@ -13,7 +13,8 @@ import {
 // veredicto y si cuenta hacia el objetivo. El dato ya se persistía; faltaba
 // enseñarlo, y sin él una empresa AMBIGUA se leía como una empresa confirmada.
 import { resolveCandidateSubindustryStatus } from '@/modules/prospect-batches/candidate-subindustry-status-display';
-import { ShieldCheck, Building2, MapPin, CheckCircle2, FileText, Tag, GitBranch } from '@/icons';
+import { ShieldCheck, Building2, MapPin, CheckCircle2, FileText, Tag, GitBranch, Target, PackageOpen } from '@/icons';
+import { CompanySearchesTabContent, useCompanyRelatedSearches } from './rumbo-bulk/company-searches-tab';
 import { CorporateTreeTabContent, useCorporateTreeTab } from './corporate-tree/candidate-corporate-tree-tab';
 import { TreeBackButton, useTreeCompanyNav, type TreeBackTo } from './corporate-tree/tree-company-nav';
 import { treeReadOnlyNotice } from '@/modules/prospect-batches/corporate-tree/tree-company-view';
@@ -161,6 +162,18 @@ export function CandidateDetailSheet({
   // Pestaña «Árbol» (dueña 04-12, antes «Asociaciones»): sólo si hay empresas relacionadas
   // — de una búsqueda en árbol o asociadas a su ficha de HubSpot. Se carga al abrir la ficha.
   const corporateTree = useCorporateTreeTab({ candidateId: open ? candidate?.id ?? null : null, treeBatchId });
+  // Propuesta 15-12 (sección 9) — «Competidores» y «Proveedores» también en la ficha de
+  // «Por revisar»: se ven aunque la ficha sea de otra persona (solo lectura), con «Buscar…».
+  const competitorSearches = useCompanyRelatedSearches({ candidateId: open ? candidate?.id ?? null : null, mode: 'competitors' });
+  const supplierSearches = useCompanyRelatedSearches({ candidateId: open ? candidate?.id ?? null : null, mode: 'suppliers' });
+  const suppliersVisible = supplierSearches.state.kind === 'ready' && supplierSearches.state.suppliersEnabled;
+  const rumboCompany = React.useMemo(
+    () =>
+      candidate
+        ? { name: candidate.name, domain: candidate.domain ?? null, countryCode: candidate.country_code ?? null, accountId: candidate.converted_account_id ?? null }
+        : null,
+    [candidate],
+  );
   // Propuesta 09-12 — el nombre de una empresa del árbol abre su ficha encima, con «Volver».
   const treeNav = useTreeCompanyNav();
   const reloadTree = corporateTree.reload;
@@ -531,6 +544,16 @@ export function CandidateDetailSheet({
             {corporateTree.visible && (
               <TabsTrigger value="asociaciones"><GitBranch className="h-4 w-4" /> Árbol</TabsTrigger>
             )}
+            <TabsTrigger value="competidores">
+              <Target className="h-4 w-4" /> Competidores
+              {competitorSearches.state.kind === 'ready' && competitorSearches.state.searches.length > 0 ? ` (${competitorSearches.state.searches.length})` : ''}
+            </TabsTrigger>
+            {suppliersVisible && (
+              <TabsTrigger value="proveedores">
+                <PackageOpen className="h-4 w-4" /> Proveedores
+                {supplierSearches.state.kind === 'ready' && supplierSearches.state.searches.length > 0 ? ` (${supplierSearches.state.searches.length})` : ''}
+              </TabsTrigger>
+            )}
           </TabsList>
 
           {/* Tab 1: Empresa */}
@@ -842,6 +865,18 @@ export function CandidateDetailSheet({
               <CorporateTreeTabContent state={corporateTree.state} onOpenCompany={openTreeCompany} />
             )}
           </TabsContent>
+          <TabsContent value="competidores" className="flex-1 overflow-y-auto px-7 py-6 min-h-0 space-y-4">
+            {activeTab === 'competidores' && (
+              <CompanySearchesTabContent mode="competitors" state={competitorSearches.state} company={rumboCompany} onOpenCompany={openTreeCompany} />
+            )}
+          </TabsContent>
+          {suppliersVisible && (
+            <TabsContent value="proveedores" className="flex-1 overflow-y-auto px-7 py-6 min-h-0 space-y-4">
+              {activeTab === 'proveedores' && (
+                <CompanySearchesTabContent mode="suppliers" state={supplierSearches.state} company={rumboCompany} onOpenCompany={openTreeCompany} />
+              )}
+            </TabsContent>
+          )}
         </Tabs>
       </DrawerShell>
 

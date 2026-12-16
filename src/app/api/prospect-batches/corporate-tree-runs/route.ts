@@ -1,11 +1,10 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { isAgent1CorporateTreeSearchEnabled } from '@/lib/feature-flags.server';
-import { openRunProgress } from '@/modules/prospect-batches/chat-wizard-execution/run-progress.server';
 import type { WizardExecutionActionResult } from '@/modules/prospect-batches/chat-wizard-execution/wizard-execution-types';
-import { corporateTreeRowKey } from '@/server/prospect-batches/corporate-tree/corporate-tree-plan';
-import { parseCorporateTreeRequest, runCorporateTreeSearch } from '@/server/prospect-batches/corporate-tree/corporate-tree-run';
-import { buildLiveCorporateTreeDeps } from '@/server/prospect-batches/corporate-tree/corporate-tree-run.server';
+import { parseCorporateTreeRequest } from '@/server/prospect-batches/corporate-tree/corporate-tree-run';
+import { executeCorporateTreeRun } from '@/server/prospect-batches/corporate-tree/corporate-tree-execute.server';
+import { stampBatchReferenceCompany } from '@/modules/prospect-batches/reference-company/reference-company-link.server';
 
 /**
  * Agente 1 · Búsqueda en árbol de una empresa (AGENT1-CORPORATE-TREE-1).
@@ -16,13 +15,6 @@ import { buildLiveCorporateTreeDeps } from '@/server/prospect-batches/corporate-
  * bandeja de búsquedas en paralelo la pinta igual.
  */
 export const maxDuration = 300;
-
-/**
- * Desde el inicio: última escritura que se empieza; deja tiempo para sellar el lote.
- * AUDIT-HARDENING-1 — 220 s (antes 240): una escritura con chequeos de HubSpot que
- * empezaba en el segundo 239 podía pasar de los 300 s y dejar el lote sin sellar.
- */
-const CORPORATE_TREE_WRITE_DEADLINE_MS = 220_000;
 
 const NO_STORE = { 'Cache-Control': 'no-store' };
 
@@ -73,54 +65,22 @@ export async function POST(request: NextRequest) {
   // «Árbol de una empresa» es una de las cuatro formas de Rumbo: de cualquier usuario
   // activo (dueña 28-10), sin puerta por rol.
 
-  const progress = await openRunProgress({ clientRequestId: parsed.request.clientRequestId });
-  try {
-    const result = await runCorporateTreeSearch(
-      parsed.request,
-      {
-        internalUserId: internalUser.id as string,
-        keyOf: corporateTreeRowKey,
-        writeDeadlineAtMs: actionStartedAtMs + CORPORATE_TREE_WRITE_DEADLINE_MS,
-      },
-      buildLiveCorporateTreeDeps({
-        supabase,
-        internalUserId: internalUser.id as string,
-        clientRequestId: parsed.request.clientRequestId,
-        actionStartedAtMs,
-        rootNameForLogs: () => parsed.request.rootName,
-        report: progress.report,
-      }),
-    );
-    const response: WizardExecutionActionResult = result.ok
-      ? {
-          ok: true,
-          status: result.alreadyStarted ? 'already_started' : result.inReview > 0 ? 'success_partial' : 'no_new_candidates',
-          batchId: result.batchId,
-          batchStatus: 'ready_for_review',
-          // Como en «por criterios»: las que quedaron para revisar.
-          candidateCount: result.inReview,
-          redirectPath: result.redirectPath,
-          corporateTree: {
-            waitingWebsite: result.waitingWebsite,
-            groupReferences: result.groupReferences,
-            alreadyKnown: result.alreadyKnown,
-            possibleKnown: result.possibleKnown,
-            reusedSavedTree: result.reusedSavedTree === true,
-            groupSignal: result.groupSignal ?? null,
-          },
-        }
-      : {
-          ...failure(result.message),
-          // El lote se reservó al empezar: aunque falle, se puede abrir («Ver lote»).
-          ...(result.batchId
-            ? { freeContribution: { batchId: result.batchId, persistedCandidates: 0, redirectPath: `/prospect-batches/${result.batchId}` } }
-            : {}),
-        };
-    return NextResponse.json(response, { headers: NO_STORE });
-  } catch (error) {
-    console.error('[corporate-tree-runs] Error:', error);
-    return NextResponse.json(failure('No fue posible completar la búsqueda en árbol.'), { headers: NO_STORE });
-  } finally {
-    await progress.finish();
+  const response = await executeCorporateTreeRun({
+    request: parsed.request,
+    supabase,
+    internalUserId: internalUser.id as string,
+    actionStartedAtMs,
+  });
+  // Propuesta 15-12 (sección 8) — el árbol queda enlazado a la empresa de la que se buscó.
+  if (response.ok && response.batchId) {
+    await stampBatchReferenceCompany(response.batchId, {
+      name: parsed.request.rootName,
+      domain: parsed.request.rootWebsite,
+      accountId: parsed.request.rootAccountId,
+      candidateId: parsed.request.rootCandidateId,
+      hubspotCompanyId: null,
+      aliases: parsed.request.aliases ?? [],
+    });
   }
+  return NextResponse.json(response, { headers: NO_STORE });
 }

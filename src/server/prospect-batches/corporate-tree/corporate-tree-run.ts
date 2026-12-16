@@ -85,6 +85,11 @@ export type CorporateTreeRequest = {
   refresh?: boolean;
   /** FASE C — la fila del árbol de arriba desde la que se buscó este árbol. */
   parentRelationshipId?: string | null;
+  /**
+   * Rumbo por lotes (propuesta 15-12) — otros nombres con los que se conoce la empresa
+   * (el escrito y el de HubSpot): también encuentran su árbol guardado.
+   */
+  aliases?: string[];
 };
 
 export type CorporateTreeRequestError = 'invalid_request' | 'root_name_required' | 'branches_required' | 'countries_required';
@@ -132,6 +137,14 @@ export function parseCorporateTreeRequest(raw: unknown): { ok: true; request: Co
       countries: countries.map((c) => ({ code: c.code, name: c.name })),
       refresh: body.refresh === true,
       parentRelationshipId: optionalUuid(body.parentRelationshipId),
+      ...(Array.isArray(body.aliases)
+        ? {
+            aliases: (body.aliases as unknown[])
+              .map((alias) => optionalString(alias, CORPORATE_TREE_LIMITS.rootNameMaxChars))
+              .filter((alias): alias is string => !!alias && alias.length >= CORPORATE_TREE_LIMITS.rootNameMinChars)
+              .slice(0, 5),
+          }
+        : {}),
     },
   };
 }
@@ -1240,7 +1253,10 @@ async function findSavedTree(
   root: CorporateTreeRoot,
   deps: CorporateTreeRunDeps,
 ): Promise<CorporateTreeSavedTree | null> {
-  const rootKeys = corporateTreeRootKeyVariants(root.name);
+  // Rumbo por lotes — los alias (nombre escrito y de HubSpot) también son claves del guardado.
+  const rootKeys = [
+    ...new Set([root.name, ...(request.aliases ?? [])].flatMap((name) => corporateTreeRootKeyVariants(name))),
+  ];
   if (request.refresh || !deps.findSavedTrees || rootKeys.length === 0) return null;
   // Una lectura colgada no frena la corrida: sin respuesta a tiempo, se busca como siempre.
   const read = await settleBy(
