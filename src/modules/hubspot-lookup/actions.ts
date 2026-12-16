@@ -17,7 +17,7 @@
 
 import { createClient } from '@/lib/supabase/server';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
-import { canActOnAccount, canActOnContact } from '@/modules/access/record-scope.server';
+import { canActOnAccount, canActOnAccountFollowingHubSpot, canActOnContact } from '@/modules/access/record-scope.server';
 import { resolveAccountForEnrichmentRequest } from '@/modules/contact-enrichment/request-account-resolution-core';
 import { importHubSpotContactAsApprovedCandidate } from '@/modules/contact-enrichment/hubspot-contact-import.server';
 import { missingChannelsLabel } from '@/modules/contact-enrichment/hubspot-contact-import-core';
@@ -63,6 +63,18 @@ function otherOwnerError(name: string | null): string {
     : 'Esa empresa ya está en SellUp y la lleva otra persona. Pide que te la asignen.';
 }
 
+async function findAccountIdByHubSpotId(hubspotCompanyId: string): Promise<string | null> {
+  const { data } = await createSupabaseAdminClient()
+    .from('accounts')
+    .select('id')
+    .eq('hubspot_company_id', hubspotCompanyId)
+    .is('archived_at', null)
+    .order('created_at', { ascending: true })
+    .limit(1)
+    .maybeSingle();
+  return (data?.id as string | undefined) ?? null;
+}
+
 async function importCompany(userId: string, hubspotCompanyId: string): Promise<ImportHubSpotCompanyResult> {
   let company: HubSpotCompanyView | null;
   try {
@@ -76,7 +88,12 @@ async function importCompany(userId: string, hubspotCompanyId: string): Promise<
   // Ya está en SellUp: se abre la de siempre (o se dice quién la lleva). Nunca se duplica.
   const existing = (await sellUpPresenceForCompanies([hubspotCompanyId])).get(hubspotCompanyId) ?? NONE;
   if (existing.status === 'visible') return { success: true, accountId: existing.id, created: false };
-  if (existing.status === 'other_owner') return { success: false, error: otherOwnerError(existing.ownerName) };
+  if (existing.status === 'other_owner') {
+    // Si en HubSpot ya la pasaron a quien pide, SellUp actualiza el responsable y se abre.
+    const accountId = await findAccountIdByHubSpotId(hubspotCompanyId);
+    if (accountId && (await canActOnAccountFollowingHubSpot(accountId))) return { success: true, accountId, created: false };
+    return { success: false, error: otherOwnerError(existing.ownerName) };
+  }
 
   // La misma empresa por dominio (sin el ID de HubSpot): si la lleva otra persona, se dice
   // ANTES de tocarla (la resolución le pondría el vínculo y completaría su ficha).
@@ -101,7 +118,7 @@ async function importCompany(userId: string, hubspotCompanyId: string): Promise<
     return { success: false, error: 'No pudimos traer la empresa a SellUp. Vuelve a intentarlo.' };
   }
   // Se vinculó por dominio a una empresa de otra persona: no se le quita.
-  if (!(await canActOnAccount(resolution.accountId))) {
+  if (!(await canActOnAccountFollowingHubSpot(resolution.accountId))) {
     const again = (await sellUpPresenceForCompanies([hubspotCompanyId])).get(hubspotCompanyId);
     return { success: false, error: otherOwnerError(again?.status === 'other_owner' ? again.ownerName : null) };
   }

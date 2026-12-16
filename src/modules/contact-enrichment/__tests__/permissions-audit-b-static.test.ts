@@ -99,12 +99,12 @@ describe('Empresas de otro equipo en «Buscar contactos»', () => {
   });
 
   it('la aprobación no crea el contacto en una cuenta ajena (HubSpot o reasignada)', () => {
-    assert.match(actions, /!\(await canActOnAccount\(resolved\.accountId\)\)/);
+    assert.match(actions, /!\(await canActOnAccountFollowingHubSpot\(resolved\.accountId\)\)/);
     assert.match(actions, /readCandidateCompanyReassignment\(record\.enrichment_metadata\)/);
   });
 
   it('la reasignación pasa la comprobación de la cuenta destino', () => {
-    assert.match(code(`${CE}/candidate-company-reassignment-actions.ts`), /isAccountInScope: \(accountId\) => canActOnAccount\(accountId\)/);
+    assert.match(code(`${CE}/candidate-company-reassignment-actions.ts`), /isAccountInScope: \(accountId\) => canActOnAccountFollowingHubSpot\(accountId\)/);
   });
 
   it('el selector de empresa recibe el alcance (acción y ruta)', () => {

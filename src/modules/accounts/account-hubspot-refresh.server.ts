@@ -8,6 +8,8 @@
 // `ENABLE_ACCOUNT_OWNER_FROM_ACTIVITY` encendida, le pasa el responsable a esa persona.
 // HUBSPOT-OWNER-GUARD-1 (dueña 11-12, caso Coppel): y SÓLO si la empresa está libre en
 // HubSpot. Si es de una persona activa, la actividad de otro nunca se la quita.
+//
+// HUBSPOT-OWNER-FOLLOW-1 (16-12): si en HubSpot la pasaron a otra persona, el responsable la sigue.
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { buildAccountFillPatch } from './hubspot-company-profile-mapping';
@@ -19,6 +21,8 @@ import {
 } from './hubspot-company-profile-sync.server';
 import { isHubSpotProfileSyncStale } from './account-hubspot-refresh';
 import { loadHubSpotActivityOwner } from './account-owner-recent-activity.server';
+import { buildHubSpotOwnerSnapshot } from './account-owner-hubspot';
+import { handedOverAtMs, resolveHubSpotOwnerFollow } from './account-owner-hubspot-follow.server';
 import { decideActivityOwnerChange } from './account-owner-recent-activity';
 import { isAccountOwnerFromActivityEnabled } from '@/lib/feature-flags.server';
 
@@ -48,16 +52,20 @@ export async function refreshAccountFromHubSpotIfStale(
   if (load.status !== 'found') return { filled: [], status: 'unavailable' };
   const patch = buildAccountFillPatch(account, load.mapping.fields);
   const filled = Object.keys(patch);
+  const followedOwnerId = await resolveHubSpotOwnerFollow(admin, account, load);
   // Regla comercial 04-12: quién trabajó la empresa en los últimos 3 meses. Se guarda siempre
   // (la ficha lo avisa); el responsable sólo cambia con la bandera encendida.
   const activityOwner = await loadHubSpotActivityOwner(admin, input.hubspotCompanyId, input.nowIso);
   const ownerChange = decideActivityOwnerChange({
-    currentOwnerId: account.owner_id,
+    currentOwnerId: followedOwnerId ?? account.owner_id,
     activity: activityOwner ? { hubspotOwnerId: activityOwner.hubspot_owner_id, count: activityOwner.count, total: activityOwner.total, lastActivityAt: activityOwner.last_activity_at } : null,
     activityOwnerUserId: activityOwner?.sellup_user_id ?? null,
     ownership: load.ownership,
+    handedOverAtMs: handedOverAtMs(load, followedOwnerId ?? account.owner_id),
   });
-  const newOwnerId = ownerChange.change && isAccountOwnerFromActivityEnabled() ? ownerChange.ownerId : null;
+  const byActivity = ownerChange.change && isAccountOwnerFromActivityEnabled() ? ownerChange.ownerId : null;
+  const newOwnerId = followedOwnerId ?? byActivity;
+  const ownerSource = followedOwnerId ? 'hubspot_owner_changed' : 'recent_activity';
   const previous =
     account.metadata?.hubspot_profile_sync && typeof account.metadata.hubspot_profile_sync === 'object'
       ? (account.metadata.hubspot_profile_sync as Record<string, unknown>)
@@ -72,7 +80,17 @@ export async function refreshAccountFromHubSpotIfStale(
         ...(account.metadata ?? {}),
         hubspot_activity_owner: activityOwner,
         ...(newOwnerId
-          ? { owner_origin: { source: 'recent_activity', decided_at: input.nowIso, previous_owner_id: account.owner_id } }
+          ? { owner_origin: { source: ownerSource, decided_at: input.nowIso, previous_owner_id: account.owner_id } }
+          : {}),
+        ...(followedOwnerId
+          ? {
+              hubspot_owner: buildHubSpotOwnerSnapshot({
+                hubspotOwnerId: load.mapping.hubspotOwnerId,
+                hubspotOwnerEmail: load.mapping.hubspotOwnerEmail,
+                hubspotOwnerUserId: load.hubspotOwnerUserId,
+                nowIso: input.nowIso,
+              }),
+            }
           : {}),
         hubspot_profile_sync: {
           ...previous,
@@ -98,9 +116,9 @@ export async function refreshAccountFromHubSpotIfStale(
       actorUserId: null,
       from: account.owner_id,
       to: newOwnerId,
-      source: 'recent_activity',
+      source: ownerSource,
     });
-    console.info('[account-hubspot-refresh] responsable por actividad reciente', { accountId: input.accountId, from: account.owner_id, to: newOwnerId });
+    console.info('[account-hubspot-refresh] responsable actualizado', { source: ownerSource, accountId: input.accountId, from: account.owner_id, to: newOwnerId });
   }
   return { filled, status: filled.length > 0 || newOwnerId ? 'filled' : 'unchanged' };
 }

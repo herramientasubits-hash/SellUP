@@ -2,6 +2,7 @@
 
 import {
   canActOnAccount,
+  canActOnAccountFollowingHubSpot,
   currentScopeUserIds,
   explainAccountOutOfScope,
   OUT_OF_SCOPE_MESSAGE,
@@ -1325,7 +1326,7 @@ export async function approveContactCandidate(
         if (
           readCandidateCompanyReassignment(record.enrichment_metadata) &&
           record.account_id &&
-          !(await canActOnAccount(record.account_id))
+          !(await canActOnAccountFollowingHubSpot(record.account_id))
         ) {
           throw new Error(await explainAccountOutOfScope(record.account_id, 'approve_contact'));
         }
@@ -1439,7 +1440,7 @@ export async function approveContactCandidate(
         );
         // La empresa de HubSpot puede ser una cuenta de SellUp que YA existe y es de otro
         // equipo: el contacto no nace ahí si no es suya o de su equipo (en cascada).
-        if (!('error' in resolved) && !(await canActOnAccount(resolved.accountId))) {
+        if (!('error' in resolved) && !(await canActOnAccountFollowingHubSpot(resolved.accountId))) {
           return { error: await explainAccountOutOfScope(resolved.accountId, 'approve_contact') };
         }
         return resolved;

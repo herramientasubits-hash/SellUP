@@ -759,14 +759,18 @@ export async function updateAccount(
       actionType: 'account_status_changed',
       details: { from: current.pipeline_status, to: input.pipeline_status },
     });
-  } else if (ownerChanged) {
+  }
+  // Siempre, aunque también cambie el estado: de esta fila sale cuándo se decidió el
+  // responsable (`account-owner-hubspot-follow`).
+  if (ownerChanged) {
     await logAccountAudit({
       accountId: id,
       actorUserId: internalUserId,
       actionType: 'account_owner_changed',
       details: { from: current.owner_id, to: input.owner_id },
     });
-  } else {
+  }
+  if (!statusChanged && !ownerChanged) {
     await logAccountAudit({
       accountId: id,
       actorUserId: internalUserId,

@@ -73,26 +73,31 @@ export function decideRecentActivityOwner(
 }
 
 export type ActivityOwnerChange =
-  | { change: false; reason: 'no_activity' | 'same_owner' | 'not_sellup_user' | 'not_free' }
+  | { change: false; reason: 'no_activity' | 'same_owner' | 'not_sellup_user' | 'not_free' | 'handed_over' }
   | { change: true; ownerId: string };
 
 /**
  * ¿Hay que cambiar el responsable de SellUp? Sólo si quien trabajó la empresa es un usuario
  * ACTIVO de SellUp (`activityOwnerUserId`), no es ya el responsable y la empresa puede pasar a
  * esa persona (`ownership`: libre, o es su dueño en HubSpot). Sin `ownership` (no se pudo
- * comprobar HubSpot) no cambia nada.
+ * comprobar HubSpot) no cambia nada. Si en HubSpot la pasaron al responsable actual DESPUÉS
+ * de esa actividad (`handedOverAtMs`), tampoco: el traspaso es más nuevo.
  */
 export function decideActivityOwnerChange(input: {
   currentOwnerId: string | null;
   activity: RecentActivityOwner | null;
   activityOwnerUserId: string | null;
   ownership: HubSpotCompanyOwnership | null;
+  handedOverAtMs?: number | null;
 }): ActivityOwnerChange {
   if (!input.activity) return { change: false, reason: 'no_activity' };
   if (!input.activityOwnerUserId) return { change: false, reason: 'not_sellup_user' };
   if (input.activityOwnerUserId === input.currentOwnerId) return { change: false, reason: 'same_owner' };
   if (!input.ownership || !canAssignHubSpotCompanyTo(input.ownership, input.activityOwnerUserId)) {
     return { change: false, reason: 'not_free' };
+  }
+  if (input.handedOverAtMs != null && input.handedOverAtMs > Date.parse(input.activity.lastActivityAt)) {
+    return { change: false, reason: 'handed_over' };
   }
   return { change: true, ownerId: input.activityOwnerUserId };
 }

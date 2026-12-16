@@ -27,6 +27,7 @@ import { isAccountOwnerFromActivityEnabled } from '@/lib/feature-flags.server';
 import { getHubSpotToken } from '@/server/integrations/hubspot-company-create';
 import { HUBSPOT_FREE_POLICY_PROPERTIES } from '@/server/integrations/hubspot-free-company-policy';
 import { loadHubSpotOwnerDirectory } from '@/server/integrations/hubspot-free-company-pool.server';
+import { handedOverAtMs, resolveHubSpotOwnerFollow } from './account-owner-hubspot-follow.server';
 import { classifyHubSpotCompanyOwnership, type HubSpotCompanyOwnership } from './hubspot-owner-guard';
 
 export type HubSpotAccountProfileLoad =
@@ -239,6 +240,12 @@ export async function syncAccountFromHubSpotProfile(
     ownerIsProvisional: input.ownerIsProvisional === true,
     ignoreHubSpotOwner,
   });
+  // HUBSPOT-OWNER-FOLLOW-1 (16-12): si en HubSpot la pasaron a otra persona después de que
+  // SellUp decidiera el responsable, manda ese cambio.
+  const followedOwnerId =
+    profile && !ignoreHubSpotOwner && !decided.patch.owner_id
+      ? await resolveHubSpotOwnerFollow(admin, account, profile)
+      : null;
   // Regla comercial 04-12: quien trabajó la empresa en HubSpot en los últimos 3 meses puede
   // quedar de responsable, con la bandera. HUBSPOT-OWNER-GUARD-1: SÓLO si la empresa está
   // libre (o sin persona dueña); si es de una persona en HubSpot, manda ese dueño.
@@ -247,16 +254,22 @@ export async function syncAccountFromHubSpotProfile(
       ? await loadHubSpotActivityOwner(admin, input.hubspotCompanyId, input.nowIso)
       : null;
   const ownerChange = decideActivityOwnerChange({
-    currentOwnerId: decided.patch.owner_id ?? account.owner_id,
+    currentOwnerId: followedOwnerId ?? decided.patch.owner_id ?? account.owner_id,
     activity: activityOwner
       ? { hubspotOwnerId: activityOwner.hubspot_owner_id, count: activityOwner.count, total: activityOwner.total, lastActivityAt: activityOwner.last_activity_at }
       : null,
     activityOwnerUserId: activityOwner?.sellup_user_id ?? null,
     ownership: profile?.ownership ?? null,
+    handedOverAtMs: profile ? handedOverAtMs(profile, followedOwnerId ?? decided.patch.owner_id ?? account.owner_id) : null,
   });
-  const byActivity = ownerChange.change && isAccountOwnerFromActivityEnabled() ? ownerChange.ownerId : null;
-  const patch = byActivity ? { ...decided.patch, owner_id: byActivity } : decided.patch;
-  const ownerSource: AccountOwnerSource | null = byActivity ? 'recent_activity' : decided.ownerSource;
+  const byActivity = !followedOwnerId && ownerChange.change && isAccountOwnerFromActivityEnabled() ? ownerChange.ownerId : null;
+  const newOwnerId = followedOwnerId ?? byActivity;
+  const patch = newOwnerId ? { ...decided.patch, owner_id: newOwnerId } : decided.patch;
+  const ownerSource: AccountOwnerSource | null = followedOwnerId
+    ? 'hubspot_owner_changed'
+    : byActivity
+      ? 'recent_activity'
+      : decided.ownerSource;
   const columns = Object.keys(patch);
 
   // ACCOUNT-OWNER-HUBSPOT-NOTICE-1 — con la ficha de HubSpot leída se guarda quién es el dueño

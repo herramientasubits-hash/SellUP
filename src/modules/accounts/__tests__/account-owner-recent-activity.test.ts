@@ -94,6 +94,12 @@ describe('decideActivityOwnerChange', () => {
     );
   });
 
+  it('si en HubSpot la pasaron al responsable después de esa actividad, no se la quita', () => {
+    const base = { currentOwnerId: 'u1', activity, activityOwnerUserId: 'u2', ownership: open };
+    assert.deepEqual(decideActivityOwnerChange({ ...base, handedOverAtMs: Date.parse(daysAgo(1)) }), { change: false, reason: 'handed_over' });
+    assert.deepEqual(decideActivityOwnerChange({ ...base, handedOverAtMs: Date.parse(daysAgo(5)) }), { change: true, ownerId: 'u2' });
+  });
+
   it('no cambia si ya es el responsable, si no usa SellUp o si no hubo actividad', () => {
     assert.deepEqual(decideActivityOwnerChange({ currentOwnerId: 'u1', activity, activityOwnerUserId: 'u1', ownership: open }), { change: false, reason: 'same_owner' });
     assert.deepEqual(decideActivityOwnerChange({ currentOwnerId: 'u1', activity, activityOwnerUserId: null, ownership: open }), { change: false, reason: 'not_sellup_user' });
