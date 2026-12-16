@@ -187,17 +187,19 @@ export async function getAccountsSummary(): Promise<AccountsSummary> {
     return { total: 0, new: 0, ready_for_research: 0, ready_for_outreach: 0, archived: 0 };
   }
 
-  let summaryQuery = supabase
-    .from('accounts')
-    .select('pipeline_status')
-    .is('archived_at', null);
-  if (scopeIds) summaryQuery = summaryQuery.or(ownerOrClause(scopeIds));
-
-  const { data, error } = await summaryQuery;
+  const { rows: data, error } = await readAllAccountRows<{ id: string; pipeline_status: string }>((from, to) => {
+    const summaryQuery = supabase
+      .from('accounts')
+      .select('id, pipeline_status')
+      .is('archived_at', null)
+      .order('id', { ascending: true })
+      .range(from, to);
+    return scopeIds ? summaryQuery.or(ownerOrClause(scopeIds)) : summaryQuery;
+  });
 
   if (error) throw new Error(`getAccountsSummary: ${error.message}`);
 
-  const counts = (data ?? []).reduce(
+  const counts = data.reduce(
     (acc, row) => {
       const s = row.pipeline_status as PipelineStatus;
       acc.total += 1;
@@ -229,9 +231,8 @@ export async function getAccountsSummary(): Promise<AccountsSummary> {
 /**
  * Las empresas activas de quien mira (con su alcance), de la más nueva a la más vieja.
  *
- * Tope de 200 (como siempre). Paginar la «Lista de empresas» quedó pendiente
- * (dueño 17-11): sus filtros, indicadores y búsqueda son del navegador y con
- * páginas de servidor sólo verían la página abierta.
+ * Sin tope (16-12): sus filtros, indicadores y búsqueda son del navegador, así que
+ * necesitan todas. Se leen de a 1.000 (`readAllAccountRows`).
  */
 export async function getAccountsList(
   requestedSelection?: AccountsListSelection,
@@ -255,13 +256,19 @@ export async function getAccountsList(
   const today = appToday(now);
   const scopeClause = scopeIds ? ownerOrClause(scopeIds) : null;
 
-  const runQuery = async (withSales: boolean) => {
+  // Las de una vista van por trozos: los ids viajan en la dirección.
+  const viewIds =
+    selection.kind === 'view' && viewsLoad.available && viewsLoad.views.some((view) => view.id === selection.viewId)
+      ? viewsLoad.items.filter((item) => item.view_id === selection.viewId).map((item) => item.account_id)
+      : [];
+
+  const buildQuery = (withSales: boolean, idsOfView: readonly string[] | null) => {
     let listQuery = supabase
       .from('accounts')
       .select(withSales ? `${ACCOUNT_LIST_COLUMNS}, ${ACCOUNT_LIST_SALES_COLUMNS}` : ACCOUNT_LIST_COLUMNS)
       .is('archived_at', null)
       .order('created_at', { ascending: false })
-      .limit(200);
+      .order('id', { ascending: true });
 
     let statusClause: string | null = null;
     if (withSales && viewsLoad.available) {
@@ -273,19 +280,23 @@ export async function getAccountsList(
         listQuery = listQuery.eq('sales_status', selection.status);
         if (selection.status === 'bad_timing') listQuery = listQuery.gt('sales_status_retry_at', today);
         if (selection.status === 'not_interested') listQuery = listQuery.gt('sales_status_at', notInterestedCutoff(now));
-      } else if (selection.kind === 'view') {
-        const isMine = viewsLoad.views.some((view) => view.id === selection.viewId);
-        const ids = isMine
-          ? viewsLoad.items.filter((item) => item.view_id === selection.viewId).map((item) => item.account_id)
-          : [];
-        if (ids.length === 0) return { rows: [] as AccountListRow[], error: null };
-        listQuery = listQuery.in('id', ids.slice(0, MAX_IDS_IN_URL));
       }
     }
+    if (idsOfView) listQuery = listQuery.in('id', [...idsOfView]);
     const combined = combineOrClauses([scopeClause, statusClause]);
     if (combined) listQuery = listQuery.or(combined);
-    const { data, error } = await listQuery;
-    return { rows: (data ?? []) as unknown as AccountListRow[], error };
+    return listQuery;
+  };
+
+  const runQuery = async (withSales: boolean) => {
+    const read = (idsOfView: readonly string[] | null) =>
+      readAllAccountRows<AccountListRow>((from, to) => buildQuery(withSales, idsOfView).range(from, to));
+    if (selection.kind !== 'view') return read(null);
+    const parts = await Promise.all(chunkValues(viewIds, MAX_IDS_IN_URL).map(read));
+    return {
+      rows: parts.flatMap((part) => part.rows).sort((a, b) => b.created_at.localeCompare(a.created_at)),
+      error: parts.find((part) => part.error)?.error ?? null,
+    };
   };
 
   let result = await runQuery(true);
@@ -422,6 +433,8 @@ interface AccountListRow {
 
 export type { AccountPickerOption } from './account-picker-dedup';
 import { dedupAccountsForPicker } from './account-picker-dedup';
+import { readAllAccountRows } from './account-rows-read';
+import { chunkValues } from '@/lib/supabase/paginated-read';
 
 export async function getActiveAccountsForPicker(): Promise<import('./account-picker-dedup').AccountPickerOption[]> {
   await requireActiveUser();
@@ -430,21 +443,20 @@ export async function getActiveAccountsForPicker(): Promise<import('./account-pi
   const scopeIds = await resolveAccountScopeIds();
   if (scopeIds !== null && scopeIds.length === 0) return [];
 
-  let query = supabase
-    .from('accounts')
-    .select('id, name, domain, hubspot_company_id')
-    .is('archived_at', null)
-    .neq('pipeline_status', 'archived')
-    .order('name', { ascending: true })
-    .limit(500);
-  if (scopeIds) query = query.or(ownerOrClause(scopeIds));
-
-  const { data, error } = await query;
+  const { rows, error } = await readAllAccountRows<import('./account-picker-dedup').PickerRow>((from, to) => {
+    const query = supabase
+      .from('accounts')
+      .select('id, name, domain, hubspot_company_id')
+      .is('archived_at', null)
+      .neq('pipeline_status', 'archived')
+      .order('name', { ascending: true })
+      .order('id', { ascending: true })
+      .range(from, to);
+    return scopeIds ? query.or(ownerOrClause(scopeIds)) : query;
+  });
   if (error) throw new Error(`getActiveAccountsForPicker: ${error.message}`);
 
-  return dedupAccountsForPicker(
-    (data ?? []) as import('./account-picker-dedup').PickerRow[],
-  );
+  return dedupAccountsForPicker(rows);
 }
 
 // ============================================================
@@ -1042,7 +1054,7 @@ export async function archiveAccount(
   return { success: true };
 }
 
-/** Tope de una selección en lote: la tabla nunca muestra más de 200 empresas. */
+/** Tope de una selección en lote (la lista puede mostrar más). */
 const ARCHIVE_ACCOUNTS_MAX = 200;
 
 /**

@@ -17,7 +17,7 @@ import { withoutHubSpotLookupImportRuns } from '@/modules/contact-enrichment/hub
 import { createClient } from '@/lib/supabase/server';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 import { readAccountCommentRows, type AccountCommentRow } from './list-signals-comments.server';
-import { fetchAllPagesInChunks, IN_FILTER_CHUNK_SIZE, type PageFetcher } from '@/lib/supabase/paginated-read';
+import { chunkValues, fetchAllPages, IN_FILTER_CHUNK_SIZE, type PageFetcher } from '@/lib/supabase/paginated-read';
 import { readHubSpotAccountListSignals } from '@/server/integrations/hubspot-account-list-signals.server';
 import {
   buildAccountListSignals,
@@ -51,9 +51,11 @@ async function readChunks<T>(
   build: (chunk: string[]) => PageFetcher<T>,
 ): Promise<T[]> {
   if (ids.length === 0) return [];
-  const result = await fetchAllPagesInChunks<string, T>(ids, IN_FILTER_CHUNK_SIZE, build);
-  if (result.error) console.error(`[accounts list-signals] ${label} read failed:`, result.error);
-  return result.rows;
+  // En paralelo: con todas las empresas (16-12) son varios trozos y en fila se notaría.
+  const parts = await Promise.all(chunkValues(ids, IN_FILTER_CHUNK_SIZE).map((chunk) => fetchAllPages(build(chunk))));
+  const failed = parts.find((part) => part.error);
+  if (failed) console.error(`[accounts list-signals] ${label} read failed:`, failed.error);
+  return parts.flatMap((part) => part.rows);
 }
 
 /** Comentarios de esas empresas; con error (o sin llave de servicio), sigue sin ellos. */

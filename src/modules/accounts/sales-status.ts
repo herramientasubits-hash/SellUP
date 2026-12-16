@@ -108,7 +108,7 @@ export const SALES_STATUS_REASON_MAX = 500;
 /** Topes de «Tus vistas». */
 export const ACCOUNT_VIEWS_MAX_PER_USER = 30;
 export const ACCOUNT_VIEW_NAME_MAX = 60;
-/** Tope de una selección (la tabla nunca muestra más de 200 empresas). */
+/** Tope de una selección (la lista puede mostrar más). */
 export const ACCOUNT_VIEWS_BULK_MAX = 200;
 
 /** Los grupos del menú lateral (V-5: «Tus vistas»). */
