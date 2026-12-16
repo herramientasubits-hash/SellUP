@@ -573,7 +573,7 @@ describe('Menú de la marca (WorkspaceMenu)', () => {
     assert.match(menu.textContent ?? '', /^SellUpInteligencia comercialMis créditos.*Personalización/);
     assert.deepEqual(
       within(menu).getAllByRole('menuitem').map((item) => item.textContent),
-      ['Equipo', 'Datos e IA', 'Conexiones', 'Toda la configuración'],
+      ['Equipo', 'Proveedores y consumo', 'Conexiones', 'Toda la configuración'],
     );
     assert.equal(
       within(menu).getByRole('menuitem', { name: 'Toda la configuración' }).getAttribute('href'),
@@ -638,12 +638,14 @@ describe('Menú de la marca (WorkspaceMenu)', () => {
 
   it('cada grupo guarda sus secciones en un submenú; el Catálogo de fuentes ya no está entre ellas', async () => {
     const menu = await openWorkspaceMenu();
-    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Datos e IA' }));
-    await waitFor(() => assert.ok(screen.getByRole('menuitem', { name: 'Proveedores y consumo' })));
+    // Un grupo con una sola opción no abre submenú: lleva directo (dueña 16-12).
+    assert.equal(within(menu).queryByRole('menuitem', { name: 'Datos e IA' }), null);
     assert.equal(
-      screen.getByRole('menuitem', { name: 'Proveedores y consumo' }).getAttribute('href'),
+      within(menu).getByRole('menuitem', { name: 'Proveedores y consumo' }).getAttribute('href'),
       '/settings/providers',
     );
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Conexiones' }));
+    await waitFor(() => assert.ok(screen.getByRole('menuitem', { name: 'Integraciones comerciales' })));
     // Ya no son secciones: Apollo, Lusha y Tavily viven en Proveedores y consumo.
     assert.equal(screen.queryByRole('menuitem', { name: 'Prospección y enriquecimiento' }), null);
     assert.equal(screen.queryByRole('menuitem', { name: 'Automatizaciones' }), null);
@@ -654,7 +656,7 @@ describe('Menú de la marca (WorkspaceMenu)', () => {
     const menu = await openWorkspaceMenu(MEMBER);
     assert.deepEqual(
       within(menu).getAllByRole('menuitem').map((item) => item.textContent),
-      ['Equipo', 'Conexiones'],
+      ['Equipo', 'Mi Google Drive'],
     );
     assert.ok(within(menu).getByRole('button', { name: /^Personalización/ }));
   });

@@ -1,11 +1,9 @@
 import { redirect } from 'next/navigation';
 import { PageShell } from '@/components/layout/page-shell';
-import { canSeeLlamaton, loadLlamatonOverview, runLlamatonShadow } from '@/modules/llamaton/actions';
+import { canSeeLlamaton, loadLlamatonOverview } from '@/modules/llamaton/actions';
 import { LlamatonView } from './llamaton-view';
 
 export const dynamic = 'force-dynamic';
-// El ensayo revisa cientos de empresas en HubSpot (≈5 pedidos por segundo).
-export const maxDuration = 300;
 
 export const metadata = {
   title: 'Llamatón',
@@ -20,7 +18,7 @@ export default async function LlamatonPage() {
   const { mode, runs } = await loadLlamatonOverview();
   return (
     <PageShell width="wide">
-      <LlamatonView runShadow={runLlamatonShadow} mode={mode} runs={runs} />
+      <LlamatonView mode={mode} runs={runs} />
     </PageShell>
   );
 }

@@ -98,8 +98,8 @@ export function LlamatonRealRuns({ runs }: { runs: LlamatonRealRun[] }) {
     return (
       <EmptyState
         icon={PhoneCall}
-        title="Todavía no hay corridas reales"
-        description="Con el modo real encendido, el llamatón corre cada día a las 8:00 y cada corrida aparece aquí."
+        title="Todavía no hay corridas"
+        description="El llamatón corre cada día a las 8:00 y cada corrida aparece aquí."
       />
     );
   }

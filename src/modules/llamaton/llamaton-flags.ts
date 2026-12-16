@@ -1,5 +1,5 @@
 // LLAMATON-1 — Interruptores del modo real (decisión 2 de la dueña, 10-12). Todos APAGADOS
-// por defecto: sin ellos el llamatón sólo existe como ensayo («Ensayar ahora»).
+// por defecto: sin ellos el llamatón no corre.
 //
 //   ENABLE_LLAMATON                      corrida real a las 8:00 (crea/asigna/enriquece/avisa en SellUp)
 //   ENABLE_LLAMATON_CONTACT_SEARCH       busca ≤1 contacto (Apollo People Search, sin revelar, sin Lusha)

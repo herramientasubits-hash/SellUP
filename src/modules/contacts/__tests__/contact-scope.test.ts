@@ -80,6 +80,10 @@ describe('actions.ts aplica el alcance en cada lectura de contactos', () => {
     assert.match(fn, /resolveContactScopeIds\(\)/);
     assert.match(fn, /account_id!inner/);
     assert.match(fn, /referencedTable: 'account'/);
+    // Lee todos, por páginas (16-12): un tope dejaba contactos fuera de la lista y de ⌘K.
+    assert.match(fn, /readAllAccountRows/);
+    assert.doesNotMatch(fn, /\.limit\(/);
+    assert.match(fn, /\.order\('id'/);
   });
 
   it('getContactById no abre un contacto fuera del alcance', () => {

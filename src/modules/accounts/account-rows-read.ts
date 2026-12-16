@@ -10,7 +10,7 @@ export interface AccountRowsError {
 }
 
 /**
- * Todas las filas de una lectura de empresas. `readPage` debe crear la consulta de nuevo en
+ * Todas las filas de una lectura de empresas (o de sus contactos). `readPage` debe crear la consulta de nuevo en
  * cada llamada y ordenarla por una clave estable (terminada en `id`). El error vuelve entero,
  * con su código; con error no se devuelven filas a medias.
  */
