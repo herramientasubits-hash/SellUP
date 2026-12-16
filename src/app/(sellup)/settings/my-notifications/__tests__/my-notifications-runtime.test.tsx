@@ -93,7 +93,7 @@ describe('Mis avisos de Slack', () => {
     assert.equal(notices.querySelectorAll('[role="switch"]').length, 2);
     // Diario antes que semanal, aunque el servidor los mande al revés.
     assert.match(bulletins.textContent ?? '', /Boletín diario[\s\S]*Boletín semanal/);
-    assert.equal(screen.queryByRole('switch', { name: 'Consumo de proveedores (80 % y 100 %)' }), null);
+    assert.equal(screen.queryByRole('switch', { name: 'Consumo y saldo de proveedores' }), null);
     assert.ok(screen.getByText('Lo elegiste tú'));
   });
 

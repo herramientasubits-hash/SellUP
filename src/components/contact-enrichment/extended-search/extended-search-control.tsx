@@ -97,7 +97,7 @@ export function ExtendedSearchControl({ candidateId, channel, onSaved }: Extende
         setSearch(result.search);
         window.dispatchEvent(new Event(EXTENDED_SEARCH_STARTED_EVENT));
       } else {
-        setError(extendedSearchErrorCopy(result.errorCode));
+        setError(result.message ?? extendedSearchErrorCopy(result.errorCode));
       }
     } catch {
       setError(extendedSearchErrorCopy('provider_error'));

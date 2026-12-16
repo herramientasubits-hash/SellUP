@@ -28,6 +28,8 @@ import type {
   UsdCostTruth,
 } from './types';
 import { getPeriodBounds } from './periods';
+import { isLiveBalanceProvider, resolveAvailableFromReading, type ProviderBalanceReading } from './live-balance-core';
+import { readProviderBalance, type BalanceCatalogEntry } from './live-balance.server';
 import { decideConfiguredLimit, type ConfiguredLimitDecision } from './configured-limit-gate';
 import { collectGroupSubtreeIds } from '@/modules/access/group-tree';
 import {
@@ -463,7 +465,8 @@ export async function checkBudget(
  * AGENT1-APOLLO-PROVIDER-CONSUMPTION-GATE-1 — whether a provider still has
  * quota under its OWN contracted allowance, using ONLY
  * `tool_catalog.monthly_credits_allowance` (or the live external balance when
- * `quota_source = 'api_synced'`) and `provider_usage_logs`. No `budget_rule`
+ * `quota_source = 'api_synced'`) and `provider_usage_logs`. For Apollo and Lusha
+ * the account's REAL balance wins over both (see `resolveLiveAvailability`). No `budget_rule`
  * is read or required: a `budget_rule` is an admin-configured SPEND LIMIT
  * (what `checkBudget` above resolves), which is a different concept from the
  * provider's own contracted quota resolved here. When no allowance is
@@ -488,6 +491,27 @@ export interface ProviderQuotaAvailability {
   periodEnd: string;
 }
 
+/**
+ * Dueña 16-12 — lo disponible según el saldo REAL de la cuenta (Apollo y Lusha):
+ * el saldo leído menos lo que SellUp gastó desde esa lectura y lo reservado en
+ * curso. `null` = sin saldo que leer: manda la cuota configurada, como antes.
+ * La usan el control de cupo y el panel, para que nunca muestren cifras distintas.
+ */
+async function resolveLiveAvailability(
+  admin: ReturnType<typeof getAdminClient>,
+  entry: BalanceCatalogEntry,
+  reservedCredits: number,
+): Promise<{ available: number; reading: ProviderBalanceReading } | null> {
+  const reading = await readProviderBalance(entry);
+  if (!reading) return null;
+  const rows = await getConsumptionGlobal(admin, entry.providerKey, reading.readAt, new Date().toISOString());
+  const spentSince = rows.reduce((total, row) => total + (row.creditsUsed ?? 0), 0);
+  return {
+    available: resolveAvailableFromReading({ remaining: reading.remaining, spentSince, reserved: reservedCredits }),
+    reading,
+  };
+}
+
 export async function checkProviderQuotaAvailable(
   providerKey: string,
 ): Promise<ProviderQuotaAvailability> {
@@ -507,19 +531,21 @@ export async function checkProviderQuotaAvailable(
     !entry.quotaOverrideManual &&
     entry.creditsRemainingExternal !== null;
 
-  // No catalog entry, or no configured quota and no live external balance ⇒
-  // nothing to enforce against. The absence of a configured quota never
-  // invents a limit — same discipline as `checkBudget` with no matched rule.
-  if (!entry || (!isApiSyncedLive && entry.monthlyCreditsAllowance === null)) {
-    return {
-      allowed: true,
-      providerCreditsAvailable: null,
-      consumedCredits: 0,
-      reservedCredits: 0,
-      periodStart,
-      periodEnd,
-    };
-  }
+  const unlimited: ProviderQuotaAvailability = {
+    allowed: true,
+    providerCreditsAvailable: null,
+    consumedCredits: 0,
+    reservedCredits: 0,
+    periodStart,
+    periodEnd,
+  };
+  if (!entry) return unlimited;
+
+  // No configured quota and no balance to read ⇒ nothing to enforce against. The
+  // absence of a configured quota never invents a limit — same discipline as
+  // `checkBudget` with no matched rule.
+  const hasConfiguredQuota = isApiSyncedLive || entry.monthlyCreditsAllowance !== null;
+  if (!hasConfiguredQuota && !isLiveBalanceProvider(providerKey)) return unlimited;
 
   const usageLogs = await getConsumptionGlobal(admin, providerKey, periodStart, periodEnd);
   const consumed = await resolveEffectiveConsumption(admin, {
@@ -529,9 +555,14 @@ export async function checkProviderQuotaAvailable(
     periodEnd,
   });
 
-  const providerCreditsAvailable = isApiSyncedLive
-    ? entry.creditsRemainingExternal!
-    : entry.monthlyCreditsAllowance! - consumed.credits - consumed.reservedCredits;
+  const live = await resolveLiveAvailability(admin, entry, consumed.reservedCredits);
+  if (!live && !hasConfiguredQuota) return unlimited;
+
+  const providerCreditsAvailable = live
+    ? live.available
+    : isApiSyncedLive
+      ? entry.creditsRemainingExternal!
+      : entry.monthlyCreditsAllowance! - consumed.credits - consumed.reservedCredits;
 
   return {
     allowed: providerCreditsAvailable > 0,
@@ -654,7 +685,7 @@ export async function getAdminBudgetSummary(): Promise<AdminBudgetSummary> {
 
   // Base: all active catalog entries. Merge rules + consumption onto each.
   const providers: AdminProviderBudgetRow[] = await Promise.all(
-    catalogEntries.map(async ({ providerKey, displayName, monthlyCreditsAllowance, monthlyUsdAllowance, quotaSource, quotaSyncedAt, quotaSyncError, quotaOverrideManual, creditsRemainingExternal, usdCostMtd }) => {
+    catalogEntries.map(async ({ providerKey, displayName, monthlyCreditsAllowance, monthlyUsdAllowance, quotaSource, quotaSyncedAt, quotaSyncError, quotaOverrideManual, creditsRemainingExternal, usdCostMtd, billingPeriodEnd }) => {
       const rules = rulesByProvider.get(providerKey) ?? [];
       const globalRule = rules.find((r) => r.scope_type === 'global') ?? null;
       const periodType = globalRule?.period_type ?? 'monthly';
@@ -683,7 +714,15 @@ export async function getAdminBudgetSummary(): Promise<AdminBudgetSummary> {
       // For manual quota (or api_synced with override): derive from allowance minus SellUp consumption.
       const isApiSyncedLive =
         quotaSource === 'api_synced' && !quotaOverrideManual && creditsRemainingExternal !== null;
-      const providerCreditsAvailable = isApiSyncedLive
+      // Apollo y Lusha: el saldo real, con el mismo cálculo del control de cupo.
+      const live = await resolveLiveAvailability(
+        admin,
+        { providerKey, creditsRemainingExternal, quotaSyncedAt, billingPeriodEnd },
+        (consumption.get(providerKey) ?? EMPTY_EFFECTIVE_CONSUMPTION).reservedCredits,
+      );
+      const providerCreditsAvailable = live
+        ? live.available
+        : isApiSyncedLive
         ? creditsRemainingExternal
         : monthlyCreditsAllowance !== null
           ? monthlyCreditsAllowance - consumed.credits - consumed.reservedCredits
@@ -724,10 +763,11 @@ export async function getAdminBudgetSummary(): Promise<AdminBudgetSummary> {
         providerCreditsAvailable,
         providerUsdAvailable,
         quotaSource: quotaSource as import('./types').QuotaSource | null,
-        quotaSyncedAt,
-        quotaSyncError,
+        quotaSyncedAt: live?.reading.readAt ?? quotaSyncedAt,
+        quotaSyncError: live?.reading.source === 'live' ? null : quotaSyncError,
         quotaOverrideManual,
-        creditsRemainingExternal,
+        creditsRemainingExternal: live?.reading.remaining ?? creditsRemainingExternal,
+        quotaFromLiveBalance: live !== null,
         usdCostMtd,
       };
     }),

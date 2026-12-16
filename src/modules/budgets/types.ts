@@ -178,6 +178,8 @@ export interface AdminProviderBudgetRow {
   quotaOverrideManual: boolean;
   /** Credits remaining as reported by the provider's API. null if never synced. Hito L2. */
   creditsRemainingExternal: number | null;
+  /** true = lo disponible sale del saldo real de la cuenta, no de la cuota configurada (dueña 16-12). */
+  quotaFromLiveBalance?: boolean;
   /** USD cost month-to-date as reported by the provider's API. null if not available. Hito L2.3. */
   usdCostMtd: number | null;
 }

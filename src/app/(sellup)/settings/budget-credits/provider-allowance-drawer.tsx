@@ -61,6 +61,18 @@ function QuotaSourceSection({
     sourceDescription = 'El último intento de sincronización falló.';
   }
 
+  if (provider.quotaFromLiveBalance) {
+    return (
+      <DrawerSection title="Fuente de cuota" icon={Coins} contentClassName="space-y-0.5">
+        <p className="text-sm font-medium text-foreground">Saldo real de la cuenta (automático)</p>
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          SellUp consulta el saldo cada 10 minutos. Lo que escribas abajo sólo se usa si no hay un
+          saldo que leer.
+        </p>
+      </DrawerSection>
+    );
+  }
+
   return (
     <DrawerSection title="Fuente de cuota" icon={Coins} contentClassName="space-y-2.5">
       <div className="space-y-0.5">

@@ -203,7 +203,8 @@ export function TabResumen({
   const hasQuota = row.providerMonthlyCreditsAllowance != null || row.providerMonthlyUsdAllowance != null;
 
   // Barra de uso: solo cuando hay cuota de créditos
-  const progressPct = hasQuota && row.providerMonthlyCreditsAllowance != null && row.consumedCredits != null
+  // Con saldo real, comparar el mes con la cuota manual daría un porcentaje sin sentido.
+  const progressPct = !row.quotaFromLiveBalance && hasQuota && row.providerMonthlyCreditsAllowance != null && row.consumedCredits != null
     ? Math.min(100, Math.round((row.consumedCredits / row.providerMonthlyCreditsAllowance) * 100))
     : null;
 
@@ -219,7 +220,7 @@ export function TabResumen({
   const syncErrorMsg = latestSyncLog?.errorMessage ?? row.quotaSyncError ?? null;
   const syncTone = syncSignal === 'ok' ? 'positive' : syncSignal === 'error' ? 'negative' : 'neutral';
 
-  const actions = resolveSuggestedActions(row, ms, syncSignal, hasQuota, providerRules.length);
+  const actions = resolveSuggestedActions(row, ms, syncSignal, hasQuota || row.quotaFromLiveBalance === true, providerRules.length);
 
   return (
     <div className="space-y-4">
@@ -247,7 +248,7 @@ export function TabResumen({
             <InfoRow label="Consumo del mes" value={<span title={consumed.description}>{consumed.label}</span>} />
             <InfoRow
               label="Cuota configurada"
-              value={hasQuota ? allowance : <span className="text-muted-foreground">Sin cuota configurada</span>}
+              value={row.quotaFromLiveBalance ? 'Automática (saldo real)' : hasQuota ? allowance : <span className="text-muted-foreground">Sin cuota configurada</span>}
             />
             {row.activeRules > 0 && (
               <InfoRow label="Reglas activas" value={`${row.activeRules} regla${row.activeRules !== 1 ? 's' : ''}`} />

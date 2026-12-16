@@ -6,6 +6,7 @@
 // exigir. Sólo lectura (🔴 el presupuesto se LEE, nunca se toca).
 // ============================================================
 
+import { isLiveBalanceProvider } from '@/modules/budgets/live-balance-core';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { displayUserName } from '@/modules/access/user-names';
 import { roleLabelFor } from '@/modules/access/role-labels';
@@ -205,7 +206,8 @@ export function createAssistantAdminDataSource(
           return {
             proveedor: t.display_name || providerDisplayName(t.provider_key),
             unidad: t.consumption_unit,
-            asignacionMensualCreditos: t.monthly_credits_allowance === null ? null : Number(t.monthly_credits_allowance),
+            // Apollo y Lusha ya no tienen cuota del mes: manda el saldo de la cuenta.
+            asignacionMensualCreditos: isLiveBalanceProvider(t.provider_key) || t.monthly_credits_allowance === null ? null : Number(t.monthly_credits_allowance),
             asignacionMensualUsd: t.monthly_usd_allowance === null ? null : Number(t.monthly_usd_allowance),
             usadoMesCreditos: round2(u.credits),
             usadoMesUsd: round2(u.usd),

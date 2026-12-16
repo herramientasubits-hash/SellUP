@@ -294,7 +294,7 @@ function OperationalStatusSection({ row, ms }: { row: AdminProviderBudgetRow; ms
         <InfoRow label="Cuota configurada" value={allowance} />
         <InfoRow
           label="Fuente de cuota"
-          value={<span className="text-muted-foreground">{quotaSourceLabel(row.quotaSource)}</span>}
+          value={<span className="text-muted-foreground">{quotaSourceLabel(row.quotaSource, row.quotaFromLiveBalance)}</span>}
         />
         {row.creditsRemainingExternal != null && (
           <InfoRow
