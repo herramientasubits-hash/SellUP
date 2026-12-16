@@ -71,7 +71,7 @@ export function configuredLimitMessage(providerKey: string, decision: Extract<Co
   const provider = PROVIDER_LABELS[providerKey] ?? providerKey;
   const left = decision.availableCredits === 1 ? 'queda 1 crédito' : `quedan ${decision.availableCredits} créditos`;
   if (decision.reason === 'provider_quota') {
-    return `${provider} no tiene créditos suficientes para esta búsqueda (${left}).`;
+    return `${provider} no tiene créditos suficientes para esta búsqueda (${left}). Es el saldo de toda la empresa, no tu límite.`;
   }
   const base = `Llegaste al límite de créditos de ${provider} que fijó un administrador en Configuración (${left}).`;
   const approval = decision.approval;

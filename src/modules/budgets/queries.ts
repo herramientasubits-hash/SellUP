@@ -10,6 +10,7 @@ import type { BudgetRule } from '@/modules/usage-tracking/types';
 import { fetchAllPages, type PageFetcher } from '@/lib/supabase/paginated-read';
 import type { OrgGroupLike } from '@/modules/access/group-tree';
 import type { UserBudgetContext } from './types';
+import { groupAncestorChain } from './rule-match-core';
 import {
   WATERFALL_USAGE_CORRELATION_KEY,
   type ReservationSnapshotRow,
@@ -172,16 +173,7 @@ export function buildGroupAncestorChain(
   groupId: string,
   allGroups: OrgGroupLike[],
 ): string[] {
-  const byId = new Map(allGroups.map((g) => [g.id, g]));
-  const chain: string[] = [];
-  const visited = new Set<string>();
-  let current: string | null = groupId;
-  while (current !== null && !visited.has(current)) {
-    visited.add(current);
-    chain.push(current);
-    current = byId.get(current)?.parent_group_id ?? null;
-  }
-  return chain;
+  return groupAncestorChain(groupId, allGroups);
 }
 
 /**
@@ -506,11 +498,12 @@ export async function getActiveCatalogEntries(
   quotaOverrideManual: boolean;
   creditsRemainingExternal: number | null;
   usdCostMtd: number | null;
+  billingPeriodEnd: string | null;
 }>> {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data } = await (admin as any)
     .from('tool_catalog')
-    .select('provider_key, display_name, monthly_credits_allowance, monthly_usd_allowance, quota_source, quota_synced_at, quota_sync_error, quota_override_manual, credits_remaining_external, usd_cost_mtd')
+    .select('provider_key, display_name, monthly_credits_allowance, monthly_usd_allowance, quota_source, quota_synced_at, quota_sync_error, quota_override_manual, credits_remaining_external, usd_cost_mtd, billing_period_end')
     .eq('is_active', true)
     .order('provider_key');
 
@@ -526,6 +519,7 @@ export async function getActiveCatalogEntries(
     quotaOverrideManual: (r.quota_override_manual as boolean | null) ?? false,
     creditsRemainingExternal: r.credits_remaining_external != null ? Number(r.credits_remaining_external) : null,
     usdCostMtd: r.usd_cost_mtd != null ? Number(r.usd_cost_mtd) : null,
+    billingPeriodEnd: (r.billing_period_end as string | null) ?? null,
   }));
 }
 

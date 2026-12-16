@@ -4152,6 +4152,11 @@ jobs:
       - name: Run budget rule deletion guard
         run: npm run test:budget-rule-delete
 
+      # Subir créditos a una o varias personas de una regla (dueña 16-12): a quién
+      # le sirve, quién puede hacerlo, y que editar o quitar no toque lo demás.
+      - name: Run per-person credit increase tests
+        run: npm run test:budget-person-increases
+
       # ─────────────────────────────────────────────────────────────────────────
       # BR-SOURCE FUNCTIONAL CUT B — el runtime que consume la 127.
       #

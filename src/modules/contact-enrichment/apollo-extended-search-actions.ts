@@ -76,7 +76,7 @@ export async function getCandidateExtendedSearchesAction(
 export async function startExtendedSearchAction(input: {
   candidateId: string;
   channel: ExtendedSearchChannel;
-}): Promise<{ ok: true; search: ExtendedSearchRow } | { ok: false; errorCode: string }> {
+}): Promise<{ ok: true; search: ExtendedSearchRow } | { ok: false; errorCode: string; message?: string }> {
   const userId = await activeUserId();
   if (!userId) return { ok: false, errorCode: 'forbidden' };
   if (!isChannel(input?.channel)) return { ok: false, errorCode: 'unavailable' };

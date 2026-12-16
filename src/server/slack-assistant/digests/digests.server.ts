@@ -18,6 +18,15 @@ import { createAssistantAdminDataSource } from '../admin-data-source.server';
 import { effectiveBatchOwnerClause, usagePeriodStart } from '../query-helpers';
 import { isNotificationEnabled, type NotificationKey } from '@/modules/notifications/notification-catalog';
 import { loadNotificationSettingRows } from '@/modules/notifications/notification-settings.server';
+import {
+  evaluateLiveBalanceAlert,
+  LIVE_BALANCE_PACE_DAYS,
+  LIVE_BALANCE_PROVIDERS,
+  liveBalanceAlertMessage,
+  liveBalanceAlertTitle,
+} from '@/modules/budgets/live-balance-core';
+import { readProviderBalance } from '@/modules/budgets/live-balance.server';
+import { getActiveCatalogEntries, getConsumptionGlobal } from '@/modules/budgets/queries';
 import { costAlertMessage, costAlertTitle, evaluateCostAlerts, providerBlockedTitle } from './cost-alerts';
 import {
   isBogotaWeekday,
@@ -116,6 +125,44 @@ export async function runCostAlerts(admin: SupabaseClient, now: Date): Promise<n
 }
 
 /**
+ * Apollo y Lusha: aviso cuando a la cuenta le queda el 20 % y el 10 % de sus
+ * créditos (dueña 16-12), con el día en que se agotan al ritmo reciente. Cada
+ * umbral avisa una vez al mes mientras siga bajo.
+ */
+export async function runLiveBalanceAlerts(admin: SupabaseClient, now: Date): Promise<number> {
+  if (process.env.SELLUP_SLACK_COST_ALERTS?.trim().toLowerCase() === 'off') return 0;
+  const entries = await getActiveCatalogEntries(admin);
+  const paceStart = new Date(now.getTime() - LIVE_BALANCE_PACE_DAYS * DAY_MS).toISOString();
+  let sent = 0;
+  for (const providerKey of LIVE_BALANCE_PROVIDERS) {
+    const entry = entries.find((e) => e.providerKey === providerKey);
+    const reading = entry ? await readProviderBalance(entry, undefined, { forceFresh: true }) : null;
+    if (!entry || !reading || reading.source !== 'live') continue;
+    const rows = await getConsumptionGlobal(admin, providerKey, paceStart, now.toISOString());
+    const alert = evaluateLiveBalanceAlert(
+      {
+        proveedor: providerDisplayName(providerKey),
+        remaining: reading.remaining,
+        // Lusha puede no informar el total: entonces vale el del plan cargado en Proveedores.
+        total: reading.total ?? (providerKey === 'lusha' ? entry.monthlyCreditsAllowance : null),
+        spentLast14Days: rows.reduce((total, row) => total + (row.creditsUsed ?? 0), 0),
+        billingPeriodEnd: entry.billingPeriodEnd,
+      },
+      now,
+    );
+    if (!alert) continue;
+    sent += await notifyOnce(
+      admin,
+      await activeAdmins(admin),
+      { type: 'budget_threshold', title: liveBalanceAlertTitle(alert), message: liveBalanceAlertMessage(alert), actionLabel: 'Ver proveedores', actionUrl: '/settings/providers' },
+      usagePeriodStart('mes', now),
+      'cost_alerts',
+    );
+  }
+  return sent;
+}
+
+/**
  * Un proveedor dejó de responder por saldo o llave: aviso inmediato a los
  * administradores, una vez al día por proveedor. Lo llama el registro de uso.
  */
@@ -182,6 +229,7 @@ export async function runSlackDailyDigests(now: Date = new Date()): Promise<Reco
   }
   for (const [key, run] of [
     ['costAlerts', runCostAlerts],
+    ['liveBalanceAlerts', runLiveBalanceAlerts],
     ['dailyReminders', runDailyReminders],
   ] as const) {
     try {

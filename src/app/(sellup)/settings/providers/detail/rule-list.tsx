@@ -44,7 +44,7 @@ function BalanceLine({ balance }: { balance: RulePeriodBalance }) {
   const parts = [`${formatCredits(balance.balance.base)} de la regla`];
   if (balance.balance.topUps > 0) parts.push(`${formatCredits(balance.balance.topUps)} de recarga`);
   if (balance.balance.carriedIn > 0) parts.push(`${formatCredits(balance.balance.carriedIn)} de reserva`);
-  if (balance.grantsTotal > 0) parts.push(`${formatCredits(balance.grantsTotal)} aprobados`);
+  if (balance.grantsTotal > 0) parts.push(`${formatCredits(balance.grantsTotal)} para personas`);
   return (
     <p className="pb-2 text-xs leading-relaxed text-muted-foreground">
       <span className="font-medium tabular-nums text-foreground">
