@@ -53,6 +53,8 @@ export async function proxy(request: NextRequest) {
 //   api/cron/post-approval-nit-enrich                → enriquecimiento oficial post-aprobación (CRON_SECRET)
 //   api/cron/bulk-search-rounds                      → rondas de la búsqueda masiva que pide el propio
 //                                                      servidor (CRON_SECRET; además ENABLE_GROWTH_BULK_SEARCH_SERVER_RUNNER)
+//   api/cron/rumbo-bulk-runs                         → pasos de Rumbo «por lotes» que pide el propio servidor
+//                                                      (CRON_SECRET; además ENABLE_RUMBO_BULK_SERVER_RUNNER)
 //
 // AGENT1-AUDIT-WS1 — los dos últimos faltaban: `apollo-round-continuation` está en
 // `vercel.json` y cada disparo diario recibía 307 → /login sin llegar al handler.
@@ -65,6 +67,6 @@ export async function proxy(request: NextRequest) {
 // expone un cron nuevo de nombre parecido.
 export const config = {
   matcher: [
-    '/((?!_next/static(?:$|/)|_next/image(?:$|/)|favicon.ico(?:$|/)|api/health(?:$|/)|api/integrations/slack/oauth/callback(?:$|/)|api/integrations/slack/events(?:$|/)|api/integrations/slack/interactions(?:$|/)|api/integrations/samu/webhook(?:$|/)|api/integrations/apollo/phone-reveal/webhook(?:$|/)|api/integrations/apollo/extended-search/webhook(?:$|/)|api/cron/enrich(?:$|/)|api/cron/phone-reveal-recovery(?:$|/)|api/cron/claude-rescue-continuation(?:$|/)|api/cron/llamaton(?:$|/)|api/cron/apollo-round-continuation(?:$|/)|api/cron/post-approval-nit-enrich(?:$|/)|api/cron/bulk-search-rounds(?:$|/)|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
+    '/((?!_next/static(?:$|/)|_next/image(?:$|/)|favicon.ico(?:$|/)|api/health(?:$|/)|api/integrations/slack/oauth/callback(?:$|/)|api/integrations/slack/events(?:$|/)|api/integrations/slack/interactions(?:$|/)|api/integrations/samu/webhook(?:$|/)|api/integrations/apollo/phone-reveal/webhook(?:$|/)|api/integrations/apollo/extended-search/webhook(?:$|/)|api/cron/enrich(?:$|/)|api/cron/phone-reveal-recovery(?:$|/)|api/cron/claude-rescue-continuation(?:$|/)|api/cron/llamaton(?:$|/)|api/cron/apollo-round-continuation(?:$|/)|api/cron/post-approval-nit-enrich(?:$|/)|api/cron/bulk-search-rounds(?:$|/)|api/cron/rumbo-bulk-runs(?:$|/)|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
   ],
 };

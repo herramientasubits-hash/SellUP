@@ -62,6 +62,8 @@ import {
   useBulkSearches,
 } from '@/components/prospect-batches/bulk-search/bulk-search-rows';
 import { bulkDisplayState } from '@/modules/prospect-batches/bulk-search/bulk-search-display';
+import { useRumboBulkDriver } from '@/modules/prospect-batches/rumbo-bulk/rumbo-bulk-client';
+import { RumboBulkProcessRow } from '@/components/prospect-batches/rumbo-bulk/rumbo-bulk-process-row';
 import {
   agentRunProcessItem,
   bulkSearchProcessItem,
@@ -282,6 +284,9 @@ export function AgentRunsProcessCenter({ className }: { className?: string }) {
   const bulk = useBulkSearches();
   const bulkSearchActive = bulk.active;
   const bulkSearchVisible = bulk.visible.length > 0;
+  // Propuesta 15-12 — Rumbo «por lotes»: este centro conduce los lotes en curso de quien
+  // los lanzó (2 empresas a la vez) mientras SellUp esté abierto.
+  const rumboBulk = useRumboBulkDriver();
   // El avance en vivo del Agente 3 y el cierre de búsquedas de contactos desligadas.
   const firstContactStages = useFirstContactLiveStages(firstContactRuns);
   useContactSearchTicker(contactSearchRuns);
@@ -303,13 +308,14 @@ export function AgentRunsProcessCenter({ className }: { className?: string }) {
   // La corrida a medias también es trabajo en curso.
   if (continuationActive) counts.running += 1;
   if (bulkSearchActive) counts.running += 1;
+  for (const run of rumboBulk.runs) counts[run.status === 'running' ? 'running' : run.counts.failed > 0 ? 'failed' : 'done'] += 1;
   for (const run of firstContactRuns) counts[run.status === 'running' ? 'running' : run.status === 'succeeded' ? 'done' : 'failed'] += 1;
   for (const run of contactSearchRuns) counts[run.status === 'running' ? 'running' : run.status === 'succeeded' ? 'done' : 'failed'] += 1;
   if (rescueRun) counts[rescueWorking ? 'running' : 'done'] += 1;
   const running = counts.running;
   const finished = counts.done + counts.failed;
   const isEmpty =
-    runs.length === 0 && firstContactRuns.length === 0 && contactSearchRuns.length === 0 && !continuationActive && !bulkSearchVisible && !rescueRun;
+    runs.length === 0 && firstContactRuns.length === 0 && contactSearchRuns.length === 0 && !continuationActive && !bulkSearchVisible && !rescueRun && rumboBulk.runs.length === 0;
   const summary = processCenterSummary(counts);
   const store = getAgentRunsStore();
   const router = useRouter();
@@ -453,6 +459,9 @@ export function AgentRunsProcessCenter({ className }: { className?: string }) {
                 onActiveChange={setContinuationActive}
               />
               {rescueRun && <RescueRunRow run={rescueRun} view={rescueView} onNavigate={close} />}
+              {rumboBulk.runs.map((run) => (
+                <RumboBulkProcessRow key={`rumbo-bulk:${run.id}`} run={run} onNavigate={close} />
+              ))}
               {orderedItems.map((item) => {
                 if ('firstContact' in item) {
                   return (

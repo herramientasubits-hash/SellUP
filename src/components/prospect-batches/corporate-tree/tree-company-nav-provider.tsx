@@ -15,7 +15,11 @@
 import * as React from 'react';
 import dynamic from 'next/dynamic';
 import { toast } from 'sonner';
-import { Building2, MapPin } from '@/icons';
+import { Building2, GitBranch, MapPin, PackageOpen, Target } from '@/icons';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { CorporateTreeTabContent, useCorporateTreeTab } from './candidate-corporate-tree-tab';
+import { useAccountCorporateTreeSearch } from './account-corporate-tree-search';
+import { CompanySearchesTabContent, useCompanyRelatedSearches } from '@/components/prospect-batches/rumbo-bulk/company-searches-tab';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { DrawerShell } from '@/components/shared/drawer-shell';
 import { DrawerSection } from '@/components/shared/drawer-section';
@@ -253,7 +257,54 @@ function TreeAccountReadOnlySheet({
             ))}
           </dl>
         </DrawerSection>
+        {preview && <ReadOnlyCompanySearchTabs preview={preview} name={name} />}
       </div>
     </DrawerShell>
+  );
+}
+
+/**
+ * Propuesta 15-12 (sección 9) — la empresa de otra persona se abre en solo lectura, pero
+ * Árbol, Competidores y Proveedores se ven completos y sus botones «Buscar…» quedan
+ * activos (cualquier persona puede buscarlos). Siguen ocultos editar, aprobar, revelar y
+ * buscar contactos.
+ */
+function ReadOnlyCompanySearchTabs({ preview, name }: { preview: TreeAccountPreview; name: string }) {
+  const [tab, setTab] = React.useState('asociaciones');
+  const tree = useCorporateTreeTab({ accountId: preview.id });
+  const root = React.useMemo(
+    () => ({ name, website: preview.domain ?? preview.website ?? undefined, countryCode: preview.countryCode ?? undefined, accountId: preview.id }),
+    [name, preview.domain, preview.website, preview.countryCode, preview.id],
+  );
+  const treeSearch = useAccountCorporateTreeSearch({ root, reload: tree.reload, besideDetail: true });
+  const competitors = useCompanyRelatedSearches({ accountId: preview.id, mode: 'competitors' });
+  const suppliers = useCompanyRelatedSearches({ accountId: preview.id, mode: 'suppliers' });
+  const suppliersVisible = suppliers.state.kind === 'ready' && suppliers.state.suppliersEnabled;
+  const company = React.useMemo(
+    () => ({ name, domain: preview.domain, countryCode: preview.countryCode, accountId: preview.id }),
+    [name, preview.domain, preview.countryCode, preview.id],
+  );
+  return (
+    <>
+      <Tabs value={tab} onValueChange={setTab}>
+        <TabsList variant="segmented" className="mb-2 max-w-full overflow-x-auto">
+          <TabsTrigger value="asociaciones"><GitBranch className="h-4 w-4" /> Árbol</TabsTrigger>
+          <TabsTrigger value="competidores"><Target className="h-4 w-4" /> Competidores</TabsTrigger>
+          {suppliersVisible && <TabsTrigger value="proveedores"><PackageOpen className="h-4 w-4" /> Proveedores</TabsTrigger>}
+        </TabsList>
+        <TabsContent value="asociaciones">
+          <CorporateTreeTabContent state={tree.state} search={treeSearch.search} />
+        </TabsContent>
+        <TabsContent value="competidores">
+          <CompanySearchesTabContent mode="competitors" state={competitors.state} company={company} />
+        </TabsContent>
+        {suppliersVisible && (
+          <TabsContent value="proveedores">
+            <CompanySearchesTabContent mode="suppliers" state={suppliers.state} company={company} />
+          </TabsContent>
+        )}
+      </Tabs>
+      {treeSearch.panel}
+    </>
   );
 }

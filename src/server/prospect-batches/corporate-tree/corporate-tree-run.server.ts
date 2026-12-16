@@ -331,7 +331,10 @@ async function loadExistingRoot(
     if (data) return { name: data.name as string, website: (data.website as string | null) ?? null, countryCode: (data.country_code as string | null) ?? null };
   }
   if (ref.accountId) {
-    const { data } = await supabase.from('accounts').select('name, website, country_code').eq('id', ref.accountId).maybeSingle();
+    // Propuesta 15-12 (sección 8) — la empresa de partida se resuelve SIN filtrar por dueño:
+    // así el árbol buscado de una empresa de otra persona queda enlazado a su cuenta. Sólo se
+    // leen nombre, web y país (no da permiso de actuar sobre ella).
+    const { data } = await createSupabaseAdminClient().from('accounts').select('name, website, country_code').eq('id', ref.accountId).maybeSingle();
     if (data) return { name: data.name as string, website: (data.website as string | null) ?? null, countryCode: (data.country_code as string | null) ?? null };
   }
   return null;

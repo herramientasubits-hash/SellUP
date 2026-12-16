@@ -46,6 +46,11 @@ export interface SearchRow {
    * la masiva es una sola búsqueda, no una fila por ronda). Sus lotes, en orden.
    */
   bulkGroup?: { batchIds: string[] } | null;
+  /**
+   * Propuesta 15-12 (sección 7) — la búsqueda salió de Rumbo «por lotes»: «Parte de:
+   * Competidores por lotes · 15/12/2026», con enlace al grupo.
+   */
+  bulkRun?: { id: string; label: string } | null;
 }
 
 export interface SearchesSummary {
@@ -253,6 +258,20 @@ export function summarizeSearches(rows: readonly SearchRow[]): SearchesSummary {
     approved: rows.reduce((acc, row) => acc + row.approved, 0),
     open: rows.filter((row) => row.needsReview > 0).length,
   };
+}
+
+/**
+ * Propuesta 15-12 — marca cada búsqueda que salió de un grupo «por lotes». Siguen siendo
+ * filas propias (cada empresa tiene su búsqueda); sólo dicen de qué grupo salieron.
+ */
+export function markRumboBulkParents(
+  rows: readonly SearchRow[],
+  parents: ReadonlyMap<string, { runId: string; label: string }>,
+): SearchRow[] {
+  return rows.map((row) => {
+    const parent = parents.get(row.id);
+    return parent ? { ...row, bulkRun: { id: parent.runId, label: parent.label } } : row;
+  });
 }
 
 /** Por revisar, filtrado por una búsqueda. */

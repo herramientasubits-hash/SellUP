@@ -14,6 +14,8 @@ import {
   PhoneCall,
   Rumbo,
   MessageSquare,
+  PackageOpen,
+  Target,
 } from "@/icons";
 import { DrawerShell } from '@/components/shared/drawer-shell';
 import type { ComponentProps } from 'react';
@@ -31,6 +33,11 @@ import { CorporateTreeTabContent, useCorporateTreeTab } from '@/components/prosp
 import { TreeBackButton, useTreeCompanyNav, type TreeBackTo } from '@/components/prospect-batches/corporate-tree/tree-company-nav';
 import type { TreeCompanyOpenRequest } from '@/modules/prospect-batches/corporate-tree/tree-company-view';
 import { useAccountCorporateTreeSearch } from '@/components/prospect-batches/corporate-tree/account-corporate-tree-search';
+import {
+  CompanySearchesTabContent,
+  useCompanyRelatedSearches,
+  type CompanySearchesState,
+} from '@/components/prospect-batches/rumbo-bulk/company-searches-tab';
 import type { AccountContactEnrichmentRun } from '@/modules/contact-enrichment/account-run-history-types';
 import {
   PIPELINE_STATUS_LABELS,
@@ -150,6 +157,16 @@ interface SheetData {
   freshBrief: boolean;
 }
 
+/** «Competidores (2)»: cuántas búsquedas tiene. */
+function companySearchesTabLabel(label: string, state: CompanySearchesState): string {
+  return state.kind === 'ready' && state.searches.length > 0 ? `${label} (${state.searches.length})` : label;
+}
+
+/** «Proveedores» sólo con la búsqueda de proveedores encendida (la misma bandera de hoy). */
+function suppliersTabVisible(state: CompanySearchesState): boolean {
+  return state.kind === 'ready' && state.suppliersEnabled;
+}
+
 /** Pestaña «Comentarios» (sólo existe con la migración 168 aplicada). */
 const COMMENTS_TAB_ID = 'comentarios';
 
@@ -214,6 +231,16 @@ export function AccountDetailSheet({
     [treeAccount],
   );
   const treeSearch = useAccountCorporateTreeSearch({ root: treeRoot, reload: corporateTree.reload, besideDetail: true });
+  // Propuesta 15-12 (sección 9) — «Competidores» y «Proveedores», junto a «Árbol».
+  const competitorSearches = useCompanyRelatedSearches({ accountId: open ? accountId : null, mode: 'competitors' });
+  const supplierSearches = useCompanyRelatedSearches({ accountId: open ? accountId : null, mode: 'suppliers' });
+  const rumboCompany = React.useMemo(
+    () =>
+      treeAccount
+        ? { name: treeAccount.name, domain: treeAccount.domain ?? null, countryCode: treeAccount.country_code ?? null, accountId: treeAccount.id }
+        : null,
+    [treeAccount],
+  );
   const besideAgent = agentPanelOpen || treeSearch.panelOpen;
   const [commentPreset, setCommentPreset] = React.useState<CommentComposerPreset | null>(null);
   const openComments = React.useCallback(
@@ -462,6 +489,10 @@ export function AccountDetailSheet({
                     <TabsTrigger value="actividad"><Activity className="h-4 w-4" /> Actividad</TabsTrigger>
                     <TabsTrigger value="agentes"><Rumbo className="h-4 w-4" /> Rumbo</TabsTrigger>
                     <TabsTrigger value="asociaciones"><GitBranch className="h-4 w-4" /> Árbol</TabsTrigger>
+                    <TabsTrigger value="competidores"><Target className="h-4 w-4" /> {companySearchesTabLabel('Competidores', competitorSearches.state)}</TabsTrigger>
+                    {suppliersTabVisible(supplierSearches.state) && (
+                      <TabsTrigger value="proveedores"><PackageOpen className="h-4 w-4" /> {companySearchesTabLabel('Proveedores', supplierSearches.state)}</TabsTrigger>
+                    )}
                     {comments.available && (
                       <TabsTrigger value={COMMENTS_TAB_ID}>
                         <MessageSquare className="h-4 w-4" /> Comentarios
@@ -627,6 +658,16 @@ export function AccountDetailSheet({
                   <TabsContent value="asociaciones">
                     <CorporateTreeTabContent state={corporateTree.state} search={treeSearch.search} onOpenCompany={openTreeCompany} />
                   </TabsContent>
+
+                  {/* Propuesta 15-12 — lo que Rumbo buscó de esta empresa, la haya buscado quien sea. */}
+                  <TabsContent value="competidores">
+                    <CompanySearchesTabContent mode="competitors" state={competitorSearches.state} company={rumboCompany} onOpenCompany={openTreeCompany} />
+                  </TabsContent>
+                  {suppliersTabVisible(supplierSearches.state) && (
+                    <TabsContent value="proveedores">
+                      <CompanySearchesTabContent mode="suppliers" state={supplierSearches.state} company={rumboCompany} onOpenCompany={openTreeCompany} />
+                    </TabsContent>
+                  )}
 
                   {/* Comentarios y alertas (168): de la empresa y de sus contactos */}
                   {comments.available && (

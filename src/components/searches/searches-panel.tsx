@@ -17,7 +17,11 @@ import {
   listBulkSearchesForUser,
   resolveBulkSearchAccess,
 } from '@/modules/prospect-batches/bulk-search/bulk-search-service.server';
-import { toSearchRow } from '@/modules/prospect-batches/searches/search-rows';
+import { markRumboBulkParents, toSearchRow } from '@/modules/prospect-batches/searches/search-rows';
+import { rumboBulkRunTitle } from '@/modules/prospect-batches/rumbo-bulk/rumbo-bulk-core';
+import { currentActiveInternalUserId, listRumboBulkRunsForViewer, loadBulkParentsByBatch } from '@/modules/prospect-batches/rumbo-bulk/rumbo-bulk-service.server';
+import { formatRumboBulkDate } from '@/modules/prospect-batches/rumbo-bulk/rumbo-bulk-view';
+import { RumboBulkRunsCard } from '@/components/prospect-batches/rumbo-bulk/rumbo-bulk-runs-card';
 import { SearchesTableClient } from './searches-table-client';
 
 /**
@@ -39,6 +43,19 @@ export async function SearchesPanel({ focusSearchId = null }: { focusSearchId?: 
   ]);
   const bulkSearches = bulkAccess.ok ? await listBulkSearchesForUser(bulkAccess.userId).catch(() => []) : [];
   const assignableUsers = assignmentEnabled ? await getActiveUsers().catch(() => []) : [];
+  // Propuesta 15-12 (sección 7) — Rumbo «por lotes»: la entrada que agrupa y, en cada
+  // búsqueda, «Parte de: … por lotes». Sin la migración 177, no hay nada que mostrar.
+  const viewerId = await currentActiveInternalUserId().catch(() => null);
+  const [rumboBulkRuns, bulkParents] = await Promise.all([
+    viewerId ? listRumboBulkRunsForViewer(viewerId).catch(() => []) : Promise.resolve([]),
+    loadBulkParentsByBatch(searches.map((search) => search.id)).catch(() => new Map()),
+  ]);
+  const parentLabels = new Map(
+    [...bulkParents.entries()].map(([batchId, parent]) => [
+      batchId,
+      { runId: parent.runId, label: `${rumboBulkRunTitle(parent.mode)} · ${formatRumboBulkDate(parent.createdAt)}` },
+    ]),
+  );
 
   return (
     <ListActionRailProvider label="Acciones de búsquedas" gender="f">
@@ -55,8 +72,9 @@ export async function SearchesPanel({ focusSearchId = null }: { focusSearchId?: 
           />
         }
       >
+        {rumboBulkRuns.length > 0 && <RumboBulkRunsCard runs={rumboBulkRuns} />}
         <SearchesTableClient
-          searches={searches.map(toSearchRow)}
+          searches={markRumboBulkParents(searches.map(toSearchRow), parentLabels)}
           bulkSearches={bulkSearches}
           assignableUsers={assignableUsers}
           canEnrichBulk={enrichBulk}
