@@ -33,6 +33,7 @@ import {
   summarizeSearches,
   type SearchRow,
 } from "@/modules/prospect-batches/searches/search-rows";
+import { rumboBulkRunHref } from "@/modules/prospect-batches/rumbo-bulk/rumbo-bulk-view";
 
 /** «Por revisar» de una búsqueda; la de una masiva es su página, con todas las rondas. */
 const reviewHrefFor = (row: SearchRow) => (row.bulkGroup ? bulkSearchHref(row.id) : searchReviewHref(row.id));
@@ -133,6 +134,14 @@ export function SearchesTableClient({
                   ? `De una búsqueda masiva de hasta ${row.original.bulkSearch.targetCount} empresas`
                   : "Sólo las que te asignaron"}
                 {row.original.bulkSearch && row.original.visibility === "assigned" ? " · Sólo las que te asignaron" : ""}
+              </p>
+            )}
+            {row.original.bulkRun && (
+              <p className="truncate text-xs text-muted-foreground">
+                Parte de:{" "}
+                <Link href={rumboBulkRunHref(row.original.bulkRun.id)} className="text-primary underline-offset-4 hover:underline">
+                  {row.original.bulkRun.label}
+                </Link>
               </p>
             )}
           </div>

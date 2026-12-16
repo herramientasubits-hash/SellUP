@@ -2,11 +2,6 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 import { canActOnAccount, canActOnCandidate } from '@/modules/access/record-scope.server';
-import {
-  isAccountInTree,
-  isCandidateInTree,
-  isTreeBatchVisible,
-} from '@/modules/prospect-batches/corporate-tree/tree-visibility.server';
 import { treeRowAccountId } from '@/modules/prospect-batches/corporate-tree/tree-company-view';
 import {
   buildCorporateTreeViews,
@@ -35,6 +30,14 @@ const COLUMNS =
 
 type Reader = Awaited<ReturnType<typeof createClient>>;
 
+const DOMAIN = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/;
+
+/** El dominio de la cuenta, sólo si es un dominio limpio (va dentro de un filtro `or`). */
+function rootDomainOf(value: string | null): string | null {
+  const host = (value ?? '').trim().toLowerCase().replace(/^[a-z]+:\/\//, '').split(/[/?#]/)[0].replace(/^www\./, '');
+  return host && DOMAIN.test(host) ? host : null;
+}
+
 /** Cómo encontrar los árboles de una ficha de «Por revisar» o de una cuenta. */
 type SelfLookup = { filter: string; self: CorporateTreeSelf; fallbackBatchId: string | null; hubspotCompanyId: string | null };
 
@@ -58,7 +61,7 @@ async function resolveSelf(
     };
   }
   if (!ref.accountId) return null;
-  const account = await supabase.from('accounts').select('id, hubspot_company_id').eq('id', ref.accountId).maybeSingle();
+  const account = await supabase.from('accounts').select('id, hubspot_company_id, domain').eq('id', ref.accountId).maybeSingle();
   if (account.error || !account.data) return null;
   const converted = await supabase.from('prospect_candidates').select('id').eq('converted_account_id', ref.accountId).limit(MAX_ROWS);
   const candidateIds = new Set((converted.data ?? []).map((r) => r.id as string).filter((id) => UUID.test(id)));
@@ -67,6 +70,9 @@ async function resolveSelf(
     `root_account_id.eq.${ref.accountId}`,
     ...(candidateIds.size > 0 ? [`related_candidate_id.in.(${[...candidateIds].join(',')})`, `root_candidate_id.in.(${[...candidateIds].join(',')})`] : []),
     ...(hubspotId ? [`matched_hubspot_company_id.eq.${hubspotId}`] : []),
+    // Propuesta 15-12 (sección 8) — también los árboles buscados por su web (por nombre o
+    // por otra persona, antes de que la empresa entrara a SellUp).
+    ...(rootDomainOf(account.data.domain as string | null) ? [`root_domain.eq.${rootDomainOf(account.data.domain as string | null)}`] : []),
   ];
   return {
     filter: parts.join(','),
@@ -104,33 +110,19 @@ export async function GET(request: NextRequest) {
     accountId: UUID.test(candidateId) ? null : accountId,
   };
   const inScope = ref.candidateId ? await canActOnCandidate(ref.candidateId) : await canActOnAccount(ref.accountId ?? '');
-  // Propuesta 09-12 (árbol → ficha) — una empresa de otro equipo abierta desde un árbol que la
-  // persona sí puede ver: su pestaña «Árbol» se lee (solo lectura), pero sólo con los árboles
-  // que esa persona puede ver. Fuera de eso, la regla de siempre: 403.
-  const treeBatchId = request.nextUrl.searchParams.get('treeBatchId') ?? '';
-  let reader: Reader = supabase;
-  let onlyVisibleTrees = false;
-  if (!inScope) {
-    const viaTree =
-      UUID.test(treeBatchId) &&
-      (await isTreeBatchVisible(treeBatchId)) &&
-      (ref.candidateId ? await isCandidateInTree(treeBatchId, ref.candidateId) : await isAccountInTree(treeBatchId, ref.accountId ?? ''));
-    if (!viaTree) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
-    // La RLS no deja a la sesión leer fichas de otro equipo: cliente de servicio, ya autorizado.
-    reader = createSupabaseAdminClient() as unknown as Reader;
-    onlyVisibleTrees = true;
-  }
+  // Propuesta 15-12 (regla final de Bryan) — CUALQUIER persona activa puede ver el árbol de
+  // cualquier empresa, sea o no su dueña: ver no da permiso de actuar (eso lo decide cada
+  // acción, y la ficha de otro equipo se abre en solo lectura). Fuera de su alcance, la RLS
+  // no deja a la sesión leer: se lee con el cliente de servicio, ya autorizada la persona.
+  // `treeBatchId` (abrir desde un árbol) ya no hace falta, pero se sigue aceptando.
+  const reader: Reader = inScope ? supabase : (createSupabaseAdminClient() as unknown as Reader);
 
   const lookup = await resolveSelf(reader, ref);
   if (!lookup) return NextResponse.json({ available: true, trees: [] } satisfies CorporateTreeAssociationsResponse, { headers: NO_STORE });
 
   // Las asociadas en HubSpot (sólo lectura) van en paralelo con los árboles de SellUp.
   const [loadedTrees, hubspot] = await Promise.all([loadTrees(reader, lookup), loadCorporateTreeHubSpotFamily(lookup.hubspotCompanyId)]);
-  let trees = loadedTrees;
-  if (trees && onlyVisibleTrees) {
-    const visible = await Promise.all(trees.map((tree) => isTreeBatchVisible(tree.batchId)));
-    trees = trees.filter((_, index) => visible[index]);
-  }
+  const trees = loadedTrees;
   const response: CorporateTreeAssociationsResponse = trees ? { available: true, trees, hubspot } : { available: false, trees: [], hubspot };
   return NextResponse.json(response, { headers: NO_STORE });
 }

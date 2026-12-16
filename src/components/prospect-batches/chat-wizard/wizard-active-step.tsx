@@ -21,6 +21,8 @@ import { resolveCompetitorReferenceAction } from '@/modules/prospect-batches/com
 import { useCorporateTreeEnabled } from '@/modules/prospect-batches/agent-runs/agent-runs-client';
 import { SupplierReferenceSuggestions, useSupplierReferenceSuggestions } from './supplier-reference-suggestions';
 import { HUBSPOT_ENRICHMENT_OPTION, HubSpotEnrichmentPanel } from './wizard-hubspot-enrichment';
+import { CompanyCountQuestion, RumboBulkFlow } from '@/components/prospect-batches/rumbo-bulk/rumbo-bulk-wizard';
+import type { RumboBulkMode } from '@/modules/prospect-batches/rumbo-bulk/rumbo-bulk-core';
 import { FREQUENT_PUBLIC_SUPPLIER_COUNTRY_CODES } from '@/server/prospect-batches/supplier-search/countries/codes';
 
 /** AGENT1-SUPPLIER-FREQUENT-PUBLIC-1 — la opción «sin empresa de referencia» de «Proveedores». */
@@ -238,9 +240,50 @@ function SearchTypeStep({
   const comingSoonWarning = state.warnings.find((w) => w.code === 'MODE_COMING_SOON') ?? (treeUnavailable ? true : undefined);
   const definitions = resolveSearchModeDefinitions(state);
   const [enrichingFromHubSpot, setEnrichingFromHubSpot] = React.useState(false);
+  // Propuesta 15-12 — Árbol, Competidores, Proveedores y Enriquecer preguntan primero
+  // «¿Para cuántas empresas?»; «por lotes» toma el panel con su propia conversación.
+  const [countFor, setCountFor] = React.useState<RumboBulkMode | null>(null);
+  const [bulkFor, setBulkFor] = React.useState<RumboBulkMode | null>(null);
 
   if (enrichingFromHubSpot) {
     return <HubSpotEnrichmentPanel titleRef={titleRef} onBack={() => setEnrichingFromHubSpot(false)} />;
+  }
+
+  if (bulkFor) {
+    return (
+      <RumboBulkFlow
+        mode={bulkFor}
+        catalogVersion={state.catalogVersion}
+        titleRef={titleRef}
+        onBack={() => {
+          setCountFor(bulkFor);
+          setBulkFor(null);
+        }}
+      />
+    );
+  }
+
+  if (countFor) {
+    return (
+      <CompanyCountQuestion
+        mode={countFor}
+        titleRef={titleRef}
+        onBack={() => setCountFor(null)}
+        onBulk={() => {
+          setBulkFor(countFor);
+          setCountFor(null);
+        }}
+        onOne={() => {
+          const mode = countFor;
+          setCountFor(null);
+          if (mode === 'hubspot_enrichment') {
+            setEnrichingFromHubSpot(true);
+            return;
+          }
+          dispatch({ type: 'SELECT_SEARCH_MODE', mode });
+        }}
+      />
+    );
   }
 
   // Una opción «Próximamente» se puede tocar: el reductor responde con el aviso
@@ -255,7 +298,7 @@ function SearchTypeStep({
       onAnswer={(mode) => {
         if (mode === HUBSPOT_ENRICHMENT_OPTION.value) {
           setTreeUnavailable(false);
-          setEnrichingFromHubSpot(true);
+          setCountFor('hubspot_enrichment');
           return;
         }
         if (mode === BULK_SEARCH_OPTION.value) {
@@ -270,6 +313,15 @@ function SearchTypeStep({
           return;
         }
         setTreeUnavailable(false);
+        // «Para una empresa» o «para empresas por lotes» (sólo si la forma está disponible;
+        // «Próximamente» sigue respondiendo con su aviso).
+        if (
+          definition.availability === 'enabled' &&
+          (definition.mode === 'corporate_tree' || definition.mode === 'competitors' || definition.mode === 'suppliers')
+        ) {
+          setCountFor(definition.mode);
+          return;
+        }
         dispatch({ type: 'SELECT_SEARCH_MODE', mode: definition.mode });
       }}
       footerNotice={

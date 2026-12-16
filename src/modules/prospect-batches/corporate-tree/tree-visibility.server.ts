@@ -9,6 +9,8 @@
 //     partida, una relacionada o una del lote (su asignado o el dueño/creador
 //     de su búsqueda), o una cuenta (su responsable o quien la creó).
 // Fuera de eso, la regla de hoy: no se entrega la ficha.
+// Propuesta 15-12 (regla final): un lote de Árbol, Competidores o Proveedores lo ve
+// cualquier persona activa.
 // Ver no da permiso de actuar: eso lo siguen decidiendo `canReviewCandidate`,
 // `canActOnCandidate` y `canActOnAccount`.
 // ============================================================
@@ -17,6 +19,9 @@ import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 import { anyInScope, currentScopeUserIds } from '@/modules/access/record-scope.server';
 
 const MAX_ROWS = 300;
+
+/** Las búsquedas de Rumbo que parten de una empresa: las ve cualquier persona activa. */
+const RUMBO_COMPANY_SEARCH_MODES: ReadonlySet<string> = new Set(['corporate_tree', 'competitors', 'suppliers']);
 
 type Admin = ReturnType<typeof createSupabaseAdminClient>;
 
@@ -50,10 +55,14 @@ export async function isTreeBatchVisible(batchId: string): Promise<boolean> {
 
     const { data: batch } = await admin
       .from('prospect_batches')
-      .select('owner_id, created_by')
+      .select('owner_id, created_by, search_mode:metadata->>search_mode')
       .eq('id', batchId)
       .maybeSingle();
     if (!batch) return false;
+    // Propuesta 15-12 (regla final de Bryan) — el árbol, los competidores y los proveedores
+    // de CUALQUIER empresa los ve cualquier persona activa (ya comprobada por quien llama),
+    // sea o no su dueña. Ver no da permiso de actuar.
+    if (RUMBO_COMPANY_SEARCH_MODES.has(String((batch as { search_mode?: unknown }).search_mode ?? ''))) return true;
     if (anyInScope(scopeIds, [batch.owner_id as string | null, batch.created_by as string | null])) return true;
 
     const relationships = await loadTreeRelationships(admin, batchId);

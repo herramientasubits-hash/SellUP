@@ -16,12 +16,16 @@ import { RecordCommentsPanel } from '@/components/record-comments/record-comment
 import { CorporateTreeTabContent, useCorporateTreeTab } from '@/components/prospect-batches/corporate-tree/candidate-corporate-tree-tab';
 import { useAccountCorporateTreeSearch } from '@/components/prospect-batches/corporate-tree/account-corporate-tree-search';
 import { useTreeCompanyNav } from '@/components/prospect-batches/corporate-tree/tree-company-nav';
+import { CompanySearchesTabContent, useCompanyRelatedSearches } from '@/components/prospect-batches/rumbo-bulk/company-searches-tab';
 import type { TreeCompanyOpenRequest } from '@/modules/prospect-batches/corporate-tree/tree-company-view';
 import { ACCOUNT_COMMENTS_TAB_ID, useAccountComments } from './account-comments-context';
 import { useAccountNotesLeaveGuard } from './account-notes-unsaved';
 
 /** Grupo, filiales y otros países (AGENT1-CORPORATE-TREE-4) + asociadas en HubSpot. */
 const ACCOUNT_TREE_TAB_ID = 'asociaciones';
+/** Propuesta 15-12 (sección 9) — lo que Rumbo buscó de esta empresa. */
+const ACCOUNT_COMPETITORS_TAB_ID = 'competidores';
+const ACCOUNT_SUPPLIERS_TAB_ID = 'proveedores';
 
 export interface AccountPageTabsProps {
   /** Para «Árbol»: lo que hay de la empresa en SellUp y HubSpot. */
@@ -57,6 +61,15 @@ export function AccountPageTabs({ accountId, company, tabs, initialTab, children
         : null,
     [treeNav, company.name, reloadTree],
   );
+  const competitorSearches = useCompanyRelatedSearches({ accountId, mode: 'competitors' });
+  const supplierSearches = useCompanyRelatedSearches({ accountId, mode: 'suppliers' });
+  const rumboCompany = React.useMemo(
+    () => ({ name: company.name, domain: company.domain ?? null, countryCode: company.countryCode ?? null, accountId }),
+    [company.name, company.domain, company.countryCode, accountId],
+  );
+  const competitorsCount = competitorSearches.state.kind === 'ready' ? competitorSearches.state.searches.length : 0;
+  const suppliersVisible = supplierSearches.state.kind === 'ready' && supplierSearches.state.suppliersEnabled;
+  const suppliersCount = supplierSearches.state.kind === 'ready' ? supplierSearches.state.searches.length : 0;
   const { guard, dialog } = useAccountNotesLeaveGuard();
   const available = comments?.state.available === true;
   const allTabs = React.useMemo<UrlTab[]>(
@@ -64,9 +77,14 @@ export function AccountPageTabs({ accountId, company, tabs, initialTab, children
       ...tabs,
       // Propuesta 08-12: «Árbol» sale siempre; vacía, invita a buscar el árbol.
       { id: ACCOUNT_TREE_TAB_ID, label: 'Árbol' },
+      // Propuesta 15-12 — siempre visibles, como Árbol; «Proveedores» sólo con su bandera.
+      { id: ACCOUNT_COMPETITORS_TAB_ID, label: 'Competidores', ...(competitorsCount > 0 ? { count: competitorsCount } : {}) },
+      ...(suppliersVisible
+        ? [{ id: ACCOUNT_SUPPLIERS_TAB_ID, label: 'Proveedores', ...(suppliersCount > 0 ? { count: suppliersCount } : {}) }]
+        : []),
       ...(available ? [{ id: ACCOUNT_COMMENTS_TAB_ID, label: 'Comentarios', count: comments?.openAlertCount ?? 0 }] : []),
     ],
-    [tabs, available, comments?.openAlertCount],
+    [tabs, available, comments?.openAlertCount, competitorsCount, suppliersVisible, suppliersCount],
   );
   return (
     <>
@@ -75,6 +93,14 @@ export function AccountPageTabs({ accountId, company, tabs, initialTab, children
         <TabsContent value={ACCOUNT_TREE_TAB_ID}>
           <CorporateTreeTabContent state={corporateTree.state} search={treeSearch.search} onOpenCompany={openTreeCompany} />
         </TabsContent>
+        <TabsContent value={ACCOUNT_COMPETITORS_TAB_ID}>
+          <CompanySearchesTabContent mode="competitors" state={competitorSearches.state} company={rumboCompany} onOpenCompany={openTreeCompany} />
+        </TabsContent>
+        {suppliersVisible && (
+          <TabsContent value={ACCOUNT_SUPPLIERS_TAB_ID}>
+            <CompanySearchesTabContent mode="suppliers" state={supplierSearches.state} company={rumboCompany} onOpenCompany={openTreeCompany} />
+          </TabsContent>
+        )}
         {available && comments && (
           <TabsContent value={ACCOUNT_COMMENTS_TAB_ID}>
             <RecordCommentsPanel target="account" state={comments.state} preset={comments.preset} />

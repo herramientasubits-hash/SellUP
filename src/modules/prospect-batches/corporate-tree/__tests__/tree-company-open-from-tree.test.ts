@@ -130,9 +130,13 @@ describe('ver no da permiso de actuar (servidor)', () => {
     assert.doesNotMatch(action, /\.(insert|update|upsert|delete)\(/);
   });
 
-  it('la pestaña «Árbol» de otro equipo sólo se lee desde un árbol visible y sólo con árboles visibles', () => {
-    assert.match(route, /if \(!viaTree\) return NextResponse\.json\(\{ error: 'forbidden' \}, \{ status: 403 \}\)/);
-    assert.match(route, /onlyVisibleTrees/);
+  it('propuesta 15-12 (regla final): la pestaña «Árbol» de cualquier empresa la lee cualquier usuario activo', () => {
+    // Sigue exigiendo usuario activo; fuera de su alcance se lee con el cliente de servicio.
+    assert.match(route, /access_status', 'active'/);
+    assert.match(route, /const reader: Reader = inScope \? supabase : \(createSupabaseAdminClient\(\)/);
+    assert.doesNotMatch(route, /error: 'forbidden'/);
+    // Leer no escribe nada.
+    assert.doesNotMatch(route, /\.(insert|update|upsert|delete)\(/);
   });
 
   it('quien no decide la ve en solo lectura: sin acciones en el pie', () => {

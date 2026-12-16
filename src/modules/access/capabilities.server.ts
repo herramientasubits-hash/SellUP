@@ -56,6 +56,20 @@ async function reviewTeam(): Promise<string[] | null> {
   }
 }
 
+/**
+ * Lo que hace falta para decidir `canReviewCandidate` sobre MUCHAS candidatas sin leer
+ * la sesión por cada una (propuesta 15-12: desplegables de Búsquedas por lotes y de los
+ * apartados Competidores / Proveedores).
+ */
+export async function loadCandidateReviewContext(): Promise<{
+  access: AccessSnapshot;
+  enforced: boolean;
+  team: string[] | null;
+}> {
+  const [access, team] = await Promise.all([getAccessSnapshot(), reviewTeam()]);
+  return { access, enforced: isRoleCapabilitiesEnabled(), team };
+}
+
 export type CapabilityCheck = { ok: true } | { ok: false; message: string };
 
 /** Comprueba una capacidad sin lanzar: para acciones que devuelven un resultado tipado. */
