@@ -5,7 +5,7 @@ import { buildApprovalDraft } from '../approval-draft';
 import { defaultQuote2027Input, quote2027 } from '../engine-2027';
 import { QUOTE_COUNTRIES_2026 } from '../engine-2026';
 import { hasLocalCurrency, moneyContextFor, USD_CONTEXT } from '../exchange-rates';
-import { countriesForMarkets, isQuoteMarket } from '../markets';
+import { countriesForMarkets, findQuoteCountry, isQuoteMarket } from '../markets';
 import { DEFAULT_SELECTION_ROI_INPUT, selectionRoi } from '../selection-roi';
 import { availablePricingVersions, defaultPricingVersion, isPricing2026Available } from '../version';
 
@@ -34,6 +34,16 @@ describe('mercados', () => {
     const codes = QUOTE_COUNTRIES_2026.map((country) => country.code);
     for (const code of ['CW', 'US', 'XX']) assert.equal(codes.includes(code), false);
     assert.equal(QUOTE_COUNTRIES_2026.find((country) => country.code === 'DO')?.factor, 1.5);
+  });
+
+  it('Bolivia: 0,8 en la 2027 (decisión del 15-12) y 0,75 en la 2026, sin cambios', () => {
+    assert.equal(findQuoteCountry('BO')?.factor, 0.8);
+    assert.equal(QUOTE_COUNTRIES_2026.find((country) => country.code === 'BO')?.factor, 0.75);
+    // Los demás países de Andina siguen igual.
+    assert.deepEqual(
+      countriesForMarkets(['Andina']).map((country) => [country.code, country.factor]),
+      [['CO', 1], ['EC', 0.7], ['PE', 0.65], ['BO', 0.8], ['VE', 1]],
+    );
   });
 
   it('reconoce los mercados válidos', () => {
