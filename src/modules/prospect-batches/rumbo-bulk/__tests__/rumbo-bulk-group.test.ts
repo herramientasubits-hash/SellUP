@@ -75,7 +75,9 @@ describe('el grupo en el navegador', () => {
 
 describe('lo que llega del navegador se valida', () => {
   it('descarta posiciones, ids y países inválidos', () => {
-    assert.equal(parseRumboBulkItemState({ position: 25, input: { name: 'A' } }), null);
+    // Propuesta 17-12 (D2): las marcadas pasan todas; sólo queda la guarda técnica.
+    assert.ok(parseRumboBulkItemState({ position: 25, input: { name: 'A' } }));
+    assert.equal(parseRumboBulkItemState({ position: 1000, input: { name: 'A' } }), null);
     assert.equal(parseRumboBulkItemState({ position: 0, input: {} }), null);
     const state = parseRumboBulkItemState({
       position: 1,

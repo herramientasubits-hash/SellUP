@@ -18,8 +18,9 @@ function ModeAlert({ mode }: { mode: LlamatonMode }) {
     <Alert variant={mode.enabled ? 'info' : 'warning'}>
       <AlertTitle>{mode.enabled ? 'Encendido: corre cada día a las 8:00' : 'Apagado: hoy no corre'}</AlertTitle>
       <AlertDescription>
-        Búsqueda de 1 contacto: {onOff(mode.contactSearch)} · Estado en HubSpot: {onOff(mode.hubspotStatus)}
-        {mode.statusValuesDefined ? '' : ' (faltan definir «Enriquecido parcial» y «Completa»)'} · Datos en HubSpot: {onOff(mode.hubspotData)}.
+        Búsqueda de 1 contacto: {onOff(mode.contactSearch)} · Estado en HubSpot (
+        {`«${mode.statusLabels.assigned}» / «${mode.statusLabels.failed}»`}): {onOff(mode.hubspotStatus)} · Datos en HubSpot:{' '}
+        {onOff(mode.hubspotData)}.
       </AlertDescription>
     </Alert>
   );

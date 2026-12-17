@@ -11,6 +11,9 @@ import { AgentRunDrawerView } from '@/components/prospect-batches/chat-wizard/ag
 import { AgentRunsPanel } from '@/components/prospect-batches/agent-runs-tray/agent-runs-panel';
 import {
   AGENT_CHAT_OPEN_COMPETITORS_EVENT,
+  AGENT_CHAT_OPEN_RUMBO_BULK_EVENT,
+  type AgentChatBulkPrefill,
+  type AgentChatOpenRumboBulkDetail,
   AGENT_CHAT_OPEN_RUNS_EVENT,
   AGENT_CHAT_RUNS_VIEW,
   AGENT_CHAT_VIEW_PARAM,
@@ -362,6 +365,8 @@ export function GenerateAIBatchDrawer({ experience = 'unavailable', unavailableK
   // «Buscar competidores» desde una cuenta: la conversación nueva arranca con ella.
   // Feedback 04-12: también proveedores, y también por nombre (empresa de HubSpot).
   const [referencePrefill, setReferencePrefill] = React.useState<AgentChatReferencePrefill | null>(null);
+  // Propuesta 17-12 — empresas marcadas en la Lista de empresas → flujo por lotes sin tabla.
+  const [bulkPrefill, setBulkPrefill] = React.useState<AgentChatBulkPrefill | null>(null);
   const [wizardRunId, setWizardRunId] = React.useState<string | null>(null);
   const [viewRunId, setViewRunId] = React.useState<string | null>(null);
   // La búsqueda que quedó en segundo plano al pulsar «+»: se avisa arriba del chat nuevo.
@@ -438,6 +443,25 @@ export function GenerateAIBatchDrawer({ experience = 'unavailable', unavailableK
     };
     window.addEventListener(AGENT_CHAT_OPEN_COMPETITORS_EVENT, onOpenCompetitors);
     return () => window.removeEventListener(AGENT_CHAT_OPEN_COMPETITORS_EVENT, onOpenCompetitors);
+  }, [isChatWizard, requestOpen]);
+
+  // Lista de empresas con empresas marcadas: conversación nueva con Árbol, Competidores,
+  // Proveedores o Enriquecer ya armados con ellas (propuesta 17-12).
+  React.useEffect(() => {
+    if (!isChatWizard) return undefined;
+    const onOpenBulk = (event: Event) => {
+      const detail = (event as CustomEvent<AgentChatOpenRumboBulkDetail>).detail;
+      if (!detail?.prefill) return;
+      detail.handled = true;
+      setChatView('chat');
+      setViewRunId(null);
+      setReferencePrefill(null);
+      setBulkPrefill(detail.prefill);
+      setWizardKey((key) => key + 1);
+      requestOpen();
+    };
+    window.addEventListener(AGENT_CHAT_OPEN_RUMBO_BULK_EVENT, onOpenBulk);
+    return () => window.removeEventListener(AGENT_CHAT_OPEN_RUMBO_BULK_EVENT, onOpenBulk);
   }, [isChatWizard, requestOpen]);
 
   // Llegada desde otra pantalla (`?agentView=runs`): se abre en «Búsquedas» y se
@@ -802,6 +826,8 @@ export function GenerateAIBatchDrawer({ experience = 'unavailable', unavailableK
               ref={wizardRef}
               initialReferencePrefill={referencePrefill}
               onReferencePrefillConsumed={() => setReferencePrefill(null)}
+              initialBulkPrefill={bulkPrefill}
+              onBulkPrefillConsumed={() => setBulkPrefill(null)}
               onRestartAvailabilityChange={setWizardCanRestart}
               onRunningChange={setWizardRunId}
               catalog={catalog}

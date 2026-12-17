@@ -19,12 +19,14 @@ import {
 import {
   RUMBO_BULK_MAX_COMPANIES,
   RUMBO_BULK_MAX_COMPETITOR_COUNTRIES,
+  describeRumboBulkSelectionSkips,
   describeRumboBulkSummary,
   parseRumboBulkTable,
   rumboBulkRunTitle,
   rumboCompanyCountOptions,
   type RumboBulkAnswers,
   type RumboBulkMode,
+  type RumboBulkSelection,
 } from '@/modules/prospect-batches/rumbo-bulk/rumbo-bulk-core';
 import { createRumboBulkGroup } from '@/modules/prospect-batches/rumbo-bulk/rumbo-bulk-client';
 import { rumboBulkRunHref } from '@/modules/prospect-batches/rumbo-bulk/rumbo-bulk-view';
@@ -101,14 +103,26 @@ export function RumboBulkFlow({
   catalogVersion,
   titleRef,
   onBack,
+  selection = null,
 }: {
   mode: RumboBulkMode;
   catalogVersion: string;
   titleRef: TitleRef;
-  /** Vuelve a «¿Para cuántas empresas?». */
+  /** Vuelve a «¿Para cuántas empresas?» (con `selection`: cierra el flujo). */
   onBack: () => void;
+  /**
+   * Propuesta 17-12 — las empresas marcadas en la Lista de empresas: son la tabla. Se salta
+   * el paso de pegarla, no hay tope de 20 (D2) y «Volver» en la primera pregunta cierra.
+   */
+  selection?: RumboBulkSelection | null;
 }) {
-  const [step, setStep] = React.useState<Step>('table');
+  // Al terminar la tabla, la primera pregunta de cada opción (sin la de qué empresa).
+  const afterTable = (): Step => {
+    if (mode === 'corporate_tree') return 'branches';
+    if (mode === 'hubspot_enrichment') return 'summary';
+    return 'country_mode';
+  };
+  const [step, setStep] = React.useState<Step>(() => (selection ? afterTable() : 'table'));
   const [text, setText] = React.useState('');
   const [branches, setBranches] = React.useState<CorporateTreeBranch[]>([...CORPORATE_TREE_BRANCHES]);
   const [countryCodes, setCountryCodes] = React.useState<string[]>(mode === 'corporate_tree' ? ALL_COUNTRY_CODES : []);
@@ -118,7 +132,10 @@ export function RumboBulkFlow({
   const [runId, setRunId] = React.useState<string | null>(null);
 
   const parsed = React.useMemo(() => parseRumboBulkTable(text), [text]);
-  const rows = parsed.rows;
+  const rows = selection ? selection.rows : parsed.rows;
+  const skipsText = selection ? describeRumboBulkSelectionSkips(mode, selection) : null;
+  // «Volver» desde la primera pregunta: a la tabla, o (con las marcadas) cierra.
+  const backToStart = () => (selection ? onBack() : setStep('table'));
 
   const answers: RumboBulkAnswers = React.useMemo(() => {
     switch (mode) {
@@ -132,13 +149,6 @@ export function RumboBulkFlow({
         return { mode };
     }
   }, [mode, branches, countryCodes, countryMode, criteria, catalogVersion]);
-
-  // Al terminar la tabla, la primera pregunta de cada opción (sin la de qué empresa).
-  const afterTable = (): Step => {
-    if (mode === 'corporate_tree') return 'branches';
-    if (mode === 'hubspot_enrichment') return 'summary';
-    return 'country_mode';
-  };
 
   const launch = () => {
     setError(null);
@@ -209,7 +219,7 @@ export function RumboBulkFlow({
           mode="multiple"
           options={BRANCH_OPTIONS}
           selected={branches}
-          onBack={() => setStep('table')}
+          onBack={backToStart}
           onSelectionChange={(values) => setBranches(values.filter(isCorporateTreeBranch))}
           onSubmitSelection={(values) => {
             const picked = values.filter(isCorporateTreeBranch);
@@ -256,7 +266,7 @@ export function RumboBulkFlow({
             },
           ]}
           selected={[countryMode === 'each' ? EACH_COUNTRY : CHOOSE_COUNTRIES]}
-          onBack={() => setStep('table')}
+          onBack={backToStart}
           onAnswer={(value) => {
             if (value === EACH_COUNTRY) {
               setCountryMode('each');
@@ -334,15 +344,22 @@ export function RumboBulkFlow({
         <ChatQuestionPanel
           aria-label="Resumen del lote"
           title={rumboBulkRunTitle(mode)}
-          description={describeRumboBulkSummary(answers, rows.length, countryName)}
+          description={
+            rows.length === 0
+              ? `${skipsText ? `${skipsText}. ` : ''}No queda ninguna empresa para buscar.`
+              : `${skipsText ? `${skipsText}. ` : ''}${describeRumboBulkSummary(answers, rows.length, countryName)}`
+          }
           titleRef={titleRef}
           options={[
-            { value: 'launch', label: 'Buscar', description: 'Cada empresa queda en Búsquedas, aunque tenga otro dueño o no esté en SellUp.' },
+            ...(rows.length > 0
+              ? [{ value: 'launch', label: 'Buscar', description: 'Cada empresa queda en Búsquedas, aunque tenga otro dueño o no esté en SellUp.' }]
+              : []),
             { value: 'back', label: 'Volver' },
           ]}
           onAnswer={(value) => {
             if (value === 'launch') launch();
-            else setStep(mode === 'hubspot_enrichment' ? 'table' : mode === 'corporate_tree' ? 'tree_countries' : mode === 'competitors' ? 'criteria' : countryMode === 'fixed' ? 'countries' : 'country_mode');
+            else if (mode === 'hubspot_enrichment') backToStart();
+            else setStep(mode === 'corporate_tree' ? 'tree_countries' : mode === 'competitors' ? 'criteria' : countryMode === 'fixed' ? 'countries' : 'country_mode');
           }}
           footerNotice={
             error ? (

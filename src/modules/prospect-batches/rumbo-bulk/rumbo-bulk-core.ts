@@ -61,8 +61,13 @@ export function rumboCompanyCountOptions(mode: RumboBulkMode): Array<{ value: 'o
   ];
 }
 
-/** D3 — tope de empresas por lote. */
+/** D3 — tope de empresas por lote (tabla pegada a mano). */
 export const RUMBO_BULK_MAX_COMPANIES = 20;
+/**
+ * Propuesta 17-12 (D2) — con las empresas marcadas en la Lista de empresas no hay tope de
+ * producto: pasan todas. Este número es sólo una guarda técnica contra pedidos absurdos.
+ */
+export const RUMBO_BULK_MAX_SELECTED_COMPANIES = 1000;
 /** D4 — cuántas corren a la vez (interno: no saturar a Claude, Apollo y HubSpot). */
 export const RUMBO_BULK_CONCURRENCY = 2;
 /** Competidores: hasta 3 países fijos, como «para una empresa». */
@@ -73,6 +78,96 @@ export const RUMBO_BULK_MAX_COMPETITOR_COUNTRIES = 3;
 export interface RumboBulkRow {
   hubspotId: string | null;
   name: string | null;
+  /**
+   * Propuesta 17-12 (2.3) — desde la Lista de empresas la fila YA es una cuenta: viaja con
+   * su id, web y país y no se busca por ID ni por nombre (el servidor sólo revalida que
+   * la cuenta exista y no esté archivada). En la tabla pegada no vienen.
+   */
+  accountId?: string | null;
+  domain?: string | null;
+  countryCode?: string | null;
+}
+
+/** Una empresa marcada en la Lista de empresas, tal como sale de la tabla. */
+export interface RumboBulkSelectedAccount {
+  id: string;
+  name: string;
+  domain: string | null;
+  countryCode: string | null;
+  hubspotCompanyId: string | null;
+  archived: boolean;
+}
+
+/** Lo que va al flujo por lotes desde las marcadas, y lo que se salta antes de lanzar. */
+export interface RumboBulkSelection {
+  rows: RumboBulkRow[];
+  /** 2.7 — archivadas: se saltan. */
+  archivedNames: string[];
+  /** 2.3 — Enriquecer: las que no están vinculadas a HubSpot se saltan. */
+  notInHubSpotNames: string[];
+}
+
+function cleanHubSpotId(value: string | null | undefined): string | null {
+  const digits = String(value ?? '').replace(/\D/g, '');
+  return digits.length > 0 && digits.length <= 20 ? digits : null;
+}
+
+/** Las marcadas → filas del lote (sin tope, D2), sin archivadas y, en Enriquecer, sin las que no están en HubSpot. */
+export function rumboBulkSelectionRows(mode: RumboBulkMode, accounts: readonly RumboBulkSelectedAccount[]): RumboBulkSelection {
+  const rows: RumboBulkRow[] = [];
+  const archivedNames: string[] = [];
+  const notInHubSpotNames: string[] = [];
+  const seen = new Set<string>();
+  for (const account of accounts) {
+    if (seen.has(account.id)) continue;
+    seen.add(account.id);
+    if (account.archived) {
+      archivedNames.push(account.name);
+      continue;
+    }
+    const hubspotId = cleanHubSpotId(account.hubspotCompanyId);
+    if (mode === 'hubspot_enrichment' && !hubspotId) {
+      notInHubSpotNames.push(account.name);
+      continue;
+    }
+    rows.push({
+      hubspotId,
+      name: account.name.trim().slice(0, NAME_MAX_CHARS) || null,
+      accountId: account.id,
+      domain: account.domain?.trim().toLowerCase() || null,
+      countryCode: account.countryCode && /^[A-Z]{2}$/i.test(account.countryCode) ? account.countryCode.toUpperCase() : null,
+    });
+  }
+  return { rows, archivedNames, notInHubSpotNames };
+}
+
+function listNames(names: readonly string[], max = 5): string {
+  const shown = names.slice(0, max).join(', ');
+  return names.length > max ? `${shown} y ${names.length - max} más` : shown;
+}
+
+/**
+ * Lo que dice el resumen antes de lanzar sobre las que se saltan:
+ * «5 se enriquecen · 2 no están vinculadas a HubSpot y se saltan (A, B) · 1 archivada se salta (C)».
+ */
+export function describeRumboBulkSelectionSkips(mode: RumboBulkMode, selection: RumboBulkSelection): string | null {
+  const parts: string[] = [];
+  const skipped = selection.notInHubSpotNames.length + selection.archivedNames.length;
+  if (skipped === 0) return null;
+  const n = selection.rows.length;
+  if (mode === 'hubspot_enrichment') parts.push(`${n} ${n === 1 ? 'se enriquece' : 'se enriquecen'}`);
+  else parts.push(`${n} ${n === 1 ? 'se busca' : 'se buscan'}`);
+  const notLinked = selection.notInHubSpotNames.length;
+  if (notLinked > 0) {
+    parts.push(
+      `${notLinked} ${notLinked === 1 ? 'no está vinculada a HubSpot y se salta' : 'no están vinculadas a HubSpot y se saltan'} (${listNames(selection.notInHubSpotNames)})`,
+    );
+  }
+  const archived = selection.archivedNames.length;
+  if (archived > 0) {
+    parts.push(`${archived} ${archived === 1 ? 'archivada se salta' : 'archivadas se saltan'} (${listNames(selection.archivedNames)})`);
+  }
+  return parts.join(' · ');
 }
 
 export interface ParsedRumboBulkTable {
@@ -231,6 +326,41 @@ export function parseRumboBulkAnswers(raw: unknown): { ok: true; answers: RumboB
     default:
       return { ok: false, message: 'Esa forma de búsqueda no se puede lanzar por lotes.' };
   }
+}
+
+/** La cuenta de SellUp de una fila marcada, leída en el servidor para revalidarla. */
+export interface RumboBulkAccountRecord {
+  id: string;
+  name: string;
+  domain: string | null;
+  countryCode: string | null;
+  hubspotCompanyId: string | null;
+  ownerName: string | null;
+  archived: boolean;
+}
+
+/**
+ * 2.3 — una fila que ya es cuenta no se re-resuelve por ID ni por nombre: se usa la cuenta
+ * tal cual (revalidada: que exista y no esté archivada). Lo que llegó del navegador sólo
+ * completa lo que la cuenta no tenga.
+ */
+export function resolveBulkRowFromAccount(row: RumboBulkRow, account: RumboBulkAccountRecord | null): BulkResolution {
+  if (!account) return { ok: false, reason: 'not_found', message: 'Esta empresa ya no está en SellUp.' };
+  if (account.archived) return { ok: false, reason: 'not_found', message: 'Esta empresa está archivada: se saltó.' };
+  const domain = account.domain?.trim().toLowerCase() || row.domain?.trim().toLowerCase() || null;
+  return {
+    ok: true,
+    company: {
+      hubspotId: cleanHubSpotId(account.hubspotCompanyId) ?? cleanHubSpotId(row.hubspotId),
+      name: account.name,
+      aliases: [],
+      domains: domain ? [domain] : [],
+      countryCode: account.countryCode && VALID_COUNTRY_CODES.has(account.countryCode) ? account.countryCode : null,
+      accountId: account.id,
+      ownerName: account.ownerName,
+      note: null,
+    },
+  };
 }
 
 /** Filas de la tabla que llegan del navegador (ya parseadas allá, se vuelven a validar). */

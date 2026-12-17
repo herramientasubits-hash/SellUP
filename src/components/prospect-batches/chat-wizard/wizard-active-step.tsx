@@ -23,6 +23,7 @@ import { SupplierReferenceSuggestions, useSupplierReferenceSuggestions } from '.
 import { HUBSPOT_ENRICHMENT_OPTION, HubSpotEnrichmentPanel } from './wizard-hubspot-enrichment';
 import { CompanyCountQuestion, RumboBulkFlow } from '@/components/prospect-batches/rumbo-bulk/rumbo-bulk-wizard';
 import type { RumboBulkMode } from '@/modules/prospect-batches/rumbo-bulk/rumbo-bulk-core';
+import type { AgentChatBulkPrefill } from '@/modules/prospect-batches/agent-runs/agent-chat-events';
 import { FREQUENT_PUBLIC_SUPPLIER_COUNTRY_CODES } from '@/server/prospect-batches/supplier-search/countries/codes';
 
 /** AGENT1-SUPPLIER-FREQUENT-PUBLIC-1 — la opción «sin empresa de referencia» de «Proveedores». */
@@ -67,6 +68,15 @@ export type WizardActiveStepProps = {
   stepTitleRef: React.RefObject<HTMLHeadingElement | null>;
   /** El criterio adicional escrito en «Otro»; pasa por la misma guarda que antes. */
   onSubmitCriteria: (text: string) => void;
+  /**
+   * Propuesta 17-12 — las empresas marcadas en la Lista de empresas: abre Árbol,
+   * Competidores, Proveedores o Enriquecer por lotes sin la tabla (o Enriquecer de una).
+   */
+  bulkPrefill?: AgentChatBulkPrefill | null;
+  /** Ya se tomó el prefill (no se vuelve a abrir al regresar a la primera pregunta). */
+  onBulkPrefillUsed?: () => void;
+  /** «Volver» desde la primera pregunta del flujo de las marcadas: cierra el panel. */
+  onBulkPrefillExit?: () => void;
 };
 
 // ── Router ────────────────────────────────────────────────────────────────────
@@ -97,6 +107,9 @@ function WizardActiveStepBody({
   onCountryChange,
   stepTitleRef,
   onSubmitCriteria,
+  bulkPrefill,
+  onBulkPrefillUsed,
+  onBulkPrefillExit,
 }: WizardActiveStepProps) {
   switch (state.currentStep) {
     case 'welcome':
@@ -104,7 +117,16 @@ function WizardActiveStepBody({
       return null;
 
     case 'search_type':
-      return <SearchTypeStep state={state} dispatch={dispatch} titleRef={stepTitleRef} />;
+      return (
+        <SearchTypeStep
+          state={state}
+          dispatch={dispatch}
+          titleRef={stepTitleRef}
+          bulkPrefill={bulkPrefill ?? null}
+          onBulkPrefillUsed={onBulkPrefillUsed}
+          onBulkPrefillExit={onBulkPrefillExit}
+        />
+      );
 
     case 'reference_company':
       // Proveedores: se escribe el nombre. Competidores: se elige o se escribe y
@@ -230,23 +252,52 @@ function SearchTypeStep({
   state,
   dispatch,
   titleRef,
+  bulkPrefill = null,
+  onBulkPrefillUsed,
+  onBulkPrefillExit,
 }: {
   state: ProspectWizardState;
   dispatch: React.Dispatch<ProspectWizardAction>;
   titleRef: TitleRef;
+  bulkPrefill?: AgentChatBulkPrefill | null;
+  onBulkPrefillUsed?: () => void;
+  onBulkPrefillExit?: () => void;
 }) {
   const corporateTreeEnabled = useCorporateTreeEnabled();
   const [treeUnavailable, setTreeUnavailable] = React.useState(false);
   const comingSoonWarning = state.warnings.find((w) => w.code === 'MODE_COMING_SOON') ?? (treeUnavailable ? true : undefined);
   const definitions = resolveSearchModeDefinitions(state);
-  const [enrichingFromHubSpot, setEnrichingFromHubSpot] = React.useState(false);
+  // Propuesta 17-12 — llegada desde la Lista de empresas con empresas marcadas: se toma una
+  // sola vez (al montar) y arranca directo en su flujo.
+  const [selected] = React.useState(() => bulkPrefill);
+  const singleEnrichment = selected?.single && selected.mode === 'hubspot_enrichment' ? (selected.selection.rows[0]?.hubspotId ?? null) : null;
+  const [enrichingFromHubSpot, setEnrichingFromHubSpot] = React.useState(() => singleEnrichment !== null);
+  const [enrichReference, setEnrichReference] = React.useState<string | null>(singleEnrichment);
   // Propuesta 15-12 — Árbol, Competidores, Proveedores y Enriquecer preguntan primero
   // «¿Para cuántas empresas?»; «por lotes» toma el panel con su propia conversación.
   const [countFor, setCountFor] = React.useState<RumboBulkMode | null>(null);
-  const [bulkFor, setBulkFor] = React.useState<RumboBulkMode | null>(null);
+  const [bulkFor, setBulkFor] = React.useState<RumboBulkMode | null>(() => (selected && !selected.single ? selected.mode : null));
+  const [bulkSelection, setBulkSelection] = React.useState(() => (selected && !selected.single ? selected.selection : null));
+  React.useEffect(() => {
+    if (bulkPrefill) onBulkPrefillUsed?.();
+    // Sólo al montar: el prefill se toma una vez.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   if (enrichingFromHubSpot) {
-    return <HubSpotEnrichmentPanel titleRef={titleRef} onBack={() => setEnrichingFromHubSpot(false)} />;
+    return (
+      <HubSpotEnrichmentPanel
+        titleRef={titleRef}
+        initialReference={enrichReference}
+        onBack={() => {
+          setEnrichingFromHubSpot(false);
+          if (enrichReference) {
+            setEnrichReference(null);
+            onBulkPrefillExit?.();
+          }
+        }}
+      />
+    );
   }
 
   if (bulkFor) {
@@ -255,7 +306,15 @@ function SearchTypeStep({
         mode={bulkFor}
         catalogVersion={state.catalogVersion}
         titleRef={titleRef}
+        selection={bulkSelection}
         onBack={() => {
+          if (bulkSelection) {
+            // Con las marcadas no hay «¿Para cuántas empresas?» al que volver: se cierra.
+            setBulkSelection(null);
+            setBulkFor(null);
+            onBulkPrefillExit?.();
+            return;
+          }
           setCountFor(bulkFor);
           setBulkFor(null);
         }}

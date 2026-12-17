@@ -114,7 +114,9 @@ export function buildLlamatonNotices(label: string, allResults: readonly Llamato
         : {
             title: `${label}: ${plural(ready, 'empresa lista', 'empresas listas')} para vendedores`,
             message: [
-              pendingUser > 0 ? `${plural(pendingUser, 'espera', 'esperan')} que su dueño tenga usuario en SellUp` : null,
+              pendingUser > 0
+                ? `${plural(pendingUser, 'tiene', 'tienen')} dueño sin usuario en SellUp. Cuando lo invites, vuelve a marcar «Envío SellUp» en HubSpot`
+                : null,
               noOwner > 0 ? `${plural(noOwner, 'no tiene', 'no tienen')} dueño en HubSpot` : null,
               errors > 0 ? `${plural(errors, 'falló', 'fallaron')} (se reintenta mañana)` : null,
               gaveUp.length > 0

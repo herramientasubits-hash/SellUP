@@ -30,8 +30,22 @@ type PanelState =
 
 const SUMMARY_VARIANT = { completed: 'success', partial: 'info', nothing_found: 'warning' } as const;
 
-export function HubSpotEnrichmentPanel({ onBack, titleRef }: { onBack: () => void; titleRef: TitleRef }) {
-  const [state, setState] = React.useState<PanelState>({ status: 'asking', error: null });
+export function HubSpotEnrichmentPanel({
+  onBack,
+  titleRef,
+  initialReference = null,
+}: {
+  onBack: () => void;
+  titleRef: TitleRef;
+  /**
+   * Propuesta 17-12 — desde la Lista de empresas con una sola marcada: su Company ID ya
+   * puesto. Se enriquece al abrir, sin preguntar cuál (una sola vez, también en StrictMode).
+   */
+  initialReference?: string | null;
+}) {
+  const [state, setState] = React.useState<PanelState>(() =>
+    initialReference ? { status: 'running', since: Date.now() } : { status: 'asking', error: null },
+  );
 
   const run = React.useCallback(async (text: string) => {
     setState({ status: 'running', since: Date.now() });
@@ -42,6 +56,13 @@ export function HubSpotEnrichmentPanel({ onBack, titleRef }: { onBack: () => voi
       setState({ status: 'asking', error: 'No pude enriquecer la empresa. Intenta de nuevo en unos minutos.' });
     }
   }, []);
+
+  const autoRan = React.useRef(false);
+  React.useEffect(() => {
+    if (!initialReference || autoRan.current) return;
+    autoRan.current = true;
+    void run(initialReference);
+  }, [initialReference, run]);
 
   if (state.status === 'running') {
     return <ChatThinking label="Trayendo la empresa de HubSpot y completando sus datos…" since={state.since} />;
