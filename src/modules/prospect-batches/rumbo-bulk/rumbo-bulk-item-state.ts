@@ -13,7 +13,7 @@
  */
 
 import type { CompetitorReferenceCard } from '@/modules/prospect-batches/competitor-search/competitor-reference';
-import type { ResolvedBulkCompany, RumboBulkItemStatus, RumboBulkRow } from './rumbo-bulk-core';
+import { RUMBO_BULK_MAX_SELECTED_COMPANIES, type ResolvedBulkCompany, type RumboBulkItemStatus, type RumboBulkRow } from './rumbo-bulk-core';
 
 export interface RumboBulkLeg {
   countryCode: string | null;
@@ -130,16 +130,25 @@ export function parseRumboBulkItemState(raw: unknown): RumboBulkItemState | null
   if (!raw || typeof raw !== 'object') return null;
   const body = raw as Record<string, unknown>;
   const position = typeof body.position === 'number' && Number.isInteger(body.position) ? body.position : -1;
-  if (position < 0 || position >= 20) return null;
+  // Propuesta 17-12 (D2): las marcadas en la Lista de empresas pasan todas (guarda técnica).
+  if (position < 0 || position >= RUMBO_BULK_MAX_SELECTED_COMPANIES) return null;
   const input = (body.input && typeof body.input === 'object' ? body.input : {}) as Record<string, unknown>;
   const hubspotId = str(input.hubspotId, 20);
   const name = str(input.name, 120);
   if (!hubspotId && !name) return null;
+  const inputCountry = str(input.countryCode, 2);
   const resultRaw = body.result && typeof body.result === 'object' ? (body.result as Record<string, unknown>) : null;
   const legs = resultRaw ? parseLegs(resultRaw.legs) : undefined;
   return {
     position,
-    input: { hubspotId: hubspotId && HUBSPOT_ID.test(hubspotId) ? hubspotId : null, name },
+    input: {
+      hubspotId: hubspotId && HUBSPOT_ID.test(hubspotId) ? hubspotId : null,
+      name,
+      // 2.3 — la fila ya es cuenta: el servidor la revalida antes de usarla.
+      ...(isRumboBulkUuid(input.accountId) ? { accountId: input.accountId } : {}),
+      ...(str(input.domain, 253) ? { domain: str(input.domain, 253)!.toLowerCase() } : {}),
+      ...(inputCountry && COUNTRY.test(inputCountry) ? { countryCode: inputCountry } : {}),
+    },
     resolved: parseResolved(body.resolved),
     result: resultRaw
       ? {

@@ -22,7 +22,7 @@ import {
 import { getAccountsList, getActiveUsers } from '@/modules/accounts/actions';
 import { getCommercialScopeFilterOptions } from '@/modules/access/commercial-scope-filter-options';
 import { getCurrentUser } from '@/modules/access/actions';
-import { isAgent3FirstCallEnabled } from '@/lib/feature-flags.server';
+import { isAgent1SupplierSearchEnabled, isAgent3FirstCallEnabled } from '@/lib/feature-flags.server';
 import { checkCapability } from '@/modules/access/capabilities.server';
 import { SearchesPanel } from '@/components/searches/searches-panel';
 import {
@@ -145,13 +145,12 @@ async function describeSelection(selection: AccountsListSelection): Promise<{ ti
 async function AccountsPanel({ selection }: { selection: AccountsListSelection }) {
   // El agente «Generar con IA» es el mismo asistente de «Por revisar», resuelto
   // por la misma carga de servidor y en paralelo con los datos de la pestaña.
-  const [accounts, users, scopeFilterOptions, generateAgent, currentUser, enrichBulkCheck, hubspotPortalId, importCheck, heading, viewsMenu] = await Promise.all([
+  const [accounts, users, scopeFilterOptions, generateAgent, currentUser, hubspotPortalId, importCheck, heading, viewsMenu] = await Promise.all([
     getAccountsList(selection),
     getActiveUsers(),
     getCommercialScopeFilterOptions(),
     loadGenerateProspectsAgent(),
     getCurrentUser(),
-    checkCapability('enriquecerMasivo'),
     // Para abrir la empresa en HubSpot desde la tabla (como en Contactos).
     getHubSpotPortalId(),
     checkCapability('importarArchivos'),
@@ -159,7 +158,6 @@ async function AccountsPanel({ selection }: { selection: AccountsListSelection }
     // Para el aviso «N empresas en otras vistas · Ver todas» de la Lista de empresas.
     selection.kind === 'main' ? getAccountViewsMenu().catch(() => EMPTY_ACCOUNT_VIEWS_MENU) : Promise.resolve(EMPTY_ACCOUNT_VIEWS_MENU),
   ]);
-  const canEnrichBulk = enrichBulkCheck.ok;
   // El siguiente paso de cada empresa (contactos, Agente 2 y Agente 3), en lotes.
   // Y sus cifras de la lista (contactos, actividad en SellUp y HubSpot), en paralelo.
   const [nextSteps, signals] = await Promise.all([loadAccountNextSteps(accounts), loadAccountListSignals(accounts)]);
@@ -186,7 +184,7 @@ async function AccountsPanel({ selection }: { selection: AccountsListSelection }
           users={users}
           scopeFilterOptions={scopeFilterOptions}
           firstCallEnabled={isAgent3FirstCallEnabled()}
-          canEnrichBulk={canEnrichBulk}
+          supplierSearchEnabled={isAgent1SupplierSearchEnabled()}
           hubspotPortalId={hubspotPortalId}
           selection={selection}
           listTitle={heading.title}

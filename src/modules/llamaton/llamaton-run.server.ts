@@ -150,18 +150,26 @@ export function defaultLlamatonRunDeps(admin: SupabaseClient = createSupabaseAdm
     switches: () => readLlamatonSwitches(),
     buildReport: () => buildLlamatonShadowReport(defaultLlamatonShadowDeps(admin)),
     resolveStatusValues: async (switches) => {
-      if (!canWriteLlamatonStatus(switches) || !switches.partialValueLabel || !switches.completeValueLabel) return null;
+      if (!canWriteLlamatonStatus(switches)) return null;
       const token = await resolveLlamatonToken();
-      if (!token) return null;
-      const [partial, complete] = await Promise.all([
-        readLlamatonStatusFilter(token, { valueLabel: switches.partialValueLabel }),
-        readLlamatonStatusFilter(token, { valueLabel: switches.completeValueLabel }),
+      if (!token) {
+        console.warn('[llamaton] status not written: no HubSpot token');
+        return null;
+      }
+      const [assigned, failed] = await Promise.all([
+        readLlamatonStatusFilter(token, { valueLabel: switches.assignedValueLabel }),
+        readLlamatonStatusFilter(token, { valueLabel: switches.failedValueLabel }),
       ]);
-      // Si Growth aún no creó alguna de las dos opciones, el estado no se escribe.
-      if (!partial.ok || !complete.ok) return null;
-      return { propertyName: partial.filter.propertyName, partial: partial.filter.value, complete: complete.filter.value };
+      // Si falta «Asignado» o «Fallido» en la propiedad, no se escribe nada y queda registrado.
+      if (!assigned.ok || !failed.ok) {
+        const failure = !assigned.ok ? assigned.failure : !failed.ok ? failed.failure : null;
+        console.warn('[llamaton] status not written:', failure?.stage, failure?.httpStatus ?? '', failure?.message ?? '');
+        return null;
+      }
+      return { propertyName: assigned.filter.propertyName, assigned: assigned.filter.value, failed: failed.filter.value };
     },
     apply: (plan, ctx) => applyLlamatonPlan(plan, ctx, applyDeps),
+    writeHubSpotStatus: applyDeps.writeHubSpotStatus,
     recordRound: (record) => recordRound(admin, record),
     loadChainResults: (chainId) => loadChainResults(admin, chainId),
     triggerNextRound: triggerLlamatonRound,

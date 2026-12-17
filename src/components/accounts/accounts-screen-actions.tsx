@@ -81,7 +81,12 @@ export function AccountsScreenActions({
     [],
   );
   const prospect = !generateAgent ? 'none' : generateAgent.isGenerateAvailable ? 'available' : 'unavailable';
-  const choose = (flow: AccountsAgentFlow) => setOpenPanel(flow === 'prospect' ? 'generate' : flow);
+  // Sin nada marcado sólo hay prospectar, contactos y primer contacto (los procesos por
+  // lotes salen con empresas marcadas, desde la barra de la tabla).
+  const choose = (flow: AccountsAgentFlow) => {
+    if (flow === 'prospect') setOpenPanel('generate');
+    else if (flow === 'contacts' || flow === 'first-contact') setOpenPanel(flow);
+  };
   // «Volver» desde cualquiera de los tres caminos: otra vez «¿Qué quieres hacer?».
   const backToChooser = () => setOpenPanel('choose');
 

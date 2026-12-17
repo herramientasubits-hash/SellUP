@@ -25,7 +25,13 @@ import {
   PhoneCall,
 } from "@/icons";
 import Link from 'next/link';
-import { requestOpenCompetitorsInChat } from '@/modules/prospect-batches/agent-runs/agent-chat-events';
+import {
+  requestOpenCompetitorsInChat,
+  requestOpenReferenceSearchInChat,
+  requestOpenRumboBulkInChat,
+} from '@/modules/prospect-batches/agent-runs/agent-chat-events';
+import { rumboBulkSelectionRows, type RumboBulkMode, type RumboBulkSelectedAccount } from '@/modules/prospect-batches/rumbo-bulk/rumbo-bulk-core';
+import { readContactSearchAccessAction } from '@/modules/contact-enrichment/actions';
 import { RumboIcon } from '@/components/chat/chat-mark';
 import { RUMBO_ACTION_LABELS } from '@/components/ai/rumbo-labels';
 import type { ComponentProps } from 'react';
@@ -102,7 +108,7 @@ import { onOpenRecord } from '@/modules/global-search/open-record-link';
 import { HubSpotCompanyPreviewSheet } from '@/components/hubspot/hubspot-company-preview-sheet';
 import { onHubSpotOpen, readHubSpotParam } from '@/modules/hubspot-lookup/types';
 import { ContactEnrichmentDrawer } from '@/components/contact-enrichment/contact-enrichment-drawer';
-import { AccountsAgentChooser } from './accounts-agent-chooser';
+import { AccountsAgentChooser, type ChooserSelectionOptions } from './accounts-agent-chooser';
 import { FirstContactPanelHost, type FirstContactTarget } from '@/components/first-call/first-contact-panel-host';
 import type { ContactEnrichmentInitialCompany } from '@/components/contact-enrichment/contact-enrichment-drawer';
 import { BulkContactEnrichmentDrawer } from '@/components/contact-enrichment/bulk-contact-enrichment-drawer';
@@ -270,12 +276,8 @@ interface AccountsDataTableClientProps {
   scopeFilterOptions?: ScopeFilterOptions;
   /** Agente 3 encendido: la fila ofrece «Preparar primer contacto». */
   firstCallEnabled?: boolean;
-  /**
-   * ¿Puede buscar contactos de varias empresas a la vez? Es de Growth con las
-   * reglas por rol encendidas (el servidor lo bloquea igual); sin la capacidad
-   * se le explica que los busque empresa por empresa.
-   */
-  canEnrichBulk?: boolean;
+  /** Proveedores encendido: con empresas marcadas, Rumbo ofrece «Buscar proveedores». */
+  supplierSearchEnabled?: boolean;
   /** Portal de HubSpot, para abrir la empresa desde la tabla (sin él, el de la sesión). */
   hubspotPortalId?: string | null;
   /** Propuesta 03-12: qué lista es (la principal, un estado, una vista tuya o todas). */
@@ -291,7 +293,7 @@ export function AccountsDataTableClient({
   users,
   scopeFilterOptions,
   firstCallEnabled = false,
-  canEnrichBulk = true,
+  supplierSearchEnabled = false,
   hubspotPortalId = null,
   selection = { kind: 'main' },
   listTitle,
@@ -325,6 +327,71 @@ export function AccountsDataTableClient({
   // AGENT1-CORPORATE-TREE-1 — «Buscar en árbol» desde la fila.
   const corporateTree = useCorporateTreeAction();
   const corporateTreeMenuItem = corporateTree.menuItem;
+  // Propuesta 17-12 (2.5) — con varias marcadas: en cuáles puede buscar contactos (regla del
+  // servidor por rol). Mientras no se sabe, la opción se ofrece y el servidor filtra igual.
+  const [contactAccess, setContactAccess] = React.useState<{ key: string; allowedIds: ReadonlySet<string> } | null>(null);
+  const rumboKey = rumboRows.length > 1 ? rumboRows.map((row) => row.id).join(',') : '';
+  React.useEffect(() => {
+    if (!rumboKey) return undefined;
+    let cancelled = false;
+    void readContactSearchAccessAction(rumboKey.split(','))
+      .then((result) => {
+        if (cancelled || !result.success || !result.allowedAccountIds) return;
+        setContactAccess({ key: rumboKey, allowedIds: new Set(result.allowedAccountIds) });
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [rumboKey]);
+  const contactAccessFor = React.useCallback(
+    (rows: readonly Row[]): ReadonlySet<string> | null =>
+      contactAccess && contactAccess.key === rows.map((row) => row.id).join(',') ? contactAccess.allowedIds : null,
+    [contactAccess],
+  );
+  const chooserSelection = React.useMemo<ChooserSelectionOptions>(() => {
+    const allowed = rumboRows.length > 1 ? contactAccessFor(rumboRows) : null;
+    const single = rumboRows.length === 1 ? rumboRows[0] : null;
+    return {
+      corporateTree: corporateTree.enabled,
+      suppliers: supplierSearchEnabled,
+      contactAccess: allowed
+        ? { allowed: rumboRows.filter((row) => allowed.has(row.id)).length, skippedNames: rumboRows.filter((row) => !allowed.has(row.id)).map((row) => row.name) }
+        : null,
+      singleHasHubSpot: Boolean(single?.hubspot_company_id && String(single.hubspot_company_id).replace(/\D/g, '')),
+      singleArchived: single?.pipeline_status === 'archived',
+    };
+  }, [rumboRows, contactAccessFor, corporateTree.enabled, supplierSearchEnabled]);
+  // Propuesta 17-12 — Árbol, Competidores, Proveedores o Enriquecer en HubSpot con las
+  // marcadas: por lotes (todas, sin tope de 20, sin archivadas) o «para una empresa» con
+  // esa empresa ya puesta.
+  const openCorporateTree = corporateTree.open;
+  const openRumboProcess = React.useCallback(
+    (mode: RumboBulkMode, rows: readonly Row[]) => {
+      const notMounted = () => toast.error('Abre «Generar con Rumbo IA» en Empresas para lanzar esta búsqueda.');
+      if (rows.length === 1 && mode !== 'hubspot_enrichment') {
+        const row = rows[0];
+        if (mode === 'corporate_tree') {
+          openCorporateTree({ name: row.name, website: row.domain, countryCode: row.country_code, accountId: row.id });
+          return;
+        }
+        const handled = requestOpenReferenceSearchInChat({ mode, accountId: row.id, name: row.name, countryCode: row.country_code });
+        if (!handled) notMounted();
+        return;
+      }
+      const accounts: RumboBulkSelectedAccount[] = rows.map((row) => ({
+        id: row.id,
+        name: row.name,
+        domain: row.domain,
+        countryCode: row.country_code,
+        hubspotCompanyId: row.hubspot_company_id ?? null,
+        archived: row.pipeline_status === 'archived',
+      }));
+      const handled = requestOpenRumboBulkInChat({ mode, selection: rumboBulkSelectionRows(mode, accounts), single: rows.length === 1 });
+      if (!handled) notMounted();
+    },
+    [openCorporateTree],
+  );
   const [bulkEnrichOpen, setBulkEnrichOpen] = React.useState(false);
   const [bulkEnrichAccounts, setBulkEnrichAccounts] = React.useState<Row[]>([]);
   // «Asignar a…»: las empresas a las que se les cambia el responsable.
@@ -1451,9 +1518,14 @@ export function AccountsDataTableClient({
         prospect="none"
         firstContactAvailable={firstCallEnabled && rumboRows.length === 1 && rumboRows[0].pipeline_status !== 'archived'}
         companies={rumboRows}
+        selection={chooserSelection}
         onChoose={(flow) => {
           const rows = rumboRows;
           setRumboRows([]);
+          if (flow !== 'contacts' && flow !== 'first-contact' && flow !== 'prospect') {
+            openRumboProcess(flow, rows);
+            return;
+          }
           setRumboOrigin(rows);
           if (flow === 'first-contact' && rows.length === 1) {
             setFirstContact({ kind: 'account', accountId: rows[0].id });
@@ -1464,13 +1536,15 @@ export function AccountsDataTableClient({
             setEnrichCompany({ name: row.name, domain: row.domain, country: row.country, countryCode: row.country_code, sellupAccountId: row.id });
             return;
           }
-          if (!canEnrichBulk) {
-            toast.info('Buscar contactos de varias empresas a la vez es del equipo de Growth.', {
-              description: 'Abre cada empresa y busca sus contactos desde su ficha.',
-            });
+          // 2.5 — sólo las empresas en las que su rol le permite buscar contactos (el servidor
+          // lo vuelve a revisar empresa por empresa al lanzar).
+          const allowed = contactAccessFor(rows);
+          const allowedRows = allowed ? rows.filter((row) => allowed.has(row.id)) : rows;
+          if (allowedRows.length === 0) {
+            toast.info('No puedes buscar contactos en ninguna de las empresas marcadas.');
             return;
           }
-          setBulkEnrichAccounts(rows);
+          setBulkEnrichAccounts(allowedRows);
           setBulkEnrichOpen(true);
         }}
       />

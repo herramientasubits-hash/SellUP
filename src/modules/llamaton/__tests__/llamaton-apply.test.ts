@@ -1,6 +1,15 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyLlamatonPlan, existingAccountPatch, llamatonMetadata, LLAMATON_HISTORY_MAX, type LlamatonApplyContext, type LlamatonApplyDeps } from '../llamaton-apply';
+import {
+  applyLlamatonPlan,
+  existingAccountPatch,
+  llamatonFinalHubSpotStatus,
+  llamatonMetadata,
+  LLAMATON_HISTORY_MAX,
+  type LlamatonApplyContext,
+  type LlamatonApplyDeps,
+  type LlamatonApplyResult,
+} from '../llamaton-apply';
 import { planLlamatonCompany, type LlamatonCompanyInput, type LlamatonExistingAccount } from '../llamaton-plan';
 import type { LlamatonSwitches } from '../llamaton-flags';
 
@@ -8,7 +17,7 @@ const NOW = new Date('2026-12-12T13:00:00Z');
 const company = { hubspotCompanyId: '101', name: 'Acme', domain: 'acme.com', hubspotOwnerId: '9', associatedContacts: 0 };
 const ana = { kind: 'sellup_user' as const, userId: 'u-ana', userName: 'Ana', hubspotOwnerName: 'Ana HS' };
 
-const OFF: LlamatonSwitches = { enabled: true, contactSearch: false, hubspotStatus: false, hubspotData: false, partialValueLabel: null, completeValueLabel: null };
+const OFF: LlamatonSwitches = { enabled: true, contactSearch: false, hubspotStatus: false, hubspotData: false, assignedValueLabel: 'Asignado', failedValueLabel: 'Fallido' };
 
 function existing(over: Partial<LlamatonExistingAccount> = {}): LlamatonExistingAccount {
   return {
@@ -137,23 +146,104 @@ describe('llamatón · modo real por empresa', () => {
     assert.ok(!names().includes('contact'));
   });
 
-  it('estado en HubSpot: sólo con bandera Y valores; «Completa» si no falta nada y tiene contacto, si no «parcial»', async () => {
-    const values = { propertyName: 'enrichment_status', partial: 'v_partial', complete: 'v_complete' };
-    const flagOnly = deps();
-    await applyLlamatonPlan(plan(), ctx({ switches: { ...OFF, hubspotStatus: true }, statusValues: values }), flagOnly.d);
-    assert.ok(!flagOnly.names().includes('hubspot'), 'sin etiquetas definidas no se escribe');
-    const ready = { ...OFF, hubspotStatus: true, partialValueLabel: 'Enriquecido parcial', completeValueLabel: 'Completa' };
+  it('estado en HubSpot: sólo con la bandera Y las opciones leídas de HubSpot', async () => {
+    const values = { propertyName: 'enrichment_status', assigned: 'v_assigned', failed: 'v_failed' };
+    const flagOff = deps();
+    await applyLlamatonPlan(plan(), ctx({ statusValues: values }), flagOff.d);
+    assert.ok(!flagOff.names().includes('hubspot'), 'bandera apagada ⇒ no se escribe');
+    const noOptions = deps();
+    const r = await applyLlamatonPlan(plan(), ctx({ switches: { ...OFF, hubspotStatus: true }, statusValues: null }), noOptions.d);
+    assert.ok(!noOptions.names().includes('hubspot'), 'sin «Asignado»/«Fallido» en HubSpot ⇒ no se escribe');
+    assert.equal(r.hubspotStatus, 'off');
+  });
+
+  it('«Asignado» si quedó a nombre de un usuario, completa o no (ST-1: ya no «Completa»/«parcial»)', async () => {
+    const values = { propertyName: 'enrichment_status', assigned: 'v_assigned', failed: 'v_failed' };
+    const on = ctx({ switches: { ...OFF, hubspotStatus: true }, statusValues: values });
     const partial = deps();
-    const r1 = await applyLlamatonPlan(plan(), ctx({ switches: ready, statusValues: values }), partial.d);
+    const r1 = await applyLlamatonPlan(plan(), on, partial.d);
     assert.equal(r1.hubspotStatus, 'written');
-    assert.equal((partial.calls.find(([n]) => n === 'hubspot')![1] as { value: string }).value, 'v_partial');
+    assert.deepEqual(partial.calls.find(([n]) => n === 'hubspot')![1], { id: '101', prop: 'enrichment_status', value: 'v_assigned' });
+    assert.equal(partial.names().at(-1), 'hubspot', 'se escribe al final');
     const complete = deps({ enrich: async () => ({ filled: [], stillMissing: [] }) });
-    await applyLlamatonPlan(plan({ contacts: { sellup: 1, hubspotOnly: 0 } }), ctx({ switches: ready, statusValues: values }), complete.d);
-    assert.equal((complete.calls.find(([n]) => n === 'hubspot')![1] as { value: string }).value, 'v_complete');
-    // Los 7 datos pero ningún contacto con correo o teléfono ⇒ «parcial» (dueña 14-12).
-    const noContact = deps({ enrich: async () => ({ filled: [], stillMissing: [] }) });
-    await applyLlamatonPlan(plan({ contacts: { sellup: 0, hubspotOnly: 0 } }), ctx({ switches: ready, statusValues: values }), noContact.d);
-    assert.equal((noContact.calls.find(([n]) => n === 'hubspot')![1] as { value: string }).value, 'v_partial');
+    await applyLlamatonPlan(plan({ contacts: { sellup: 1, hubspotOnly: 0 } }), on, complete.d);
+    assert.equal((complete.calls.find(([n]) => n === 'hubspot')![1] as { value: string }).value, 'v_assigned');
+    // Ya era suya (keep) y reasignada también cuentan como «Asignado».
+    const kept = deps();
+    await applyLlamatonPlan(plan({ existing: existing({ ownerId: 'u-ana', ownerName: 'Ana' }) }), on, kept.d);
+    assert.equal((kept.calls.find(([n]) => n === 'hubspot')![1] as { value: string }).value, 'v_assigned');
+  });
+
+  it('«Fallido» si el dueño no tiene usuario o no hay dueño; sin fecha de enriquecimiento (ST-4)', async () => {
+    const values = { propertyName: 'enrichment_status', assigned: 'v_assigned', failed: 'v_failed' };
+    const on = ctx({ switches: { ...OFF, hubspotStatus: true }, statusValues: values });
+    const noUser = { kind: 'owner_without_user' as const, hubspotOwnerId: '77', hubspotOwnerName: 'Pedro HS', hubspotOwnerEmail: null };
+    // Con ficha: se enriquece igual y queda «Fallido».
+    const withAccount = deps();
+    const r1 = await applyLlamatonPlan(plan({ owner: noUser, existing: existing() }), on, withAccount.d);
+    assert.equal(r1.status, 'done');
+    const write = withAccount.calls.find(([n]) => n === 'hubspot')![1] as { prop: string; value: string };
+    assert.deepEqual([write.prop, write.value], ['enrichment_status', 'v_failed']);
+    assert.equal(withAccount.calls.filter(([n]) => n === 'hubspot').length, 1, 'sólo el estado: ninguna fecha');
+    // Sin ficha y sin dueño: no se crea (held) y queda «Fallido».
+    const held = deps();
+    const r2 = await applyLlamatonPlan(plan({ owner: { kind: 'no_owner' } }), on, held.d);
+    assert.equal(r2.status, 'held');
+    assert.deepEqual(held.names(), ['hubspot']);
+    assert.equal((held.calls[0]![1] as { value: string }).value, 'v_failed');
+  });
+
+  it('ya tomada por un llamatón (< 14 días) ⇒ «Asignado»; esperando usuario y ya enriquecida ⇒ «Fallido»', async () => {
+    const values = { propertyName: 'enrichment_status', assigned: 'v_assigned', failed: 'v_failed' };
+    const on = ctx({ switches: { ...OFF, hubspotStatus: true }, statusValues: values });
+    const recent = deps();
+    const r1 = await applyLlamatonPlan(plan({ existing: existing({ ownerId: 'u-ana', lastLlamatonAt: '2026-12-01T13:00:00Z' }) }), on, recent.d);
+    assert.equal(r1.status, 'recent');
+    assert.deepEqual(recent.names(), ['hubspot'], 'no se vuelve a procesar: sólo el estado');
+    assert.equal((recent.calls[0]![1] as { value: string }).value, 'v_assigned');
+    const noUser = { kind: 'owner_without_user' as const, hubspotOwnerId: '77', hubspotOwnerName: 'Pedro HS', hubspotOwnerEmail: null };
+    const waiting = deps();
+    const r2 = await applyLlamatonPlan(plan({ owner: noUser, existing: existing({ llamatonPendingSince: '2026-12-11T13:00:00Z' }) }), on, waiting.d);
+    assert.equal(r2.status, 'held');
+    assert.deepEqual(waiting.names(), ['hubspot']);
+    assert.equal((waiting.calls[0]![1] as { value: string }).value, 'v_failed');
+  });
+
+  it('error técnico: no escribe nada, sigue en «Envío SellUp» y se reintenta mañana (ST-5)', async () => {
+    const values = { propertyName: 'enrichment_status', assigned: 'v_assigned', failed: 'v_failed' };
+    const on = ctx({ switches: { ...OFF, hubspotStatus: true }, statusValues: values });
+    const broken = deps({ enrich: async () => { throw new Error('Apollo caído'); } });
+    const r = await applyLlamatonPlan(plan(), on, broken.d);
+    assert.equal(r.status, 'error');
+    assert.equal(r.hubspotStatus, 'off');
+    assert.ok(!broken.names().includes('hubspot'));
+  });
+
+  it('si HubSpot rechaza la escritura, queda «failed» sin romper la empresa', async () => {
+    const values = { propertyName: 'enrichment_status', assigned: 'v_assigned', failed: 'v_failed' };
+    const on = ctx({ switches: { ...OFF, hubspotStatus: true }, statusValues: values });
+    const rejected = await applyLlamatonPlan(plan(), on, deps({ writeHubSpotStatus: async () => false }).d);
+    assert.deepEqual([rejected.status, rejected.hubspotStatus], ['done', 'failed']);
+    const thrown = await applyLlamatonPlan(plan(), on, deps({ writeHubSpotStatus: async () => { throw new Error('429'); } }).d);
+    assert.deepEqual([thrown.status, thrown.hubspotStatus], ['done', 'failed']);
+  });
+
+  it('tabla completa: caso → valor en «Enrichment status»', () => {
+    const cases: Array<[LlamatonApplyResult['status'], LlamatonApplyResult['outcome'], ReturnType<typeof llamatonFinalHubSpotStatus>]> = [
+      ['done', 'ready', 'assigned'],
+      ['recent', 'ready', 'assigned'],
+      ['done', 'pending_user', 'failed'],
+      ['done', 'no_owner', 'failed'],
+      ['held', 'pending_user', 'failed'],
+      ['held', 'no_owner', 'failed'],
+      ['gave_up', 'ready', 'failed'],
+      ['gave_up', 'pending_user', 'failed'],
+      ['error', 'ready', null],
+      ['error', 'no_owner', null],
+    ];
+    for (const [status, outcome, expected] of cases) {
+      assert.equal(llamatonFinalHubSpotStatus({ status, outcome }), expected, `${status}/${outcome}`);
+    }
   });
 
   it('un error no lanza: queda en el resultado (se reintenta mañana)', async () => {

@@ -11,7 +11,9 @@ import {
 import type { HubSpotCompanyView } from '@/server/integrations/hubspot-lookup/hubspot-lookup-core';
 import {
   mergeBulkResolution,
+  resolveBulkRowFromAccount,
   type BulkResolution,
+  type RumboBulkAccountRecord,
   type RumboBulkHubSpotHit,
   type RumboBulkRow,
   type RumboBulkSellUpHit,
@@ -98,8 +100,38 @@ async function searchSellUp(row: RumboBulkRow, hubspotIds: readonly string[]): P
   }));
 }
 
+/**
+ * Propuesta 17-12 (2.3) — la cuenta de una fila marcada en la Lista de empresas. Se lee con
+ * el cliente de servicio SOLO para revalidar que exista y no esté archivada (no da
+ * permisos: cada corrida aplica después las reglas de siempre con la sesión de quien lanzó).
+ */
+async function readSelectedAccount(accountId: string): Promise<RumboBulkAccountRecord | null> {
+  const admin = createSupabaseAdminClient();
+  const { data, error } = await admin
+    .from('accounts')
+    .select('id, name, domain, country_code, hubspot_company_id, owner_id, archived_at, pipeline_status')
+    .eq('id', accountId)
+    .maybeSingle();
+  if (error || !data) return null;
+  const owners = data.owner_id ? await loadDirectoryUsers([data.owner_id as string]).catch(() => new Map()) : new Map();
+  return {
+    id: data.id as string,
+    name: data.name as string,
+    domain: (data.domain as string | null) ?? null,
+    countryCode: countryCodeOf((data.country_code as string | null) ?? null),
+    hubspotCompanyId: data.hubspot_company_id ? String(data.hubspot_company_id) : null,
+    ownerName: data.owner_id ? (owners.get(data.owner_id as string)?.name ?? null) : null,
+    archived: Boolean(data.archived_at) || data.pipeline_status === 'archived',
+  };
+}
+
 /** La empresa de una fila, resuelta por ID y por nombre (nunca lanza). */
 export async function resolveBulkReferenceRow(row: RumboBulkRow): Promise<BulkResolution> {
+  // Ya es cuenta de SellUp (marcada en la Lista de empresas): no se adivina por ID ni nombre.
+  if (row.accountId) {
+    const account = await readSelectedAccount(row.accountId).catch(() => null);
+    return resolveBulkRowFromAccount(row, account);
+  }
   const [byId, byName] = await Promise.all([readById(row.hubspotId), searchByName(row.name)]);
   const ownerNames = await resolveHubSpotOwnerNames([byId?.ownerId ?? null, ...byName.map((company) => company.ownerId)]).catch(
     () => new Map<string, string>(),
