@@ -25,7 +25,9 @@ export const QUOTE_COUNTRIES: readonly QuoteCountry[] = [
   { code: 'CO', name: 'Colombia', market: 'Andina', factor: 1, currency: 'COP' },
   { code: 'EC', name: 'Ecuador', market: 'Andina', factor: 0.7, currency: null },
   { code: 'PE', name: 'Perú', market: 'Andina', factor: 0.65, currency: 'PEN' },
-  { code: 'BO', name: 'Bolivia', market: 'Andina', factor: 0.9, currency: 'BOB' },
+  // Bolivia en 0,8 (Rubén Candia vía Viviana Pedreros, 15-12): con 0,9 quedaba al 84 % de
+  // la mediana de precios de la compañía; la referencia es el 90 %. Solo la 2027.
+  { code: 'BO', name: 'Bolivia', market: 'Andina', factor: 0.8, currency: 'BOB' },
   { code: 'VE', name: 'Venezuela', market: 'Andina', factor: 1, currency: null },
   { code: 'CL', name: 'Chile', market: 'Chile', factor: 1.1, currency: 'CLP' },
   { code: 'AR', name: 'Argentina', market: 'Chile', factor: 1, currency: null },

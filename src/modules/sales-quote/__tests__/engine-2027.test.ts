@@ -6,6 +6,10 @@
  * todos los países, bordes de licencias (40, 8.200, 10.000…), plazos, pagos,
  * planes de créditos, paquetes fuera de rango y descuentos manuales negativos o
  * mayores a 100 %. Si un precio cambia, este test lo dice.
+ *
+ * Única diferencia decidida con el original: Bolivia va con factor 0,8 (15-12). Sus 4 casos
+ * se regeneraron con el motor del repo original cambiándole solo ese factor; los otros 156
+ * siguen dando lo mismo que el original sin tocar.
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
