@@ -86,6 +86,12 @@ mock.module('@/components/accounts/account-edit-drawer', {
 mock.module('@/components/contact-enrichment/contact-enrichment-drawer', {
   namedExports: { ContactEnrichmentDrawer: () => null },
 });
+// Propuesta 17-12 — en cuáles de las marcadas puede buscar contactos (acción de servidor).
+mock.module('@/modules/contact-enrichment/actions', {
+  namedExports: {
+    readContactSearchAccessAction: async (ids: string[]) => ({ success: true, allowedAccountIds: ids }),
+  },
+});
 mock.module('@/components/contact-enrichment/bulk-contact-enrichment-drawer', {
   namedExports: { BulkContactEnrichmentDrawer: () => null },
 });
@@ -290,21 +296,39 @@ describe('Empresas — vista «Lista»', () => {
 });
 
 describe('Rumbo desde la barra: «¿Qué hacemos?» con las empresas marcadas (dueña 20-10)', () => {
-  it('con una empresa ofrece buscar sus contactos y preparar el primer contacto', async () => {
+  it('con una empresa: contactos y primer contacto, más las cuatro «para una empresa» (D1)', async () => {
     const { chooserCopy } = await import('../accounts-agent-chooser');
-    const copy = chooserCopy([{ name: 'Davivienda' }], 'none', true);
+    const copy = chooserCopy([{ name: 'Davivienda' }], 'none', true, { corporateTree: true, suppliers: true, singleHasHubSpot: true });
     assert.match(copy.intro, /¿Qué hacemos con Davivienda\?/);
-    assert.deepEqual(copy.options.map((o) => o.value), ['contacts', 'first-contact']);
+    assert.deepEqual(copy.options.map((o) => o.value), ['contacts', 'first-contact', 'corporate_tree', 'competitors', 'suppliers', 'hubspot_enrichment']);
+    // Sin HubSpot no hay qué enriquecer; sin las banderas no hay árbol ni proveedores; archivada, ninguno.
+    assert.deepEqual(chooserCopy([{ name: 'D' }], 'none', true).options.map((o) => o.value), ['contacts', 'first-contact', 'competitors']);
+    assert.deepEqual(
+      chooserCopy([{ name: 'D' }], 'none', false, { corporateTree: true, singleHasHubSpot: true, singleArchived: true }).options.map((o) => o.value),
+      ['contacts'],
+    );
   });
 
-  it('con varias, sólo buscar contactos en lote; sin Agente 3, sin primer contacto', async () => {
+  it('con varias: contactos, árbol, competidores, proveedores (con su bandera) y enriquecer, en lote', async () => {
     const { chooserCopy } = await import('../accounts-agent-chooser');
-    const many = chooserCopy([{ name: 'A' }, { name: 'B' }], 'none', true);
-    assert.deepEqual(many.options.map((o) => o.value), ['contacts']);
+    const many = chooserCopy([{ name: 'A' }, { name: 'B' }], 'none', true, { corporateTree: true, suppliers: true });
+    assert.match(many.intro, /Tienes 2 empresas marcadas\. ¿Qué hacemos con todas\?/);
+    assert.deepEqual(many.options.map((o) => o.value), ['contacts', 'corporate_tree', 'competitors', 'suppliers', 'hubspot_enrichment']);
     assert.match(many.options[0].description, /2 empresas, en lote/);
-    const off = chooserCopy([{ name: 'A' }], 'none', false);
-    assert.deepEqual(off.options.map((o) => o.value), ['contacts']);
-    assert.equal(off.intro.includes('primer contacto'), false);
+    const noFlags = chooserCopy([{ name: 'A' }, { name: 'B' }], 'none', true);
+    assert.deepEqual(noFlags.options.map((o) => o.value), ['contacts', 'competitors', 'hubspot_enrichment']);
+  });
+
+  it('contactos según el rol en cada empresa (D3): avisa las que se saltan; sin ninguna, no sale', async () => {
+    const { chooserCopy } = await import('../accounts-agent-chooser');
+    const companies = [{ name: 'A' }, { name: 'B' }, { name: 'C' }];
+    const mixed = chooserCopy(companies, 'none', true, { contactAccess: { allowed: 1, skippedNames: ['B', 'C'] } });
+    assert.equal(mixed.options[0].value, 'contacts');
+    assert.equal(mixed.options[0].description, 'Busco contactos de 1 empresa · 2 no te corresponden y se saltan (B, C).');
+    const all = chooserCopy(companies, 'none', true, { contactAccess: { allowed: 3, skippedNames: [] } });
+    assert.match(all.options[0].description, /3 empresas, en lote/);
+    const none = chooserCopy(companies, 'none', true, { contactAccess: { allowed: 0, skippedNames: ['A', 'B', 'C'] } });
+    assert.ok(!none.options.some((o) => o.value === 'contacts'));
   });
 
   it('sin nada marcado, el de siempre (prospectar, contactos, primer contacto)', async () => {

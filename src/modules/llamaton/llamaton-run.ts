@@ -5,7 +5,13 @@
 // siguiente en una función nueva. Al terminar la última, un aviso por persona.
 
 import type { LlamatonSwitches } from './llamaton-flags';
-import { baseResult, type LlamatonApplyContext, type LlamatonApplyResult } from './llamaton-apply';
+import {
+  baseResult,
+  writeLlamatonFinalStatus,
+  type LlamatonApplyContext,
+  type LlamatonApplyDeps,
+  type LlamatonApplyResult,
+} from './llamaton-apply';
 import { LLAMATON_MAX_ERROR_DAYS, llamatonShouldGiveUp } from './llamaton-retry';
 import { buildLlamatonNotices } from './llamaton-notices';
 import type { LlamatonCompanyPlan } from './llamaton-plan';
@@ -42,6 +48,8 @@ export interface LlamatonRunDeps {
   buildReport: () => Promise<LlamatonShadowReport>;
   resolveStatusValues: (switches: LlamatonSwitches) => Promise<LlamatonApplyContext['statusValues']>;
   apply: (plan: LlamatonCompanyPlan, ctx: LlamatonApplyContext) => Promise<LlamatonApplyResult>;
+  /** Escribe «Fallido» en las que ya no se reintentan (no pasan por `apply`). */
+  writeHubSpotStatus: LlamatonApplyDeps['writeHubSpotStatus'];
   /** Guarda la ronda; devuelve su id (la primera ronda pasa a ser el id de la corrida). */
   recordRound: (record: LlamatonRoundRecord) => Promise<string | null>;
   /** Resultados de las rondas anteriores de la misma corrida (para el aviso final). */
@@ -106,17 +114,19 @@ export async function runLlamatonRound(
 
   const skip = new Set(request.skipIds);
   const results: LlamatonApplyResult[] = [];
-  // Decisión 12: tras 3 días seguidos con error ya no se reintenta (se mira una vez por corrida).
+  // Decisión 12: tras 3 días seguidos con error ya no se reintenta (se mira una vez por corrida)
+  // y queda «Fallido» en HubSpot para que salga de la cola (ST-3).
   if (request.round === 0) {
     const streaks = await deps.loadErrorStreaks(now);
     for (const plan of report.plans) {
       if (!llamatonShouldGiveUp(streaks.get(plan.hubspotCompanyId))) continue;
       skip.add(plan.hubspotCompanyId);
-      results.push({
+      const gaveUp: LlamatonApplyResult = {
         ...baseResult(plan),
         status: 'gave_up',
         error: `${streaks.get(plan.hubspotCompanyId)} días seguidos con error (tope ${LLAMATON_MAX_ERROR_DAYS})`,
-      });
+      };
+      results.push(await writeLlamatonFinalStatus(gaveUp, ctx, deps.writeHubSpotStatus));
     }
   }
   const queue = report.plans.filter((plan) => !skip.has(plan.hubspotCompanyId));

@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { isAgent1CorporateTreeSearchEnabled, isAgent1SupplierSearchEnabled } from '@/lib/feature-flags.server';
-import { parseRumboBulkAnswers, RUMBO_BULK_MAX_COMPANIES } from '@/modules/prospect-batches/rumbo-bulk/rumbo-bulk-core';
+import { parseRumboBulkAnswers, RUMBO_BULK_MAX_SELECTED_COMPANIES } from '@/modules/prospect-batches/rumbo-bulk/rumbo-bulk-core';
 import { isRumboBulkUuid, parseRumboBulkItemState } from '@/modules/prospect-batches/rumbo-bulk/rumbo-bulk-item-state';
 import { runRumboBulkItemStep } from '@/modules/prospect-batches/rumbo-bulk/rumbo-bulk-runner.server';
 
@@ -53,7 +53,7 @@ export async function POST(request: Request) {
   if (answers.answers.mode === 'suppliers' && !isAgent1SupplierSearchEnabled()) return fail('La búsqueda de proveedores todavía no está activada.');
   const item = parseRumboBulkItemState(body.item);
   if (!item) return fail('Empresa no válida.');
-  const total = typeof body.total === 'number' && Number.isInteger(body.total) ? Math.min(Math.max(body.total, 1), RUMBO_BULK_MAX_COMPANIES) : 1;
+  const total = typeof body.total === 'number' && Number.isInteger(body.total) ? Math.min(Math.max(body.total, 1), RUMBO_BULK_MAX_SELECTED_COMPANIES) : 1;
   const groupCreatedAt = typeof body.groupCreatedAt === 'string' && !Number.isNaN(Date.parse(body.groupCreatedAt)) ? body.groupCreatedAt : new Date().toISOString();
 
   const outcome = await runRumboBulkItemStep(item, answers.answers, {
@@ -67,6 +67,7 @@ export async function POST(request: Request) {
       group_created_at: groupCreatedAt,
       input_hubspot_id: item.input.hubspotId,
       input_name: item.input.name,
+      ...(item.input.accountId ? { input_account_id: item.input.accountId } : {}),
     },
   });
   return NextResponse.json({ ok: true, outcome }, { headers: NO_STORE });

@@ -9,6 +9,8 @@
  * abre ahí en esa pestaña.
  */
 
+import type { RumboBulkMode, RumboBulkSelection } from '@/modules/prospect-batches/rumbo-bulk/rumbo-bulk-core';
+
 export const AGENT_CHAT_OPEN_RUNS_EVENT = 'sellup:agent-chat:open-runs';
 export const AGENT_CHAT_VIEW_PARAM = 'agentView';
 export const AGENT_CHAT_RUNS_VIEW = 'runs';
@@ -109,4 +111,27 @@ export function readReferencePrefillParams(search: string): { prefill: AgentChat
   for (const key of Object.values(P)) params.delete(key);
   const rest = params.toString();
   return { prefill, rest: rest ? `?${rest}` : '' };
+}
+
+/**
+ * Propuesta 17-12 — Lista de empresas: con empresas marcadas, «Buscar con Rumbo IA» abre
+ * Árbol, Competidores, Proveedores o Enriquecer en HubSpot con esas empresas, sin la tabla.
+ * `single`: una sola marcada → Enriquecer «para una empresa», ya puesta (sin preguntar cuál).
+ */
+export const AGENT_CHAT_OPEN_RUMBO_BULK_EVENT = 'sellup:agent-chat:open-rumbo-bulk';
+
+export interface AgentChatBulkPrefill {
+  mode: RumboBulkMode;
+  selection: RumboBulkSelection;
+  single?: boolean;
+}
+
+export type AgentChatOpenRumboBulkDetail = { handled: boolean; prefill: AgentChatBulkPrefill };
+
+/** Pide abrir el chat con el flujo por lotes ya armado. Devuelve si algún cajón lo atendió. */
+export function requestOpenRumboBulkInChat(prefill: AgentChatBulkPrefill): boolean {
+  if (typeof window === 'undefined') return false;
+  const detail: AgentChatOpenRumboBulkDetail = { handled: false, prefill };
+  window.dispatchEvent(new CustomEvent<AgentChatOpenRumboBulkDetail>(AGENT_CHAT_OPEN_RUMBO_BULK_EVENT, { detail }));
+  return detail.handled;
 }

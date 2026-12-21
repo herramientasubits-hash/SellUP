@@ -3,7 +3,7 @@
 import { useProgressiveReveal } from './use-progressive-reveal';
 import * as React from 'react';
 import { resolveCompetitorReferenceAction } from '@/modules/prospect-batches/competitor-search/actions';
-import type { AgentChatReferencePrefill } from '@/modules/prospect-batches/agent-runs/agent-chat-events';
+import type { AgentChatBulkPrefill, AgentChatReferencePrefill } from '@/modules/prospect-batches/agent-runs/agent-chat-events';
 import { LATAM_COUNTRIES } from '@/modules/prospect-batches/types';
 import { validateExploratorySearch } from '@/modules/industry-catalog/action';
 import { detectIncompatibleSubindustries } from '@/modules/industry-catalog/catalog-utils';
@@ -146,6 +146,9 @@ type ProspectChatWizardProps = {
   /** Competidores o proveedores con la referencia ya elegida (cuenta o nombre; feedback 04-12). */
   initialReferencePrefill?: AgentChatReferencePrefill | null;
   onReferencePrefillConsumed?: () => void;
+  /** Propuesta 17-12 — empresas marcadas en la Lista de empresas → flujo por lotes sin tabla. */
+  initialBulkPrefill?: AgentChatBulkPrefill | null;
+  onBulkPrefillConsumed?: () => void;
   catalog: ActiveIndustryCatalog;
   onClose: () => void;
   executionEnabled?: boolean;
@@ -226,6 +229,8 @@ export function ProspectChatWizard({
   onRunningChange,
   initialReferencePrefill = null,
   onReferencePrefillConsumed,
+  initialBulkPrefill = null,
+  onBulkPrefillConsumed,
 }: ProspectChatWizardProps) {
   const [state, dispatch] = React.useReducer(
     prospectWizardReducer,
@@ -412,6 +417,8 @@ export function ProspectChatWizard({
   // Competidores: la ficha de la cuenta (si está en su alcance) o la del nombre (empresa de
   // HubSpot, aunque la lleve otra persona). Proveedores: la empresa de referencia por nombre.
   const referencePrefillRef = React.useRef(initialReferencePrefill);
+  // Propuesta 17-12 — se toma una vez: la conversación se monta de nuevo con cada pedido.
+  const [bulkPrefill, setBulkPrefill] = React.useState<AgentChatBulkPrefill | null>(initialBulkPrefill);
   React.useEffect(() => {
     const prefill = referencePrefillRef.current;
     if (!prefill || state.currentStep !== 'search_type') return;
@@ -1042,6 +1049,12 @@ export function ProspectChatWizard({
       onCountryChange={handleCountryChange}
       stepTitleRef={stepTitleRef}
       onSubmitCriteria={submitCriteria}
+      bulkPrefill={bulkPrefill}
+      onBulkPrefillUsed={() => {
+        setBulkPrefill(null);
+        onBulkPrefillConsumed?.();
+      }}
+      onBulkPrefillExit={onClose}
     />
   );
 

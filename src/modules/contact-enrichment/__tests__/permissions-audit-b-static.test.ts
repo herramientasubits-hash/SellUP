@@ -114,7 +114,10 @@ describe('Empresas de otro equipo en «Buscar contactos»', () => {
 
   it('la elegibilidad masiva cuenta sólo las empresas del alcance (igual que al crear)', () => {
     const matches = actions.match(/await filterAccountIdsInScope\(requestedIds\)/g) ?? [];
-    assert.equal(matches.length, 2);
+    // Elegibilidad masiva, creación de la masiva y la lectura de acceso de las marcadas
+    // en la Lista de empresas (17-12): las tres con la misma regla.
+    assert.equal(matches.length, 3);
+    assert.match(actions, /allowedAccountIds: await filterAccountIdsInScope\(requestedIds\)/);
   });
 });
 

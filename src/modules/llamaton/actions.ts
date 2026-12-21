@@ -16,7 +16,8 @@ export type LlamatonMode = {
   contactSearch: boolean;
   hubspotStatus: boolean;
   hubspotData: boolean;
-  statusValuesDefined: boolean;
+  /** Etiquetas que escribe en «Enrichment status» al terminar cada empresa. */
+  statusLabels: { assigned: string; failed: string };
 };
 
 export async function canSeeLlamaton(): Promise<boolean> {
@@ -32,7 +33,7 @@ export async function loadLlamatonOverview(): Promise<{ mode: LlamatonMode; runs
     contactSearch: switches.contactSearch,
     hubspotStatus: canWriteLlamatonStatus(switches),
     hubspotData: switches.hubspotData,
-    statusValuesDefined: switches.partialValueLabel !== null && switches.completeValueLabel !== null,
+    statusLabels: { assigned: switches.assignedValueLabel, failed: switches.failedValueLabel },
   };
   if (!(await canSeeLlamaton())) return { mode, runs: [] };
   return { mode, runs: await loadLlamatonRealRuns(createSupabaseAdminClient()) };

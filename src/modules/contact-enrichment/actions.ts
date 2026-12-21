@@ -1736,6 +1736,33 @@ async function filterAccountIdsInScope(ids: string[]): Promise<string[]> {
   return ids.filter((_, i) => checks[i]);
 }
 
+/** Guarda técnica de la lectura de abajo (las marcadas en la Lista de empresas). */
+const CONTACT_SEARCH_ACCESS_MAX_ACCOUNTS = 1000;
+
+export interface ReadContactSearchAccessActionResult {
+  success: boolean;
+  /** Las empresas (de las pedidas) en las que su rol le permite buscar contactos. */
+  allowedAccountIds?: string[];
+  error?: string;
+}
+
+/**
+ * Propuesta 17-12 (2.5) — con varias empresas marcadas, ¿en cuáles puede buscar contactos
+ * quien busca? La misma regla del servidor que al buscar contactos de una empresa y al
+ * crear la masiva (alcance de cuenta por rol, en cascada). Sólo lectura: al lanzar,
+ * `createBulkContactEnrichmentRunAction` lo vuelve a revisar empresa por empresa.
+ */
+export async function readContactSearchAccessAction(accountIds: string[]): Promise<ReadContactSearchAccessActionResult> {
+  try {
+    await requireActiveUserForEnrichment();
+    if (!Array.isArray(accountIds)) throw new Error('Se requiere una lista de cuentas');
+    const requestedIds = [...new Set(accountIds.filter((id) => typeof id === 'string' && id.trim()))].slice(0, CONTACT_SEARCH_ACCESS_MAX_ACCOUNTS);
+    return { success: true, allowedAccountIds: await filterAccountIdsInScope(requestedIds) };
+  } catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : 'No se pudo revisar el acceso' };
+  }
+}
+
 /**
  * Verifica elegibilidad para enriquecimiento bulk. Solo lectura — sin DB writes ni Apollo.
  */

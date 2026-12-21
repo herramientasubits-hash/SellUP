@@ -1,7 +1,8 @@
 // LLAMATON-1 — Modo real: aplica el plan de UNA empresa (decisiones de la dueña 10-12).
 //
 // Orden: ficha (crear o usar la que existe, devolverla a la lista, vincular HubSpot) →
-// responsable (dueño de HubSpot) → completar datos → ≤1 contacto → estado en HubSpot.
+// responsable (dueño de HubSpot) → completar datos → ≤1 contacto → estado en HubSpot
+// («Asignado» / «Fallido», ver `llamatonFinalHubSpotStatus`).
 // Todo lo que toca la base o un proveedor llega por `deps`: aquí sólo está el orden y las
 // reglas, para probarlo sin base. Sólo corre con ENABLE_LLAMATON (ver llamaton-flags).
 
@@ -18,9 +19,14 @@ export type LlamatonApplyContext = {
   runId: string | null;
   now: Date;
   switches: LlamatonSwitches;
-  /** Valores internos de las opciones finales en HubSpot; `null` si no se pueden escribir. */
-  statusValues: { propertyName: string; partial: string; complete: string } | null;
+  /** Valores internos de «Asignado» / «Fallido» en HubSpot; `null` si no se pueden escribir. */
+  statusValues: LlamatonStatusValues | null;
 };
+
+export type LlamatonStatusValues = { propertyName: string; assigned: string; failed: string };
+
+/** Estado final en «Enrichment status» (ST-1): llegó a un vendedor o no se pudo asignar. */
+export type LlamatonFinalHubSpotStatus = 'assigned' | 'failed';
 
 export type LlamatonContactSearchOutcome =
   | 'not_needed'
@@ -91,6 +97,45 @@ export interface LlamatonApplyDeps {
   }>;
   writeHubSpotStatus: (hubspotCompanyId: string, propertyName: string, value: string) => Promise<boolean>;
   countPreviousPending: (input: { accountId: string; previousOwnerId: string }) => Promise<LlamatonPreviousPending>;
+}
+
+/**
+ * Qué se deja en «Enrichment status» al terminar la empresa (propuesta 17-12, ST-1 a ST-5).
+ *   Asignado = quedó a nombre de un usuario de SellUp (asignada, reasignada, ya era suya o ya
+ *              la tomó un llamatón hace < 14 días).
+ *   Fallido  = dueño sin usuario, sin dueño, no se pudo crear (`held`) o 3 días con error.
+ *   null     = error técnico de hoy: no se escribe, sigue en «Envío SellUp» y se reintenta mañana.
+ */
+export function llamatonFinalHubSpotStatus(
+  result: Pick<LlamatonApplyResult, 'status' | 'outcome'>,
+): LlamatonFinalHubSpotStatus | null {
+  switch (result.status) {
+    case 'error':
+      return null;
+    case 'gave_up':
+    case 'held':
+      return 'failed';
+    case 'recent':
+    case 'done':
+      return result.outcome === 'ready' ? 'assigned' : 'failed';
+  }
+}
+
+/** Escribe el estado final si se puede. Nunca lanza: un fallo queda en `hubspotStatus`. */
+export async function writeLlamatonFinalStatus(
+  result: LlamatonApplyResult,
+  ctx: Pick<LlamatonApplyContext, 'statusValues' | 'switches'>,
+  write: LlamatonApplyDeps['writeHubSpotStatus'],
+): Promise<LlamatonApplyResult> {
+  const final = llamatonFinalHubSpotStatus(result);
+  if (!final || !ctx.statusValues || !canWriteLlamatonStatus(ctx.switches)) return result;
+  const value = final === 'assigned' ? ctx.statusValues.assigned : ctx.statusValues.failed;
+  try {
+    const ok = await write(result.hubspotCompanyId, ctx.statusValues.propertyName, value);
+    return { ...result, hubspotStatus: ok ? 'written' : 'failed' };
+  } catch {
+    return { ...result, hubspotStatus: 'failed' };
+  }
 }
 
 /**
@@ -238,16 +283,18 @@ export async function applyLlamatonPlan(
   deps: LlamatonApplyDeps,
 ): Promise<LlamatonApplyResult> {
   const result = baseResult(plan);
-  if (plan.outcome === 'ready' && isRecentLlamaton(plan.lastLlamatonAt, ctx.now)) return { ...result, status: 'recent' };
-  // Sigue esperando usuario/dueño y ya se enriqueció: no se repite cada día.
-  if (plan.outcome !== 'ready' && isRecentLlamaton(plan.llamatonPendingSince, ctx.now)) return { ...result, status: 'held' };
+  const finish = (r: LlamatonApplyResult) => writeLlamatonFinalStatus(r, ctx, deps.writeHubSpotStatus);
+  // Ya la tomó un llamatón: sigue en «Envío SellUp» sólo porque antes no se escribía ⇒ «Asignado».
+  if (plan.outcome === 'ready' && isRecentLlamaton(plan.lastLlamatonAt, ctx.now)) return finish({ ...result, status: 'recent' });
+  // Sigue esperando usuario/dueño y ya se enriqueció: no se repite cada día ⇒ «Fallido».
+  if (plan.outcome !== 'ready' && isRecentLlamaton(plan.llamatonPendingSince, ctx.now)) return finish({ ...result, status: 'held' });
   const ownerId = ownerIdOf(plan.owner);
   const nowIso = ctx.now.toISOString();
   try {
     let accountId: string;
     if (plan.account.action === 'create') {
       // Decisión 7/13 + «todo nace con responsable» (#691): sin usuario no se crea; espera.
-      if (!ownerId) return { ...result, status: 'held' };
+      if (!ownerId) return finish({ ...result, status: 'held' });
       accountId = await deps.createAccount({ plan, ownerId, nowIso });
       result.created = true;
     } else {
@@ -280,16 +327,10 @@ export async function applyLlamatonPlan(
     const metadata = await deps.readMetadata(accountId);
     await deps.updateAccount(accountId, { metadata: llamatonMetadata(metadata, plan, ctx, result.previousPending) });
 
-    if (plan.outcome === 'ready' && ctx.statusValues && canWriteLlamatonStatus(ctx.switches)) {
-      const value =
-        llamatonCompleteness(result.stillMissing, plan.contacts.withReach) === 'complete'
-          ? ctx.statusValues.complete
-          : ctx.statusValues.partial;
-      const ok = await deps.writeHubSpotStatus(plan.hubspotCompanyId, ctx.statusValues.propertyName, value);
-      result.hubspotStatus = ok ? 'written' : 'failed';
-    }
-    return result;
+    // «Asignado» si llegó a un vendedor; «Fallido» si espera usuario o dueño (ST-1, ST-2).
+    return await finish(result);
   } catch (err) {
+    // Error técnico (ST-5): no se escribe nada; sigue en «Envío SellUp» y se reintenta mañana.
     return { ...result, status: 'error', error: err instanceof Error ? err.message : String(err) };
   }
 }

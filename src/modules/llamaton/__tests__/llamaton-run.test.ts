@@ -31,7 +31,7 @@ function deps(over: Partial<LlamatonRunDeps> & { total?: number; tickMs?: number
   let clock = 0;
   const log = { records: [] as unknown[], triggers: [] as unknown[], notices: [] as Array<{ ids: string[]; title: string }> };
   const d: LlamatonRunDeps = {
-    switches: () => ({ enabled: true, contactSearch: false, hubspotStatus: false, hubspotData: false, partialValueLabel: null, completeValueLabel: null }),
+    switches: () => ({ enabled: true, contactSearch: false, hubspotStatus: false, hubspotData: false, assignedValueLabel: 'Asignado', failedValueLabel: 'Fallido' }),
     buildReport: async () => ({
       status: 'ok', generatedAt: '', label: 'Llamatón 12/12',
       filter: { propertyName: 'p', propertyLabel: 'P', value: 'v', valueLabel: 'V' },
@@ -41,6 +41,7 @@ function deps(over: Partial<LlamatonRunDeps> & { total?: number; tickMs?: number
     }),
     resolveStatusValues: async () => null,
     apply: async (plan) => { clock += over.tickMs ?? 10; return result(plan.hubspotCompanyId, plan.hubspotCompanyId === '1' ? 'error' : 'done'); },
+    writeHubSpotStatus: async () => true,
     recordRound: async (record) => { log.records.push(record); return record.chainId ? 'round-x' : CHAIN; },
     loadChainResults: async () => [result('9')],
     triggerNextRound: async (req) => { log.triggers.push(req); return true; },
@@ -118,20 +119,19 @@ describe('llamatón · avisos y banderas', () => {
     assert.deepEqual(notices.sellers.map((s) => s.userId), ['u-ana']);
     assert.deepEqual(notices.previousOwners.map((s) => s.userId), ['u-luis']);
     assert.match(notices.previousOwners[0]!.input.message, /E1 → Ana/);
-    assert.match(notices.growth!.message, /1 espera/);
+    assert.match(notices.growth!.message, /1 tiene dueño sin usuario en SellUp\. Cuando lo invites, vuelve a marcar «Envío SellUp» en HubSpot/);
     assert.match(notices.growth!.message, /1 falló/);
   });
 
-  it('todo apagado por defecto; el estado necesita bandera y las dos etiquetas', () => {
+  it('todo apagado por defecto; el estado sólo necesita su bandera («Asignado»/«Fallido» por defecto)', () => {
     const none = readLlamatonSwitches({});
     assert.deepEqual([none.enabled, none.contactSearch, none.hubspotStatus, none.hubspotData], [false, false, false, false]);
-    assert.equal(canWriteLlamatonStatus(readLlamatonSwitches({ ENABLE_LLAMATON_HUBSPOT_STATUS: 'true' })), false);
-    assert.equal(
-      canWriteLlamatonStatus(
-        readLlamatonSwitches({ ENABLE_LLAMATON_HUBSPOT_STATUS: 'true', LLAMATON_HUBSPOT_PARTIAL_VALUE_LABEL: 'Enriquecido parcial', LLAMATON_HUBSPOT_COMPLETE_VALUE_LABEL: 'Completa' }),
-      ),
-      true,
-    );
+    assert.equal(canWriteLlamatonStatus(none), false);
+    assert.deepEqual([none.assignedValueLabel, none.failedValueLabel], ['Asignado', 'Fallido']);
+    assert.equal(canWriteLlamatonStatus(readLlamatonSwitches({ ENABLE_LLAMATON_HUBSPOT_STATUS: 'true' })), true);
+    // Las variables viejas ya no cuentan; las nuevas sólo renombran.
+    const renamed = readLlamatonSwitches({ LLAMATON_HUBSPOT_ASSIGNED_VALUE_LABEL: ' Asignada ', LLAMATON_HUBSPOT_FAILED_VALUE_LABEL: '' });
+    assert.deepEqual([renamed.assignedValueLabel, renamed.failedValueLabel], ['Asignada', 'Fallido']);
   });
 });
 
@@ -152,6 +152,36 @@ describe('llamatón · reintentos con tope de 3 días', () => {
     assert.equal(out.status === 'ok' && out.processed, 3);
     const growth = log.notices.find((n) => n.ids.includes('u-growth'));
     assert.ok(growth);
+  });
+
+  it('3 días con error ⇒ escribe «Fallido» (sin pasar por apply); los demás siguen su curso', async () => {
+    const writes: Array<[string, string, string]> = [];
+    const { d, log } = deps({
+      total: 3,
+      switches: () => ({ ...readLlamatonSwitches({}), enabled: true, hubspotStatus: true }),
+      resolveStatusValues: async () => ({ propertyName: 'enrichment_status', assigned: 'v_assigned', failed: 'v_failed' }),
+      loadErrorStreaks: async () => new Map([['2', 3]]),
+      writeHubSpotStatus: async (id, prop, value) => { writes.push([id, prop, value]); return true; },
+    });
+    await runLlamatonRound({ round: 0, chainId: null, label: null, skipIds: [] }, { deadlineMs: 1000 }, d);
+    assert.deepEqual(writes, [['2', 'enrichment_status', 'v_failed']]);
+    const gave = (log.records[0] as { results: LlamatonApplyResult[] }).results.find((r) => r.hubspotCompanyId === '2');
+    assert.deepEqual([gave?.status, gave?.hubspotStatus], ['gave_up', 'written']);
+  });
+
+  it('3 días con error pero sin la bandera o sin las opciones en HubSpot ⇒ no escribe', async () => {
+    let writes = 0;
+    const off = deps({ total: 2, loadErrorStreaks: async () => new Map([['2', 3]]), writeHubSpotStatus: async () => { writes += 1; return true; } });
+    await runLlamatonRound({ round: 0, chainId: null, label: null, skipIds: [] }, { deadlineMs: 1000 }, off.d);
+    const noOptions = deps({
+      total: 2,
+      switches: () => ({ ...readLlamatonSwitches({}), enabled: true, hubspotStatus: true }),
+      resolveStatusValues: async () => null,
+      loadErrorStreaks: async () => new Map([['2', 3]]),
+      writeHubSpotStatus: async () => { writes += 1; return true; },
+    });
+    await runLlamatonRound({ round: 0, chainId: null, label: null, skipIds: [] }, { deadlineMs: 1000 }, noOptions.d);
+    assert.equal(writes, 0);
   });
 
   it('2 días con error ⇒ se reintenta', async () => {

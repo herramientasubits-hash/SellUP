@@ -61,7 +61,11 @@ export function createRumboBulkLocalGroup(input: {
     createdAt: input.createdAt,
     items: input.rows.map((row, position) => ({
       position,
-      input: { hubspotId: row.hubspotId, name: row.name },
+      input: {
+        hubspotId: row.hubspotId,
+        name: row.name,
+        ...(row.accountId ? { accountId: row.accountId, domain: row.domain ?? null, countryCode: row.countryCode ?? null } : {}),
+      },
       status: 'pending',
       resolved: null,
       result: null,
