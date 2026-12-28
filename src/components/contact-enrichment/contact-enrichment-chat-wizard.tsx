@@ -30,8 +30,7 @@ import type { ContactSearchRunResponse } from '@/modules/contact-enrichment/cont
 import { requestAccountContactsReview } from '@/modules/accounts/account-contacts-review-link';
 import { ContactSearchLoader } from './contact-search-loader';
 import type { CompanyCandidate } from '@/modules/contact-enrichment/types';
-import { searchCountryNames, shouldAskSearchCountry } from '@/modules/contact-enrichment/search-country-core';
-import { loadTeamSearchCountry } from '@/modules/contact-enrichment/team-search-country-client';
+import { searchCountryNames } from '@/modules/contact-enrichment/search-country-core';
 import { CompanySearchCountryConfirm } from './company-search-country-confirm';
 import {
   contactEnrichmentChatReducer,
@@ -428,52 +427,6 @@ export function ContactEnrichmentChatWizard({
     settleSearch(runId, response);
   }
 
-  /**
-   * Bryan 01-12 — abierto desde una empresa: Rumbo busca de una vez. Si ya hay una búsqueda en
-   * curso de esa empresa, muestra ésa (no lanza otra); si terminó hace poco, busca de nuevo (los
-   * frenos de costo evitan pagar dos veces).
-   */
-  async function startPreloadedSearch() {
-    const candidate = state.selectedCandidate;
-    if (!candidate) return;
-    const store = getContactSearchRunsStore();
-    const active = candidate.sellupAccountId && store ? store.activeRunForAccount(candidate.sellupAccountId) : null;
-    if (active && store) {
-      const follow = store.followRun(active.id);
-      if (!follow) {
-        // Lanzada antes de recargar: sigue en el servidor, pero su respuesta no llega aquí.
-        dispatch({ type: 'SEARCH_RUNNING_ELSEWHERE' });
-        return;
-      }
-      dispatch({ type: 'ATTACH_RUNNING_SEARCH', requestId: active.requestId });
-      awaitedRunRef.current = active.id;
-      setSearch({ runId: active.id, requestId: active.requestId, startedAtMs: active.startedAtMs });
-      settleSearch(active.id, await follow);
-      return;
-    }
-    // 28-12 (caso Gensler): la ficha está en un país que el equipo no atiende ⇒ se pregunta dónde
-    // buscar. En los demás casos arranca sola, como pidió Bryan el 01-12.
-    const generation = generationRef.current;
-    const asksCountry = shouldAskSearchCountry(candidate.countryCode, await loadTeamSearchCountry());
-    if (generation !== generationRef.current) return;
-    if (asksCountry) {
-      dispatch({ type: 'ASK_SEARCH_COUNTRY', companyCountryName: searchCountryNames([candidate.countryCode ?? '']) ?? '' });
-      return;
-    }
-    const requestId = await createRequest(candidate);
-    if (requestId) await runSearch(requestId);
-  }
-
-  // Una sola vez por conversación (también con el doble montaje de StrictMode).
-  const autoStartedRef = React.useRef(false);
-  React.useEffect(() => {
-    if (!state.autoSearch || state.step !== 'creating_run' || autoStartedRef.current) return;
-    autoStartedRef.current = true;
-    void startPreloadedSearch();
-    // Rationale: arranca UNA vez al montar con la empresa precargada; lo demás va por el reducer.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
   /** La respuesta de la búsqueda que esta conversación espera: el mensaje final o el error. */
   function settleSearch(runId: string, response: ContactSearchRunResponse) {
     // Si se empezó otra conversación, el resultado lo avisa el Centro de procesos.
@@ -499,6 +452,43 @@ export function ContactEnrichmentChatWizard({
     // puede seguir con otra empresa; a «Por revisar» se va desde el aviso o el Centro de procesos.
     dispatch({ type: 'AUTOMATIC_ROUTING_SETTLED', result });
   }
+
+  /**
+   * Abierto desde una empresa: si ya hay una búsqueda en curso de ella, muestra ésa (no lanza
+   * otra, Bryan 01-12); si no, pregunta en qué países y busca (dueña 28-12). Si terminó hace
+   * poco, busca de nuevo: los frenos de costo evitan pagar dos veces.
+   */
+  async function startPreloadedSearch() {
+    const candidate = state.selectedCandidate;
+    if (!candidate) return;
+    const store = getContactSearchRunsStore();
+    const active = candidate.sellupAccountId && store ? store.activeRunForAccount(candidate.sellupAccountId) : null;
+    if (active && store) {
+      const follow = store.followRun(active.id);
+      if (!follow) {
+        // Lanzada antes de recargar: sigue en el servidor, pero su respuesta no llega aquí.
+        dispatch({ type: 'SEARCH_RUNNING_ELSEWHERE' });
+        return;
+      }
+      dispatch({ type: 'ATTACH_RUNNING_SEARCH', requestId: active.requestId });
+      awaitedRunRef.current = active.id;
+      setSearch({ runId: active.id, requestId: active.requestId, startedAtMs: active.startedAtMs });
+      settleSearch(active.id, await follow);
+      return;
+    }
+    // Dueña 28-12: siempre se eligen los países, con el de la empresa ya marcado.
+    dispatch({ type: 'ASK_SEARCH_COUNTRY' });
+  }
+
+  // Una sola vez por conversación (también con el doble montaje de StrictMode).
+  const autoStartedRef = React.useRef(false);
+  React.useEffect(() => {
+    if (!state.autoSearch || state.step !== 'creating_run' || autoStartedRef.current) return;
+    autoStartedRef.current = true;
+    void startPreloadedSearch();
+    // Rationale: arranca UNA vez al montar con la empresa precargada; lo demás va por el reducer.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   function handleReset() {
     generationRef.current += 1;

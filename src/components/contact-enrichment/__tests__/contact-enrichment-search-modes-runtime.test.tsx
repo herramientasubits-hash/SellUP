@@ -61,6 +61,7 @@ const mockRunItem = mock.fn<(id: unknown) => Promise<HubSpotIdBatchPrepared>>(as
     country: 'Colombia',
     accountId: `acc-${String(id)}`,
     requestId: `req-${String(id)}`,
+    searchCountryCodes: ['CO'],
   };
 });
 
@@ -309,6 +310,7 @@ describe('Panel del agente · primero se elige la forma de buscar (dueña 24-11)
 
     rtl.fireEvent.click(offer);
     await rtl.screen.findByTestId('hubspot-id-batch');
+    rtl.fireEvent.click(await rtl.screen.findByRole('button', { name: 'Buscar contactos' }, { timeout: 5000 }));
     await rtl.waitFor(() => assert.deepEqual(mockRunItem.mock.calls.map((c) => c.arguments[0]), ['111', '222']));
     await rtl.screen.findByText(/Terminé\. Procesé 2 empresas/, undefined, { timeout: 5000 });
   });
@@ -332,6 +334,7 @@ describe('Panel del agente · primero se elige la forma de buscar (dueña 24-11)
     await rtl.screen.findByText(/puedes ingresar el HubSpot ID/);
     rtl.fireEvent.change(textbox(), { target: { value: '111,222,333' } });
     rtl.fireEvent.keyDown(textbox(), { key: 'Enter', code: 'Enter' });
+    rtl.fireEvent.click(await rtl.screen.findByRole('button', { name: 'Buscar contactos' }, { timeout: 5000 }));
     await rtl.waitFor(() => assert.equal(mockRunItem.mock.callCount(), 1));
     // Mientras corre el lote no se puede cambiar la forma de buscar.
     assert.equal(rtl.screen.queryByTestId('search-mode-back'), null);

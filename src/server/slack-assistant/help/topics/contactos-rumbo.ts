@@ -18,7 +18,7 @@ export const CONTACTOS_RUMBO_TOPICS: readonly HelpTopic[] = [
       '*Pasos:* elige «Contactos de una empresa» → escribe nombre, dominio, correo o ID de HubSpot de la empresa → elige la coincidencia (o créala a mano) → marca en qué países buscar (hasta 3; viene marcado el de la empresa, y su ficha no cambia) → «Confirmar empresa» → «Buscar contactos con IA». Corre en segundo plano (Centro de procesos).',
       '*Orden de búsqueda:* primero lo gratis (HubSpot y contactos ya conocidos, si están activos), luego Apollo y, sólo si Apollo no deja candidatos, el sitio de la empresa y Lusha como respaldo.',
       '*Resultado:* los candidatos quedan en Contactos › «Por revisar» (los de HubSpot ya completos se aprueban solos). Nada se crea ni se escribe en HubSpot sin tu aprobación. Te aviso por Slack cuando termina.',
-      '*Varias empresas:* al abrir el panel elige «Varias empresas por HubSpot ID» (hasta 10 IDs, separados por coma o uno por fila). Si pegas varios IDs directamente, Rumbo te ofrece «Buscarlas como lote».',
+      '*Varias empresas:* al abrir el panel elige «Varias empresas por HubSpot ID» (hasta 10 IDs, separados por coma o uno por fila). Si pegas varios IDs directamente, Rumbo te ofrece «Buscarlas como lote». Luego eliges los países para todas: viene marcado «El país de cada empresa».',
     ].join('\n'),
     etiquetas: [
       { texto: 'Buscar contactos con Rumbo IA', archivo: RUMBO },
@@ -28,6 +28,7 @@ export const CONTACTOS_RUMBO_TOPICS: readonly HelpTopic[] = [
       { texto: 'Por revisar', archivo: CONTACTS_SIDEBAR },
       { texto: 'Varias empresas por HubSpot ID', archivo: 'src/components/contact-enrichment/search-mode-options.tsx' },
       { texto: 'Contactos de una empresa', archivo: 'src/components/contact-enrichment/search-mode-options.tsx' },
+      { texto: 'El país de cada empresa', archivo: 'src/components/contact-enrichment/group-search-country-panel.tsx' },
       { texto: 'Buscarlas como lote', archivo: 'src/components/contact-enrichment/contact-enrichment-chat-reducer.ts' },
     ],
   },

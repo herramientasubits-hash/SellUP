@@ -18,6 +18,7 @@
 // proveedores (mismo patrón que automatic-routing-action-core.ts).
 
 import { CONTACT_ENRICHMENT_BULK_MAX_ACCOUNTS } from './bulk-enrichment-types';
+import { EACH_COMPANY_COUNTRY, searchCountryCodesForCompany } from './search-country-core';
 import type { CompanyCandidate, CompanyResolutionResult } from './types';
 import type { RunAutomaticContactEnrichmentForRequestResult } from './automatic-routing-action-core';
 import {
@@ -154,6 +155,8 @@ export type HubSpotIdBatchPrepared =
       country: string | null;
       accountId: string | null;
       requestId: string;
+      /** En qué países se buscan sus contactos (28-12); vacío = sin país. */
+      searchCountryCodes: string[];
     }
   | { status: 'not_found'; hubspotCompanyId: string }
   | {
@@ -169,6 +172,7 @@ export interface HubSpotIdBatchPrepareDeps {
   resolveCompany: (hubspotCompanyId: string) => Promise<CompanyResolutionResult>;
   createRequest: (
     candidate: CompanyCandidate,
+    searchCountryCodes: string[],
   ) => Promise<{ success: boolean; requestId?: string; error?: string }>;
   /** Cuenta de SellUp que quedó en la request (la crea/vincula `createRequest`). */
   loadRequestAccountId: (requestId: string) => Promise<string | null>;
@@ -181,6 +185,8 @@ export interface HubSpotIdBatchPrepareDeps {
 export async function prepareHubSpotIdBatchItem(
   rawId: string,
   deps: HubSpotIdBatchPrepareDeps,
+  /** Lo elegido para el lote; por defecto, el país de cada empresa. */
+  searchCountries: readonly string[] = [EACH_COMPANY_COUNTRY],
 ): Promise<HubSpotIdBatchPrepared> {
   const hubspotCompanyId = (rawId ?? '').replace(/\s+/g, '');
   if (!/^\d+$/.test(hubspotCompanyId)) return { status: 'not_found', hubspotCompanyId };
@@ -203,7 +209,8 @@ export async function prepareHubSpotIdBatchItem(
     };
 
     // Request (crea o vincula la cuenta en SellUp)
-    const request = await deps.createRequest(candidate);
+    const searchCountryCodes = searchCountryCodesForCompany(searchCountries, candidate.countryCode);
+    const request = await deps.createRequest(candidate, searchCountryCodes);
     if (!request.success || !request.requestId) {
       return { status: 'error', hubspotCompanyId, ...base, errorMessage: request.error || HUBSPOT_ID_BATCH_COPY.requestFailed };
     }
@@ -215,6 +222,7 @@ export async function prepareHubSpotIdBatchItem(
       country: base.country,
       accountId,
       requestId: request.requestId,
+      searchCountryCodes,
     };
   } catch (err) {
     return {

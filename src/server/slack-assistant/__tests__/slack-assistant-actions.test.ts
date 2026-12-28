@@ -9,6 +9,7 @@ import {
   MAX_ACTION_ITEMS,
   outcomeText,
   proposalBlocks,
+  proposalSummary,
   type ActionProposal,
 } from '../action-proposal';
 import { verifyOutcomes } from '../action-verify';
@@ -224,6 +225,22 @@ describe('acciones nuevas: recordatorio, etapa, nota, acceso, Rumbo y contactos'
     await runAssistantTool(data, null, 'proponer_rumbo', { empresa: 'Enex' }, ctx.context);
     await runAssistantTool(data, null, 'proponer_buscar_contactos', { empresas: ['Enex'] }, ctx.context);
     assert.deepEqual(ctx.proposals.map((p) => [p.kind, p.channels ?? null]), [['rumbo', ['whatsapp']], ['rumbo', ['call']], ['find_contacts', null]]);
+  });
+
+  it('buscar contactos: los países viajan en el botón y se dicen; sin ellos, el de cada empresa', async () => {
+    const ctx = actionContext();
+    await runAssistantTool(data, null, 'proponer_buscar_contactos', { empresas: ['Enex'], paises: ['mx', 'CO'] }, ctx.context);
+    assert.deepEqual(ctx.proposals[0].searchCountries, ['MX', 'CO']);
+    const bad = await runAssistantTool(data, null, 'proponer_buscar_contactos', { empresas: ['Enex'], paises: ['ZZ'] }, ctx.context);
+    assert.equal(bad.isError, true);
+    assert.equal(ctx.proposals.length, 1);
+    const proposal = { kind: 'find_contacts' as const, items: [{ id: id(1), nombre: 'A' }], askerId: ASKER, askerSlackId: 'U-ASKER', expiresAt: 2_000_000_000 };
+    assert.match(proposalSummary({ ...proposal, searchCountries: ['MX', 'CO'] }), /Países: México y Colombia\./);
+    assert.match(proposalSummary(proposal), /Países: el país de cada empresa\./);
+    assert.deepEqual(decodeActionValue(encodeActionValue({ ...proposal, searchCountries: ['MX'] }))?.searchCountries, ['MX']);
+    assert.deepEqual(decodeActionValue(encodeActionValue(proposal))?.searchCountries, []);
+    const tampered = JSON.stringify({ ...JSON.parse(encodeActionValue(proposal)), co: ['ZZ'] });
+    assert.equal(decodeActionValue(tampered), null);
   });
 
   it('🔴 los botones nuevos se validan: etapa con motivo, Rumbo con canal, recordatorio a la misma persona', () => {

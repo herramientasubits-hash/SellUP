@@ -71,7 +71,7 @@ describe('cableado', () => {
 
   it('la corrida guarda de qué búsqueda salió', () => {
     const drawer = read('components/contact-enrichment/bulk-contact-enrichment-drawer.tsx');
-    assert.ok(drawer.includes('createBulkContactEnrichmentRunAction(accountIds, { origin })'));
+    assert.ok(drawer.includes('createBulkContactEnrichmentRunAction(accountIds, { origin, searchCountries })'));
     const actions = read('modules/contact-enrichment/actions.ts');
     const fn = actions.slice(actions.indexOf('export async function createBulkContactEnrichmentRunAction('));
     assert.ok(fn.includes('parseBulkEnrichmentOrigin(options.origin)'));

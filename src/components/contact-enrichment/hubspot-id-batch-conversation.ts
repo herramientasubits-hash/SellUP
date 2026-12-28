@@ -8,6 +8,7 @@
 
 import type { AgentChatMessage, AgentChatRole, AgentChatTone } from '@/components/agent-chat';
 import { contactCountLines } from '@/modules/contact-enrichment/contact-search-summary';
+import { groupSearchCountryNames } from '@/modules/contact-enrichment/search-country-core';
 import {
   HUBSPOT_ID_BATCH_MAX_IDS,
   parseHubSpotIdBatchInput,
@@ -19,7 +20,7 @@ import {
 // ── Copy ──────────────────────────────────────────────────────────────────────
 
 export const HUBSPOT_ID_BATCH_GREETING =
-  'Hola, en este apartado puedes ingresar el HubSpot ID de tus empresas a enriquecer, separados por coma (,) o uno por fila, y se buscarán automáticamente: como mínimo 1 empresa y como máximo 10 empresas.\n\nEjemplo:\n65498491,65498497,984654';
+  'Hola, en este apartado puedes ingresar el HubSpot ID de tus empresas a enriquecer, separados por coma (,) o uno por fila, y elegir en qué países buscar sus contactos: como mínimo 1 empresa y como máximo 10 empresas.\n\nEjemplo:\n65498491,65498497,984654';
 
 export const HUBSPOT_ID_BATCH_NOT_FOUND_TITLE = 'Empresas no encontradas en HubSpot';
 
@@ -104,7 +105,12 @@ export function buildBatchCancelledMessage(
 
 // ── Estado ────────────────────────────────────────────────────────────────────
 
-export type HubSpotIdBatchStep = 'await_ids' | 'running' | 'cancelling' | 'done' | 'cancelled';
+/** Con la lista leída, lo que falta: en qué países se busca (28-12). */
+export function buildBatchCountryQuestion(count: number): string {
+  return `Leí ${plural(count, 'empresa', 'empresas')}. Elige en qué países busco sus contactos.`;
+}
+
+export type HubSpotIdBatchStep = 'await_ids' | 'choose_countries' | 'running' | 'cancelling' | 'done' | 'cancelled';
 
 export type HubSpotIdBatchProgress = { current: number; total: number; id: string } | null;
 
@@ -119,7 +125,7 @@ export interface HubSpotIdBatchConversationState {
 
 export interface HubSpotIdBatchConversationDeps {
   /** Una empresa de principio a fin (preparar + buscar), una a la vez. */
-  runItem: (hubspotCompanyId: string) => Promise<HubSpotIdBatchItemResult>;
+  runItem: (hubspotCompanyId: string, searchCountries: readonly string[]) => Promise<HubSpotIdBatchItemResult>;
   /** Al terminar (o cancelarse) un lote: el aviso único. */
   onBatchSettled?: (results: readonly HubSpotIdBatchItemResult[], cancelled: boolean) => void;
 }
@@ -129,6 +135,10 @@ export interface HubSpotIdBatchConversation {
   subscribe(listener: () => void): () => void;
   /** Lo que se escribió en la caja. Se ignora mientras corre un lote. */
   send(raw: string): Promise<void>;
+  /** Los países elegidos para todo el lote: arranca la búsqueda. */
+  chooseCountries(searchCountries: readonly string[]): Promise<void>;
+  /** «Volver» desde los países: se pega otra lista. */
+  backToIds(): void;
   /** «Nueva conversación» con el lote en curso: no inicia las que faltan. true si canceló. */
   cancel(): boolean;
   /** Conversación nueva (corta lo que esté en curso sin avisar). */
@@ -158,6 +168,8 @@ export function createHubSpotIdBatchConversation(deps: HubSpotIdBatchConversatio
   let state = initial();
   let generation = 0;
   let cancelRequested = false;
+  /** La lista leída que espera los países. */
+  let pending: { ids: string[]; duplicatesRemoved: number } | null = null;
   const listeners = new Set<() => void>();
 
   const set = (patch: Partial<HubSpotIdBatchConversationState>) => {
@@ -185,19 +197,44 @@ export function createHubSpotIdBatchConversation(deps: HubSpotIdBatchConversatio
         return;
       }
 
+      pending = { ids: parsed.ids, duplicatesRemoved: parsed.duplicatesRemoved };
+      set({
+        messages: [...state.messages, userMessage, message('assistant', buildBatchCountryQuestion(parsed.ids.length))],
+        step: 'choose_countries',
+        progress: null,
+        results: [],
+        notStartedIds: [],
+      });
+    },
+
+    backToIds() {
+      if (state.step !== 'choose_countries') return;
+      pending = null;
+      set({ step: 'await_ids', messages: [...state.messages, message('assistant', HUBSPOT_ID_BATCH_NEXT_HINT)] });
+    },
+
+    async chooseCountries(searchCountries) {
+      if (state.step !== 'choose_countries' || !pending) return;
+      const { ids, duplicatesRemoved } = pending;
+      pending = null;
+
       generation += 1;
       const mine = generation;
       cancelRequested = false;
       set({
-        messages: [...state.messages, userMessage, message('assistant', buildBatchStartMessage(parsed.ids, parsed.duplicatesRemoved))],
+        messages: [
+          ...state.messages,
+          message('user', `Buscar en ${groupSearchCountryNames(searchCountries)}`),
+          message('assistant', buildBatchStartMessage(ids, duplicatesRemoved)),
+        ],
         step: 'running',
         progress: null,
         results: [],
         notStartedIds: [],
       });
 
-      const outcome = await runHubSpotIdBatch(parsed.ids, {
-        runItem: deps.runItem,
+      const outcome = await runHubSpotIdBatch(ids, {
+        runItem: (id) => deps.runItem(id, searchCountries),
         // Sólo «Nueva conversación» corta: minimizar o cerrar el panel ya no (Bryan 04-11).
         isCancelled: () => cancelRequested || generation !== mine,
         onItemStart: ({ index, total, hubspotCompanyId }) => {
@@ -237,6 +274,7 @@ export function createHubSpotIdBatchConversation(deps: HubSpotIdBatchConversatio
 
     reset() {
       generation += 1;
+      pending = null;
       cancelRequested = false;
       state = initial();
       for (const listener of listeners) listener();

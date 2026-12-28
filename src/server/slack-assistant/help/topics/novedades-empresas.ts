@@ -74,7 +74,7 @@ export const NOVEDADES_EMPRESAS_TOPICS: readonly HelpTopic[] = [
       '• Los contactos ya aprobados.',
       '• «Contactos de otras fuentes»: lo que trajeron Apollo, Lusha y otras fuentes y espera decisión. En «Por revisar»: «Aprobar» o «Rechazar» (con motivo). En «Posibles duplicados»: «Fusionar» con el que ya existe o «Rechazar».',
       '• «Contactos en HubSpot»: los que están en HubSpot y todavía no en SellUp. El nombre abre su ficha (revelar, revisar); luego «Aprobar» o «Rechazar». Rechazar no toca HubSpot: queda en «Rechazados» del Agente 2A.',
-      '*Rumbo desde la empresa:* «Buscar contactos con Rumbo IA» busca de una vez, sin pasos de confirmar la empresa; si ya hay una búsqueda de esa empresa en curso, te la muestra. La ficha sigue abierta al lado (en ventanas angostas, una a la vez).',
+      '*Rumbo desde la empresa:* «Buscar contactos con Rumbo IA» te pregunta en qué países buscar (hasta 3; viene marcado el de la empresa) y busca, sin confirmar la empresa; si ya hay una búsqueda de esa empresa en curso, te la muestra. La ficha sigue abierta al lado (en ventanas angostas, una a la vez).',
       '*Al terminar:* «Revisar en empresa» te lleva a esta pestaña; «Ver en Por revisar», a la cola general. La ficha se actualiza sola.',
     ].join('\n'),
     limites:

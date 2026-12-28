@@ -69,16 +69,18 @@ const SEARCH_RESULTS: Record<string, Record<string, unknown>> = {
 /** Si está puesto, cada empresa espera a que se abra (para probar el minimizar). */
 let itemGate: Promise<void> | null = null;
 
-const mockRunItem = mock.fn<(id: unknown) => Promise<HubSpotIdBatchPrepared>>(async (id) => {
+const mockRunItem = mock.fn<(id: unknown, searchCountries?: unknown) => Promise<HubSpotIdBatchPrepared>>(async (id) => {
   if (itemGate) await itemGate;
   const key = String(id);
   const company = COMPANIES[key];
   if (!company) return { status: 'not_found', hubspotCompanyId: key };
-  return { status: 'ready', hubspotCompanyId: key, ...company, accountId: `acc-${key}`, requestId: `req-${key}` };
+  return { status: 'ready', hubspotCompanyId: key, ...company, accountId: `acc-${key}`, requestId: `req-${key}`, searchCountryCodes: ['CO', 'MX'] };
 });
 
 const searchedRequests: string[] = [];
-(globalThis as unknown as { fetch: unknown }).fetch = async (url: string) => {
+const searchedBodies: unknown[] = [];
+(globalThis as unknown as { fetch: unknown }).fetch = async (url: string, init?: { body?: string }) => {
+  searchedBodies.push(JSON.parse(init?.body ?? '{}'));
   const requestId = String(url).split('/requests/')[1]?.split('/')[0] ?? '';
   searchedRequests.push(requestId);
   return {
@@ -100,7 +102,7 @@ const mockResolve = mock.fn(async () => ({ success: true, data: { candidates: []
 const mockPush = mock.fn((href: string) => href);
 
 mock.module('@/modules/contact-enrichment/hubspot-id-batch-actions', {
-  namedExports: { prepareHubSpotIdBatchItemAction: (id: unknown) => mockRunItem(id) },
+  namedExports: { prepareHubSpotIdBatchItemAction: (id: unknown, searchCountries: unknown) => mockRunItem(id, searchCountries) },
 });
 mock.module('@/modules/contact-enrichment/actions', {
   namedExports: {
@@ -147,6 +149,7 @@ beforeEach(() => {
   mockResolve.mock.resetCalls();
   mockPush.mock.resetCalls();
   searchedRequests.length = 0;
+  searchedBodies.length = 0;
   resetHubSpotIdBatchConversationForTests();
 });
 
@@ -172,6 +175,14 @@ async function send(text: string) {
   rtl.fireEvent.keyDown(box, { key: 'Enter', code: 'Enter' });
 }
 
+/** Los países, después de pegar la lista: viene marcado «El país de cada empresa». */
+async function confirmCountries(...extra: RegExp[]) {
+  const submit = await rtl.screen.findByRole('button', { name: 'Buscar contactos' }, { timeout: 5000 });
+  assert.equal(rtl.screen.getByRole('button', { name: /El país de cada empresa/ }).getAttribute('aria-pressed'), 'true');
+  for (const name of extra) rtl.fireEvent.click(rtl.screen.getByRole('button', { name }));
+  rtl.fireEvent.click(submit);
+}
+
 describe('Panel del agente · Búsqueda por lotes con ID de HubSpot', () => {
   it('el lote es una de las formas de buscar del primer paso, no un botón de la cabecera', async () => {
     rtl.render(<Shell />);
@@ -192,6 +203,7 @@ describe('Panel del agente · Búsqueda por lotes con ID de HubSpot', () => {
     await openBatchMode();
     await rtl.screen.findByText(/puedes ingresar el HubSpot ID/);
     await send(' 65498491 , 65498497,\n111222 ');
+    await confirmCountries(/México/);
 
     const report = await rtl.screen.findByTestId('hubspot-id-batch-report', undefined, { timeout: 5000 });
     assert.deepEqual(
@@ -217,6 +229,8 @@ describe('Panel del agente · Búsqueda por lotes con ID de HubSpot', () => {
     );
     // Cada empresa existente se buscó por la ruta de una empresa sola; la inexistente no.
     assert.deepEqual(searchedRequests, ['req-65498491', 'req-65498497']);
+    assert.deepEqual(mockRunItem.mock.calls[0].arguments[1], ['COMPANY', 'MX'], 'los países elegidos van a cada empresa');
+    assert.deepEqual((searchedBodies[0] as { searchCountryCodes?: string[] }).searchCountryCodes, ['CO', 'MX']);
     await rtl.screen.findByText(/5 contactos aprobados \| 1 contacto nuevo/);
     await rtl.screen.findByText(/9 contactos por aprobar \| 4 encontrados, 5 de ejecuciones anteriores/);
 
@@ -232,11 +246,13 @@ describe('Panel del agente · Búsqueda por lotes con ID de HubSpot', () => {
     await openBatchMode();
     await rtl.screen.findByText(/puedes ingresar el HubSpot ID/);
     await send('65498491');
+    await confirmCountries();
     await rtl.screen.findByTestId('hubspot-id-batch-report', undefined, { timeout: 5000 });
     assert.equal(rtl.screen.queryByTestId('hubspot-id-batch-restart'), null);
     await rtl.waitFor(() => assert.equal(composer().disabled, false));
     assert.equal(composer().placeholder, 'Pega más Company IDs (con coma o uno por fila)');
     await send('65498497');
+    await confirmCountries();
     await rtl.waitFor(() => assert.equal(mockRunItem.mock.callCount(), 2), { timeout: 5000 });
     await rtl.screen.findByText(/0 contactos aprobados \| 0 contactos nuevos/, undefined, { timeout: 5000 });
     // Lo anterior sigue en la conversación.
@@ -261,6 +277,7 @@ describe('Panel del agente · Búsqueda por lotes con ID de HubSpot', () => {
     await openBatchMode();
     await rtl.screen.findByText(/puedes ingresar el HubSpot ID/);
     await send('65498491,65498497,111222');
+    await confirmCountries();
     await rtl.waitFor(() => assert.equal(mockRunItem.mock.callCount(), 1));
     // Minimizar desmonta el lote (el panel vuelve al modo de una empresa y se cierra)…
     rtl.fireEvent.click(rtl.screen.getByTestId('chat-panel-minimize'));
@@ -284,6 +301,7 @@ describe('Panel del agente · Búsqueda por lotes con ID de HubSpot', () => {
     await openBatchMode();
     await rtl.screen.findByText(/puedes ingresar el HubSpot ID/);
     await send('65498491');
+    await confirmCountries();
     await rtl.screen.findByTestId('hubspot-id-batch-report', undefined, { timeout: 5000 });
     await rtl.screen.findByTestId('search-mode-back', undefined, { timeout: 5000 });
     assert.equal(rtl.screen.queryByTestId('search-mode-options'), null);

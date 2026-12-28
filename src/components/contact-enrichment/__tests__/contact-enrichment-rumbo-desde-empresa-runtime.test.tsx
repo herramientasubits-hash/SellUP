@@ -86,10 +86,6 @@ const createRequest = mock.fn(async (company: { countryCode?: string }, options?
   void options;
   return { success: true, requestId: 'req-new' };
 });
-let team: { countryCodes: string[] } = { countryCodes: [] };
-mock.module('@/modules/contact-enrichment/team-search-country-client', {
-  namedExports: { loadTeamSearchCountry: async () => team },
-});
 mock.module('@/modules/contact-enrichment/actions', {
   namedExports: { createContactEnrichmentRequestAction: createRequest },
 });
@@ -158,7 +154,13 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-describe('Rumbo desde la empresa — el asistente busca de una vez (Bryan 01-12)', () => {
+/** Elige los países (viene marcado el de la empresa) y busca. */
+async function searchNow(): Promise<void> {
+  await act(async () => screen.getByRole('button', { name: 'Buscar contactos' }).click());
+  await settle();
+}
+
+describe('Rumbo desde la empresa — elige los países y busca (Bryan 01-12, dueña 28-12)', () => {
   before(async () => {
     const rtl = await import('@testing-library/react');
     render = rtl.render;
@@ -171,7 +173,6 @@ describe('Rumbo desde la empresa — el asistente busca de una vez (Bryan 01-12)
   beforeEach(() => {
     createRequest.mock.resetCalls();
     startRun.mock.resetCalls();
-    team = { countryCodes: [] };
     activeRun = null;
     followPromise = null;
     startResponse = async () => ({ ok: true, result: RESULT });
@@ -179,14 +180,18 @@ describe('Rumbo desde la empresa — el asistente busca de una vez (Bryan 01-12)
 
   afterEach(() => cleanup());
 
-  it('arranca UNA sola búsqueda, también con el doble montaje de StrictMode, sin «Confirmar empresa»', async () => {
+  it('pregunta los países y lanza UNA sola búsqueda, también con StrictMode, sin «Confirmar empresa»', async () => {
     render(
       <React.StrictMode>
         <ContactEnrichmentChatWizard initialCompany={COMPANY} layout="panel" />
       </React.StrictMode>,
     );
     await settle();
+    assert.equal(createRequest.mock.callCount(), 0, 'no busca antes de elegir');
+    assert.equal(screen.getAllByText(/Elige en qué países busco/).length, 1, 'pregunta una sola vez');
+    await searchNow();
     assert.equal(createRequest.mock.callCount(), 1);
+    assert.deepEqual(createRequest.mock.calls[0].arguments[1], { searchCountryCodes: ['CO'] });
     assert.equal(startRun.mock.callCount(), 1);
     assert.equal(startRun.mock.calls[0].arguments[0].accountId, 'acc-1');
     assert.equal(screen.queryByRole('button', { name: /Confirmar empresa/ }), null);
@@ -196,6 +201,7 @@ describe('Rumbo desde la empresa — el asistente busca de una vez (Bryan 01-12)
   it('al terminar con algo por revisar: «Revisar en empresa» y «Ver en Por revisar», con la invitación debajo', async () => {
     render(<ContactEnrichmentChatWizard initialCompany={COMPANY} layout="panel" />);
     await settle();
+    await searchNow();
     const actions = await screen.findByTestId('contact-search-review-actions');
     assert.ok(screen.getByRole('button', { name: /Revisar en empresa/ }));
     assert.ok(screen.getByRole('button', { name: /Ver en Por revisar/ }));
@@ -206,6 +212,7 @@ describe('Rumbo desde la empresa — el asistente busca de una vez (Bryan 01-12)
     startResponse = async () => ({ ok: true, result: { ...RESULT, providerCandidatesCreated: { apollo: 0, lusha: 0 } } });
     render(<ContactEnrichmentChatWizard initialCompany={COMPANY} layout="panel" />);
     await settle();
+    await searchNow();
     assert.equal(screen.queryByTestId('contact-search-review-actions'), null);
   });
 
@@ -233,13 +240,12 @@ describe('Rumbo desde la empresa — el asistente busca de una vez (Bryan 01-12)
     assert.ok(screen.getByTestId('contact-search-review-actions'));
   });
 
-  it('ficha en un país que el equipo no atiende (Gensler): pregunta, con el de la empresa marcado, y admite varios', async () => {
-    team = { countryCodes: ['MX'] };
+  it('caso Gensler: viene marcado el de la empresa y admite varios', async () => {
     const gensler = { name: 'Gensler', domain: 'gensler.com', country: 'United States', countryCode: 'US', sellupAccountId: 'acc-2' };
     render(<ContactEnrichmentChatWizard initialCompany={gensler} layout="panel" />);
     await settle();
     assert.equal(createRequest.mock.callCount(), 0, 'no busca antes de elegir');
-    assert.match(document.body.textContent ?? '', /«Gensler» está en Estados Unidos/);
+    assert.match(document.body.textContent ?? '', /Ya marqué Estados Unidos/);
     const option = (name: RegExp) => screen.getByRole('button', { name });
     assert.equal(option(/Estados Unidos/).getAttribute('aria-pressed'), 'true', 'viene marcado el de la empresa');
     assert.equal(option(/México/).getAttribute('aria-pressed'), 'false');
@@ -256,9 +262,12 @@ describe('Rumbo desde la empresa — el asistente busca de una vez (Bryan 01-12)
     assert.ok(screen.getByTestId('contact-search-review-actions'));
   });
 
-  it('ficha en un país del equipo: arranca sola, sin preguntar', async () => {
-    team = { countryCodes: ['CO', 'PE'] };
-    render(<ContactEnrichmentChatWizard initialCompany={COMPANY} layout="panel" />);
+  it('empresa sin país: nada marcado y se puede buscar en cualquiera', async () => {
+    render(<ContactEnrichmentChatWizard initialCompany={{ name: 'Acme', sellupAccountId: 'acc-3' }} layout="panel" />);
+    await settle();
+    assert.equal(startRun.mock.callCount(), 0);
+    assert.match(document.body.textContent ?? '', /Esta empresa no tiene país/);
+    await act(async () => screen.getByRole('button', { name: 'Cualquier país' }).click());
     await settle();
     assert.equal(startRun.mock.callCount(), 1);
     assert.deepEqual(createRequest.mock.calls[0].arguments[1], { searchCountryCodes: [] });

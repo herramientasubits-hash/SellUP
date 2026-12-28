@@ -168,6 +168,26 @@ function makeDeps(overrides: Partial<Harness> = {}) {
 
 // ── Recorrido por empresa ─────────────────────────────────────────────────────
 
+describe('países elegidos para el lote (28-12)', () => {
+  it('cada empresa va con el suyo más los elegidos, en el pedido y en la búsqueda', async () => {
+    const seen: string[][] = [];
+    const prepared = await prepareHubSpotIdBatchItem(
+      '65498491',
+      {
+        resolveCompany: async () => resolution([HUBSPOT_ACME]),
+        createRequest: async (_candidate, searchCountryCodes) => {
+          seen.push(searchCountryCodes);
+          return { success: true, requestId: 'req-1' };
+        },
+        loadRequestAccountId: async () => 'acc-1',
+      },
+      ['COMPANY', 'MX'],
+    );
+    assert.deepEqual(seen, [['CO', 'MX']]);
+    assert.deepEqual(prepared.status === 'ready' && prepared.searchCountryCodes, ['CO', 'MX']);
+  });
+});
+
 describe('processHubSpotIdBatchItem — el mismo camino que una empresa sola', () => {
   it('empresa encontrada: prepara (resolver + request) y busca por la ruta; trae aprobados y por aprobar', async () => {
     const { deps, calls } = makeDeps({

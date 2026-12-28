@@ -414,11 +414,19 @@ describe('lote por IDs: la conversación sigue y el aviso es uno solo', () => {
 
   it('termina, avisa UNA vez con las cifras sumadas y deja escribir otra lista en la misma conversación', async () => {
     const settledCalls: Array<{ n: number; cancelled: boolean }> = [];
+    const countries: string[][] = [];
     const conversation = createHubSpotIdBatchConversation({
-      runItem: async (id) => row(id),
+      runItem: async (id, searchCountries) => {
+        countries.push([...searchCountries]);
+        return row(id);
+      },
       onBatchSettled: (results, cancelled) => settledCalls.push({ n: results.length, cancelled }),
     });
     await conversation.send('1, 2');
+    assert.equal(conversation.getSnapshot().step, 'choose_countries', 'antes de buscar pregunta los países');
+    assert.deepEqual(settledCalls, []);
+    await conversation.chooseCountries(['COMPANY', 'MX']);
+    assert.deepEqual(countries, [['COMPANY', 'MX'], ['COMPANY', 'MX']]);
     let state = conversation.getSnapshot();
     assert.equal(state.step, 'done');
     assert.equal(isHubSpotIdBatchComposerUnlocked(state.step), true);
@@ -428,6 +436,7 @@ describe('lote por IDs: la conversación sigue y el aviso es uno solo', () => {
     const before = state.messages.length;
 
     await conversation.send('3');
+    await conversation.chooseCountries(['COMPANY']);
     state = conversation.getSnapshot();
     assert.equal(state.step, 'done');
     assert.ok(state.messages.length > before);
@@ -446,6 +455,7 @@ describe('lote por IDs: la conversación sigue y el aviso es uno solo', () => {
     });
     holder.conversation = conversation;
     await conversation.send('1,2,3');
+    await conversation.chooseCountries(['COMPANY']);
     const state = conversation.getSnapshot();
     assert.equal(state.step, 'cancelled');
     assert.deepEqual(state.notStartedIds, ['2', '3']);
@@ -453,6 +463,16 @@ describe('lote por IDs: la conversación sigue y el aviso es uno solo', () => {
     conversation.reset();
     assert.equal(conversation.getSnapshot().messages.length, 1);
     assert.equal(conversation.getSnapshot().step, 'await_ids');
+  });
+
+  it('«Volver» desde los países no busca nada y deja pegar otra lista', async () => {
+    const calls: string[] = [];
+    const conversation = createHubSpotIdBatchConversation({ runItem: async (id) => { calls.push(id); return row(id); } });
+    await conversation.send('1');
+    conversation.backToIds();
+    assert.equal(conversation.getSnapshot().step, 'await_ids');
+    await conversation.chooseCountries(['MX']);
+    assert.deepEqual(calls, []);
   });
 
   it('mientras corre no acepta otra lista', async () => {
@@ -468,7 +488,8 @@ describe('lote por IDs: la conversación sigue y el aviso es uno solo', () => {
         return row(id);
       },
     });
-    const first = conversation.send('1');
+    await conversation.send('1');
+    const first = conversation.chooseCountries(['COMPANY']);
     await conversation.send('2');
     release();
     await first;
