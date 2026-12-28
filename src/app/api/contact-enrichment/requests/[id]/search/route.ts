@@ -4,6 +4,7 @@ import { activeInternalUserIdForRoute } from '@/modules/contact-enrichment/route
 import { canSeeContactEnrichmentRequest } from '@/modules/contact-enrichment/candidate-scope.server';
 import { createClient } from '@/lib/supabase/server';
 import { completeContactSearch } from '@/modules/contact-enrichment/contact-search-follow-up.server';
+import { parseSearchCountryCodes, SEARCH_COUNTRY_INVALID_COPY } from '@/modules/contact-enrichment/search-country-core';
 import { loadAccountProfileGapsForRequest } from '@/modules/accounts/account-profile-gaps.server';
 
 /**
@@ -19,7 +20,7 @@ export const maxDuration = 300;
 
 const NO_STORE = { 'Cache-Control': 'no-store' };
 
-export async function POST(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const startedAtMs = Date.now();
   const internalUserId = await activeInternalUserIdForRoute();
   if (!internalUserId) {
@@ -35,7 +36,16 @@ export async function POST(_request: NextRequest, { params }: { params: Promise<
         { status: 404, headers: NO_STORE },
       );
     }
-    const routed = await runAutomaticContactEnrichmentForRequestCore(id, internalUserId, new Date().toISOString());
+    // Los países elegidos (28-12) llegan del navegador: se validan antes de gastar. Sin cuerpo, el del pedido.
+    const body = (await request.json().catch(() => null)) as { searchCountryCodes?: unknown } | null;
+    const searchCountryCodes = parseSearchCountryCodes(body?.searchCountryCodes);
+    if (!searchCountryCodes) {
+      return NextResponse.json(
+        { ok: false, code: 'invalid_country', message: SEARCH_COUNTRY_INVALID_COPY },
+        { status: 400, headers: NO_STORE },
+      );
+    }
+    const routed = await runAutomaticContactEnrichmentForRequestCore(id, internalUserId, new Date().toISOString(), {}, searchCountryCodes);
     const completed = await completeContactSearch(id, routed, { triggeredBy: internalUserId, startedAtMs });
     // Ficha de empresa (02-12): si a la empresa le faltan otros dominios o LinkedIn, el aviso lo dice.
     const gaps = completed.success ? await loadAccountProfileGapsForRequest(id) : null;

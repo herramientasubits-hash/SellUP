@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { Building2, Check, Inbox, Layers, PenLine, Search, Sparkles, UserSearch } from "@/icons";
+import { Building2, Inbox, Layers, PenLine, Search, Sparkles, UserSearch } from "@/icons";
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -30,6 +30,9 @@ import type { ContactSearchRunResponse } from '@/modules/contact-enrichment/cont
 import { requestAccountContactsReview } from '@/modules/accounts/account-contacts-review-link';
 import { ContactSearchLoader } from './contact-search-loader';
 import type { CompanyCandidate } from '@/modules/contact-enrichment/types';
+import { searchCountryNames, shouldAskSearchCountry } from '@/modules/contact-enrichment/search-country-core';
+import { loadTeamSearchCountry } from '@/modules/contact-enrichment/team-search-country-client';
+import { CompanySearchCountryConfirm } from './company-search-country-confirm';
 import {
   contactEnrichmentChatReducer,
   createInitialContactEnrichmentChatState,
@@ -195,6 +198,8 @@ export function ContactEnrichmentChatWizard({
   );
 
   const [composerText, setComposerText] = React.useState('');
+  // Los países elegidos para el pedido vigente: viajan al lanzar la búsqueda (28-12).
+  const searchCountryCodesRef = React.useRef<string[]>([]);
   const scrollRef = React.useRef<HTMLDivElement>(null);
 
   const { visibleCount, isRevealing } = useProgressiveReveal(state.messages.length);
@@ -338,23 +343,27 @@ export function ContactEnrichmentChatWizard({
     dispatch(planExtraDataResolution(data, result.data));
   }
 
-  async function handleConfirm() {
+  /** Los países elegidos van sólo a la búsqueda: nunca a la ficha de la empresa (28-12). */
+  async function handleConfirm(searchCountryCodes: string[]) {
     const candidate = state.selectedCandidate;
     if (!candidate) return;
-    dispatch({ type: 'CONFIRM' });
-    await createRequest(candidate);
+    dispatch({ type: 'CONFIRM', countryName: searchCountryNames(searchCountryCodes) });
+    const requestId = await createRequest(candidate, searchCountryCodes);
+    // Abierta desde una empresa, elegir el país es lo último que se pregunta: se busca de una vez.
+    if (requestId && state.autoSearch) await runSearch(requestId);
   }
 
   /** Crea el pedido de la empresa; devuelve su id (o `null`, ya avisado en el chat). */
-  async function createRequest(candidate: CompanyCandidate): Promise<string | null> {
+  async function createRequest(candidate: CompanyCandidate, searchCountryCodes: string[] = []): Promise<string | null> {
     // Si mientras tanto se empezó otra conversación, lo que llegue ya no es de ésta.
     const generation = generationRef.current;
+    searchCountryCodesRef.current = searchCountryCodes;
 
     // Mismo contrato que `handleSubmitCompany`: el paso de carga se cierra
     // incluso si la llamada rechaza (AGENT2A-PROD-INCIDENT).
     let result: Awaited<ReturnType<typeof createContactEnrichmentRequestAction>>;
     try {
-      result = await createContactEnrichmentRequestAction(candidate);
+      result = await createContactEnrichmentRequestAction(candidate, { searchCountryCodes });
     } catch {
       if (generation !== generationRef.current) return null;
       dispatch({
@@ -414,6 +423,7 @@ export function ContactEnrichmentChatWizard({
       companyName: state.selectedCandidate?.name ?? state.query,
       // Ficha de empresa (02-12): abierta desde la empresa, el aviso puede sugerir completar datos.
       fromAccount: state.autoSearch === true,
+      searchCountryCodes: searchCountryCodesRef.current,
     });
     settleSearch(runId, response);
   }
@@ -439,6 +449,15 @@ export function ContactEnrichmentChatWizard({
       awaitedRunRef.current = active.id;
       setSearch({ runId: active.id, requestId: active.requestId, startedAtMs: active.startedAtMs });
       settleSearch(active.id, await follow);
+      return;
+    }
+    // 28-12 (caso Gensler): la ficha está en un país que el equipo no atiende ⇒ se pregunta dónde
+    // buscar. En los demás casos arranca sola, como pidió Bryan el 01-12.
+    const generation = generationRef.current;
+    const asksCountry = shouldAskSearchCountry(candidate.countryCode, await loadTeamSearchCountry());
+    if (generation !== generationRef.current) return;
+    if (asksCountry) {
+      dispatch({ type: 'ASK_SEARCH_COUNTRY', companyCountryName: searchCountryNames([candidate.countryCode ?? '']) ?? '' });
       return;
     }
     const requestId = await createRequest(candidate);
@@ -593,18 +612,7 @@ export function ContactEnrichmentChatWizard({
             )}
 
             {state.step === 'confirming' && state.selectedCandidate && (
-              <div className="space-y-3">
-                <CompanyChip candidate={state.selectedCandidate} />
-                <div className="flex flex-wrap gap-2">
-                  <Button variant="outline" onClick={handleReset} className="flex-1">
-                    Cambiar empresa
-                  </Button>
-                  <Button onClick={handleConfirm} className="flex-1">
-                    <Check className="h-4 w-4" aria-hidden />
-                    Confirmar empresa
-                  </Button>
-                </div>
-              </div>
+              <CompanyChip candidate={state.selectedCandidate} />
             )}
 
             {state.step === 'done' && (
@@ -689,21 +697,31 @@ export function ContactEnrichmentChatWizard({
         {modeOptions && composerUnlocked && showActiveRegion && state.step !== 'offer_batch' && (
           <div className="mb-3">{modeOptions}</div>
         )}
-        <ChatComposer
-          compact
-          value={composerUnlocked ? composerText : ''}
-          onChange={setComposerText}
-          onSend={handleSubmitCompany}
-          placeholder={
-            composerUnlocked && state.step !== 'await_company'
-              ? NEXT_COMPANY_PLACEHOLDER
-              : composerPlaceholder(state.step, placeholder)
-          }
-          disabled={!composerUnlocked}
-          // Bryan 17-11: caben 10 HubSpot IDs pegados (para ofrecer el lote).
-          maxLength={400}
-          inputRef={composerInputRef}
-        />
+        {state.step === 'confirming' && state.selectedCandidate && showActiveRegion ? (
+          <CompanySearchCountryConfirm
+            key={candidateKey(state.selectedCandidate, 0)}
+            candidate={state.selectedCandidate}
+            searchesOnConfirm={state.autoSearch === true}
+            onConfirm={handleConfirm}
+            onReset={handleReset}
+          />
+        ) : (
+          <ChatComposer
+            compact
+            value={composerUnlocked ? composerText : ''}
+            onChange={setComposerText}
+            onSend={handleSubmitCompany}
+            placeholder={
+              composerUnlocked && state.step !== 'await_company'
+                ? NEXT_COMPANY_PLACEHOLDER
+                : composerPlaceholder(state.step, placeholder)
+            }
+            disabled={!composerUnlocked}
+            // Bryan 17-11: caben 10 HubSpot IDs pegados (para ofrecer el lote).
+            maxLength={400}
+            inputRef={composerInputRef}
+          />
+        )}
       </div>
     </div>
   );

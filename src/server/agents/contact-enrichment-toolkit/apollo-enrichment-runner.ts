@@ -14,7 +14,7 @@ import type { UpdateAgentRunInput } from '@/modules/usage-tracking/types';
 import type { ContactEnrichmentRunStatus } from '@/modules/contact-enrichment/types';
 import {
   searchApolloPeopleForCompany,
-  mapCountryCodeToApolloLocation,
+  apolloSearchLocations,
   DEFAULT_MAX_CANDIDATES,
   APOLLO_NOT_CONNECTED_REASON,
   APOLLO_PEOPLE_SEARCH_CREDITS,
@@ -271,6 +271,7 @@ export interface ApolloEnrichmentRunnerDeps {
     companyName: string;
     companyDomain?: string | null;
     companyCountryCode?: string | null;
+    companyCountryCodes?: readonly string[] | null;
     maxCandidates?: number;
   }) => Promise<ApolloPeopleAdapterResult>;
   writeCandidates?: (
@@ -873,6 +874,7 @@ export async function executeContactEnrichmentApolloRun(
     linkedinCompanyUrl: searchIdentity.linkedinCompanyUrl,
     industry: searchIdentity.industry,
     companyCountryCode: run.company_country_code,
+    ...(searchIdentity.countryCodes ? { companyCountryCodes: searchIdentity.countryCodes } : {}),
     maxCandidates: DEFAULT_MAX_CANDIDATES,
     // AGENT2A-APOLLO-COUNTRY-PAGES-1 — para pedir más páginas del país si la 1 ya está vista.
     findKnownPersonIds: async (personIds) => {
@@ -1144,7 +1146,7 @@ export async function executeContactEnrichmentApolloRun(
   // global, EE. UU., Australia e Indonesia. Con país en la empresa, sólo se completa a quien es
   // del país, tiene cargo regional (Latam, Latin America…) o no trae país. Los demás siguen
   // contados y, si ya traen canal, siguen yendo a revisión: sólo no se paga por completarlos.
-  const searchLocation = mapCountryCodeToApolloLocation(run.company_country_code);
+  const searchLocations = apolloSearchLocations(run.company_country_code, searchIdentity.countryCodes);
   // AGENT2A-APOLLO-LOCAL-NO-COUNTRY-1 (Levi's México 01-12) — la búsqueda gratuita no trae el
   // país, así que «sin país ⇒ se completa» dejó pasar a una Country Manager de Filipinas. Sin
   // país, sólo se completa a quien llegó por el intento filtrado por país (o cargo regional).
@@ -1152,7 +1154,7 @@ export async function executeContactEnrichmentApolloRun(
     ? new Set(apollo.locationAttemptPersonIds)
     : null;
   const isCompletableHere = (contact: NormalizedApolloContact) => {
-    if (!searchLocation || isLocalProfile(contact, searchLocation)) return true;
+    if (searchLocations.length === 0 || isLocalProfile(contact, searchLocations)) return true;
     if (contact.country?.trim()) return false;
     if (!fromCountryAttempt) return true; // sin dato de procedencia: como antes
     const personId = contact.sourceContactId?.trim();

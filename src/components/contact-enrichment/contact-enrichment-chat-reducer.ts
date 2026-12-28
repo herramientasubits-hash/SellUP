@@ -397,6 +397,17 @@ export function planExtraDataResolution(
 
 // ── Initial state ──────────────────────────────────────────────────────────────
 
+/** La ficha dice un país que el equipo no atiende: se pregunta antes de buscar (28-12). */
+export function searchCountryQuestion(companyName: string, companyCountryName: string): string {
+  return `La ficha de «${companyName}» está en ${companyCountryName}, y tu equipo no atiende ese país. Elige dónde busco los contactos.`;
+}
+
+/** Lo que la persona «dijo» al confirmar, con el país de la búsqueda cuando se sabe. */
+function confirmMessage(state: ContactEnrichmentChatState, countryName: string | null | undefined): string {
+  if (state.autoSearch) return countryName ? `Buscar contactos en ${countryName}` : 'Buscar contactos';
+  return countryName ? `Confirmar empresa · Buscar en ${countryName}` : 'Confirmar empresa';
+}
+
 export function createInitialContactEnrichmentChatState(
   initialCompany?: ContactEnrichmentInitialCompany,
 ): ContactEnrichmentChatState {
@@ -874,7 +885,18 @@ export function contactEnrichmentChatReducer(
         ...state,
         step: 'creating_run',
         errorMessage: null,
-        ...appendMessages(state, [{ role: 'user', content: 'Confirmar empresa' }]),
+        ...appendMessages(state, [{ role: 'user', content: confirmMessage(state, action.countryName) }]),
+      };
+    }
+
+    case 'ASK_SEARCH_COUNTRY': {
+      if (!state.selectedCandidate) return state;
+      return {
+        ...state,
+        step: 'confirming',
+        ...appendMessages(state, [
+          { role: 'assistant', content: searchCountryQuestion(state.selectedCandidate.name, action.companyCountryName) },
+        ]),
       };
     }
 

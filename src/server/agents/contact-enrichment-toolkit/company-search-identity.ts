@@ -32,6 +32,7 @@ export interface CompanySearchIdentityAccount {
 export interface CompanySearchIdentityRun {
   company_domain?: string | null;
   company_country_code?: string | null;
+  summary?: unknown;
 }
 
 export interface CompanySearchIdentity {
@@ -46,6 +47,11 @@ export interface CompanySearchIdentity {
   /** `https://www.linkedin.com/company/<slug>` o `null` si no hay o no es una página de empresa. */
   linkedinCompanyUrl: string | null;
   countryCode: string | null;
+  /**
+   * 28-12 (caso Gensler) — los países que la persona eligió para esta búsqueda. Sólo viene
+   * cuando eligió más de uno; si no, manda `countryCode`.
+   */
+  countryCodes?: string[];
   industry: string | null;
 }
 
@@ -126,11 +132,13 @@ export function buildCompanySearchIdentity(
   const base = buildCompanySearchDomains(run?.company_domain, account?.domain, account?.additional_domains ?? []);
   const domains = buildCompanySearchDomains(base[0] ?? null, base, contactEmailDomains);
   const added = domains.filter((d) => !base.includes(d));
+  const countryCodes = searchCountryCodesFromRunSummary(run?.summary);
   return {
     domains,
     ...(added.length > 0 ? { contactEmailDomains: added } : {}),
     linkedinCompanyUrl: normalizeLinkedinCompanyUrl(account?.linkedin_url),
     countryCode: cleanCountry(run?.company_country_code) ?? cleanCountry(account?.country_code),
+    ...(countryCodes.length > 1 ? { countryCodes } : {}),
     industry: cleanText(account?.industry),
   };
 }
@@ -216,6 +224,30 @@ export function snapshotEmailsFromRunSummary(summary: unknown): string[] {
   return Array.isArray(emails) ? emails.filter((e): e is string => typeof e === 'string') : [];
 }
 
+/** Los países elegidos para la búsqueda, guardados al crear el intento (ver attempt-creator). */
+export function searchCountryCodesFromRunSummary(summary: unknown): string[] {
+  const s = summary && typeof summary === 'object' ? (summary as Record<string, unknown>) : null;
+  const codes = (s?.existing_contacts_snapshot as Record<string, unknown> | undefined)?.search_country_codes;
+  if (!Array.isArray(codes)) return [];
+  return [...new Set(codes.map((code) => cleanCountry(code)).filter((code): code is string => code !== null))];
+}
+
+/**
+ * El país con que se guarda un candidato. Con un solo país, el de la corrida, como siempre. Con
+ * varios, el que dice el proveedor; si no lo dice, ninguno (no se adivina).
+ */
+export function candidateCountry(
+  reported: string | null | undefined,
+  identity: Pick<CompanySearchIdentity, 'countryCodes'>,
+  runCountryCode: string | null | undefined,
+): string | null {
+  if (!identity.countryCodes) return runCountryCode ?? null;
+  const code = cleanCountry(reported);
+  if (code) return code;
+  const name = typeof reported === 'string' ? reported.trim().toUpperCase() : '';
+  return Object.keys(COUNTRY_NAMES).find((key) => countryNameMatches(name, key)) ?? null;
+}
+
 /** ¿El dominio (de una persona o de un correo) es EXACTAMENTE uno de los de la empresa? */
 export function isCompanyDomain(value: string | null | undefined, domains: readonly string[]): boolean {
   const domain = normalizeDomain(value);
@@ -228,17 +260,19 @@ export function isCompanyDomain(value: string | null | undefined, domains: reado
  */
 export function rankByAccountCountry<T>(
   items: readonly T[],
-  countryCode: string | null | undefined,
+  countryCode: string | readonly string[] | null | undefined,
   getCountry: (item: T) => string | null | undefined,
 ): T[] {
-  const target = cleanCountry(countryCode);
-  if (!target) return [...items];
+  const targets = (typeof countryCode === 'string' ? [countryCode] : countryCode ?? [])
+    .map((code) => cleanCountry(code))
+    .filter((code): code is string => code !== null);
+  if (targets.length === 0) return [...items];
   const inCountry: T[] = [];
   const rest: T[] = [];
   for (const item of items) {
     const raw = getCountry(item);
     const country = typeof raw === 'string' ? raw.trim().toUpperCase() : '';
-    (country === target || countryNameMatches(country, target) ? inCountry : rest).push(item);
+    (targets.some((target) => country === target || countryNameMatches(country, target)) ? inCountry : rest).push(item);
   }
   return [...inCountry, ...rest];
 }
@@ -280,6 +314,7 @@ export function companySearchIdentityTrace(identity: CompanySearchIdentity, extr
     ...(identity.contactEmailDomains?.length ? { contact_email_domains: identity.contactEmailDomains } : {}),
     linkedin_company_url: identity.linkedinCompanyUrl,
     country_code: identity.countryCode,
+    ...(identity.countryCodes ? { country_codes: identity.countryCodes } : {}),
     industry: identity.industry,
     ...extra,
   };

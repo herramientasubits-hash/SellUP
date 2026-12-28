@@ -92,6 +92,18 @@ export function mapCountryCodeToApolloLocation(code: string | null | undefined):
   return COUNTRY_CODE_TO_APOLLO_LOCATION[code.toUpperCase()] ?? null;
 }
 
+/** Los países de la búsqueda como los nombra Apollo: los elegidos o, si no, el de la corrida. */
+export function apolloSearchLocations(
+  countryCode: string | null | undefined,
+  countryCodes?: readonly string[] | null,
+): string[] {
+  const codes = countryCodes && countryCodes.length > 0 ? countryCodes : [countryCode];
+  const locations = codes
+    .map((code) => mapCountryCodeToApolloLocation(code))
+    .filter((location): location is string => location !== null);
+  return [...new Set(locations)];
+}
+
 // ── Filtros HR / seniority ─────────────────────────────────────
 
 /** Títulos objetivo (ES + EN) para perfiles de RR. HH. / People / Talento. */
@@ -217,6 +229,8 @@ export interface ApolloPeopleAdapterInput {
   /** Industria de la cuenta (sólo para buscar por nombre sin dominio ni LinkedIn). */
   industry?: string | null;
   companyCountryCode?: string | null;
+  /** Los países elegidos cuando son varios (28-12, caso Gensler): una sola consulta con todos. */
+  companyCountryCodes?: readonly string[] | null;
   maxCandidates?: number;
   /**
    * AGENT2A-APOLLO-COUNTRY-PAGES-1 — dice qué `person_id` de Apollo ya vio SellUp para esta
@@ -505,7 +519,7 @@ function buildAttemptPlansWithOrgId(
   const organizationIds = (Array.isArray(organizationIdOrIds) ? [...organizationIdOrIds] : [organizationIdOrIds as string]).filter(Boolean);
   const name = cleanCompanySearchName(input.companyName);
   const orgDesc = `org_id=${organizationIds.join(',')}`;
-  const locationSuffix = personLocations ? `; location=${personLocations[0]}` : '';
+  const locationSuffix = personLocations ? `; location=${personLocations.join(',')}` : '';
   const locationParams = personLocations ? { person_locations: personLocations } : {};
   const byOrgId: SearchPeopleParams = {
     organization_ids: organizationIds,
@@ -569,7 +583,7 @@ function buildAttemptPlansWithOrgId(
  */
 function buildAttemptPlansLegacy(input: ApolloPeopleAdapterInput, perPage: number, personLocations?: string[]): AttemptPlan[] {
   const { filter, desc } = buildOrgFilter(input);
-  const locationSuffix = personLocations ? `; location=${personLocations[0]}` : '';
+  const locationSuffix = personLocations ? `; location=${personLocations.join(',')}` : '';
   const locationParams = personLocations ? { person_locations: personLocations } : {};
   const base: SearchPeopleParams = { ...filter, page: 1, per_page: perPage, ...locationParams };
 
@@ -763,21 +777,22 @@ export async function searchApolloPeopleForCompany(
 
   // 4. Filtro de país (Hito 17A.9B.2).
   //    Non-blocking: si el código no está mapeado, la búsqueda continúa sin filtro.
-  const apolloLocation = mapCountryCodeToApolloLocation(input.companyCountryCode);
-  const personLocations = apolloLocation ? [apolloLocation] : undefined;
-  const countryFilterMeta: CountryFilterMeta = apolloLocation
+  const searchLocations = apolloSearchLocations(input.companyCountryCode, input.companyCountryCodes);
+  const personLocations = searchLocations.length > 0 ? searchLocations : undefined;
+  const requestedCodes = input.companyCountryCodes?.length ? input.companyCountryCodes.join(',') : input.companyCountryCode ?? null;
+  const countryFilterMeta: CountryFilterMeta = personLocations
     ? {
-        country_code_received: input.companyCountryCode ?? null,
-        apollo_person_location_sent: apolloLocation,
+        country_code_received: requestedCodes,
+        apollo_person_location_sent: personLocations.join(','),
         country_filter_applied: true,
-        country_filter_reason: `countryCode '${input.companyCountryCode}' mapeado a '${apolloLocation}'`,
+        country_filter_reason: `countryCode '${requestedCodes}' mapeado a '${personLocations.join(',')}'`,
       }
-    : input.companyCountryCode
+    : requestedCodes
       ? {
-          country_code_received: input.companyCountryCode,
+          country_code_received: requestedCodes,
           apollo_person_location_sent: null,
           country_filter_applied: false,
-          country_filter_reason: `countryCode '${input.companyCountryCode}' no está en el mapping soportado`,
+          country_filter_reason: `countryCode '${requestedCodes}' no está en el mapping soportado`,
         }
       : {
           country_code_received: null,
@@ -797,7 +812,7 @@ export async function searchApolloPeopleForCompany(
         organizationIds: orgConfirmed || companyDomains.length === 0 ? resolvedOrgIds : [],
         companyDomain: companyDomains[0] ?? input.companyDomain,
         companyDomains,
-        personLocation: apolloLocation,
+        personLocation: searchLocations,
         titles: TARGET_PERSON_TITLES,
         perPage,
         maxAttempts: MAX_SEARCH_ATTEMPTS,
@@ -973,7 +988,7 @@ export async function searchApolloPeopleForCompany(
   if (contributingAttempts.length > 1) {
     const prioritized = prioritizeApolloPeople(
       merged,
-      apolloLocation,
+      searchLocations,
       (person) => countReviewablePeople([person]) > 0,
     );
     // Mismo tope de siempre (10): cambia QUIÉNES entran, no cuántos.

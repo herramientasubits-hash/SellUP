@@ -171,17 +171,19 @@ async function defaultCreateAttemptAtOrder(
   attemptOrder: 1 | 2,
   intendedProvider: IntendedProvider,
   triggeredBy: string,
+  searchCountryCodes?: readonly string[],
 ): Promise<AttemptCreationResult> {
-  return createContactEnrichmentAttempt({ requestId, attemptOrder, intendedProvider, triggeredBy });
+  return createContactEnrichmentAttempt({ requestId, attemptOrder, intendedProvider, triggeredBy, searchCountryCodes });
 }
 
 async function defaultResolveAttempt1(
   requestId: string,
   provider: RoutingProviderKey,
   triggeredBy: string,
+  searchCountryCodes?: readonly string[],
 ): Promise<ResolveAttemptForRequestOutcome> {
   return resolveAttemptForRequestProvider(requestId, provider, triggeredBy, {
-    createAttempt: (reqId, prov, trig) => defaultCreateAttemptAtOrder(reqId, 1, prov, trig),
+    createAttempt: (reqId, prov, trig) => defaultCreateAttemptAtOrder(reqId, 1, prov, trig, searchCountryCodes),
     loadExistingAttempt: defaultLoadExistingAttemptProviderAndStatus,
   });
 }
@@ -206,8 +208,9 @@ async function defaultCreateFallbackAttempt(
   requestId: string,
   provider: RoutingProviderKey,
   triggeredBy: string,
+  searchCountryCodes?: readonly string[],
 ): Promise<AttemptCreationResult> {
-  return defaultCreateAttemptAtOrder(requestId, 2, provider, triggeredBy);
+  return defaultCreateAttemptAtOrder(requestId, 2, provider, triggeredBy, searchCountryCodes);
 }
 
 async function defaultRunLushaAttempt(attemptId: string, triggeredBy: string): Promise<LushaRunnerResult> {
@@ -335,6 +338,8 @@ export interface AutomaticRoutingOrchestratorInput {
   triggeredBy: string;
   /** Caller-supplied ISO timestamp — keeps this module free of Date.now() (mirrors routing-observation-wiring.ts). */
   evaluatedAt: string;
+  /** Países elegidos para esta búsqueda, ya validados (28-12). Sin ellos, el del pedido. */
+  searchCountryCodes?: readonly string[];
 }
 
 export interface AutomaticRoutingOrchestratorResult {
@@ -408,6 +413,7 @@ export interface AutomaticRoutingOrchestratorDeps {
     requestId: string,
     provider: RoutingProviderKey,
     triggeredBy: string,
+    searchCountryCodes?: readonly string[],
   ) => Promise<ResolveAttemptForRequestOutcome>;
   runApolloAttempt?: (attemptId: string, triggeredBy: string) => Promise<ApolloEnrichmentRunResult>;
   isFallbackProviderAvailable?: (provider: RoutingProviderKey) => Promise<boolean>;
@@ -415,6 +421,7 @@ export interface AutomaticRoutingOrchestratorDeps {
     requestId: string,
     provider: RoutingProviderKey,
     triggeredBy: string,
+    searchCountryCodes?: readonly string[],
   ) => Promise<AttemptCreationResult>;
   runLushaAttempt?: (attemptId: string, triggeredBy: string) => Promise<LushaRunnerResult>;
   /**
@@ -603,7 +610,7 @@ async function runAutomaticRoutingCore(
   }
   const policy = policyResult.policy;
 
-  const resolved1 = await resolveAttempt1(input.requestId, config.primaryProvider, input.triggeredBy);
+  const resolved1 = await resolveAttempt1(input.requestId, config.primaryProvider, input.triggeredBy, input.searchCountryCodes);
   if (resolved1.outcome === 'rejected') {
     return notEngagedResult('attempt1_rejected', true, resolved1.reason);
   }
@@ -932,7 +939,12 @@ async function runAutomaticRoutingCore(
     };
   }
 
-  const creation2 = await createFallbackAttempt(input.requestId, config.fallbackProvider, input.triggeredBy);
+  const creation2 = await createFallbackAttempt(
+    input.requestId,
+    config.fallbackProvider,
+    input.triggeredBy,
+    input.searchCountryCodes,
+  );
 
   if (creation2.status === 'already_exists') {
     if (!creation2.attemptId) {

@@ -246,7 +246,10 @@ export type ContactEnrichmentChatAction =
   | { type: 'RESOLVE_FAILED'; message: string }
   | { type: 'SELECT_CANDIDATE'; candidate: CompanyCandidate }
   | { type: 'SUBMIT_EXTRA_DATA'; data: ExtraCompanyData }
-  | { type: 'CONFIRM' }
+  /** `countryName`: en qué país se busca, para dejarlo dicho en la conversación (28-12). */
+  | { type: 'CONFIRM'; countryName?: string | null }
+  /** 28-12 — abierta desde una empresa cuya ficha está en un país que el equipo no atiende. */
+  | { type: 'ASK_SEARCH_COUNTRY'; companyCountryName: string }
   | { type: 'RUN_SUCCEEDED'; result: ContactEnrichmentRunResult }
   | { type: 'REQUEST_CREATED'; requestId: string }
   | { type: 'RUN_FAILED'; message: string }

@@ -46,7 +46,7 @@ export interface ContactSearchRunsStorage {
 }
 
 export interface ContactSearchRunsDeps {
-  execute: (requestId: string) => Promise<ContactSearchRunResponse>;
+  execute: (requestId: string, searchCountryCodes?: readonly string[]) => Promise<ContactSearchRunResponse>;
   storage?: ContactSearchRunsStorage | null;
   nowMs?: () => number;
   /** Al terminar (el aviso con «Ver en Por revisar» vive aquí, esté o no el panel abierto). */
@@ -164,6 +164,8 @@ export interface ContactSearchRunsStore {
     companyName: string;
     quiet?: boolean;
     fromAccount?: boolean;
+    /** Países elegidos para esta búsqueda (28-12). */
+    searchCountryCodes?: readonly string[];
   }): Promise<ContactSearchRunResponse>;
   /**
    * Bryan 01-12 — la búsqueda EN CURSO de esta empresa, si la hay (la más reciente). Rumbo la
@@ -237,7 +239,7 @@ export function createContactSearchRunsStore(deps: ContactSearchRunsDeps): Conta
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    startRun({ id, requestId, accountId, companyName, quiet, fromAccount }) {
+    startRun({ id, requestId, accountId, companyName, quiet, fromAccount, searchCountryCodes }) {
       const existing = runs.find((run) => run.requestId === requestId && run.status === 'running' && !run.detached);
       if (existing && inFlight.has(existing.id)) return inFlight.get(existing.id)!;
       const run: ContactSearchRun = {
@@ -261,7 +263,7 @@ export function createContactSearchRunsStore(deps: ContactSearchRunsDeps): Conta
         return { ok: false, code: 'detached', message: LOST_MESSAGE };
       };
       const promise = deps
-        .execute(requestId)
+        .execute(requestId, searchCountryCodes)
         .then((response) => {
           if (!response.ok && LOST_RESPONSE_CODES.has(response.code)) return lost();
           if (response.ok && response.result.success) {

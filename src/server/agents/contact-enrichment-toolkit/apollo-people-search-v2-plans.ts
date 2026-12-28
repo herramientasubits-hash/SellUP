@@ -34,7 +34,8 @@ export function buildPeopleSearchV2Plans(input: {
   companyDomain: string | null | undefined;
   /** Propuesta 01-12 — todos los dominios de la empresa (hasta 1.000 en Apollo). */
   companyDomains?: readonly string[] | null;
-  personLocation: string | null;
+  /** Un país o varios (28-12): van todos en la misma consulta. */
+  personLocation: string | readonly string[] | null;
   titles: readonly string[];
   perPage: number;
   maxAttempts: number;
@@ -49,12 +50,13 @@ export function buildPeopleSearchV2Plans(input: {
   const base: PeopleApiSearchQuery = { ...org, page: 1, per_page: input.perPage };
   const titles = { person_titles: [...input.titles], include_similar_titles: true };
 
+  const locations = uniqueClean(typeof input.personLocation === 'string' ? [input.personLocation] : input.personLocation ?? [], false);
   const plans: PeopleSearchV2Plan[] = [];
-  if (input.personLocation) {
+  if (locations.length > 0) {
     plans.push({
       name: 'v2_hr_titles_country',
-      filters: `v2; org(${orgDesc}); titles=HR+decisores (similares); location=${input.personLocation}`,
-      query: { ...base, ...titles, person_locations: [input.personLocation] },
+      filters: `v2; org(${orgDesc}); titles=HR+decisores (similares); location=${locations.join(',')}`,
+      query: { ...base, ...titles, person_locations: locations },
     });
   }
   plans.push(
