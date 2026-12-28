@@ -40,7 +40,7 @@ import {
   buildLushaProspectingLinkedinInclude,
   shouldRunLushaLinkedinFallback,
 } from './lusha-prospecting-company-filter';
-import { companySearchIdentityTrace, rankByAccountCountry, type CompanySearchIdentity } from './company-search-identity';
+import { candidateCountry, companySearchIdentityTrace, rankByAccountCountry, type CompanySearchIdentity } from './company-search-identity';
 import { loadCompanySearchIdentity } from './company-search-identity.server';
 import {
   emailDomainConsistency,
@@ -1806,7 +1806,7 @@ export async function executeContactEnrichmentLushaRun(
         (c) => c.seniority,
         (c) => c.jobTitle,
       ),
-      searchIdentity.countryCode,
+      searchIdentity.countryCodes ?? searchIdentity.countryCode,
       (c) => c.country ?? null,
     ).slice(0, maxCandidates);
 
@@ -2064,7 +2064,7 @@ export async function executeContactEnrichmentLushaRun(
           title: merged?.title ?? candidate.jobTitle ?? null,
           seniority: merged?.seniority ?? candidate.seniority ?? null,
           department: merged?.department ?? candidate.department ?? null,
-          country: run.company_country_code ?? null,
+          country: candidateCountry(candidate.country, searchIdentity, run.company_country_code),
           linkedin_url: merged?.linkedin_url ?? candidateLinkedinUrl,
           email: merged ? merged.email : actualEmail,
           phone: merged?.phone ?? null,
@@ -2091,7 +2091,7 @@ export async function executeContactEnrichmentLushaRun(
       admin,
       runId,
       accountId: run.account_id ?? null,
-      countryCode: run.company_country_code ?? null,
+      countryFor: (contact) => candidateCountry(contact.country, searchIdentity, run.company_country_code),
       contacts: partition.otherDomain,
       companyDomains,
       seenLinkedins,
@@ -2845,7 +2845,7 @@ async function saveLushaOtherDomainCandidates(input: {
   admin: SupabaseClient;
   runId: string;
   accountId: string | null;
-  countryCode: string | null;
+  countryFor: (contact: import('./lusha-types').LushaProspectingNormalizedContact) => string | null;
   contacts: readonly import('./lusha-types').LushaProspectingNormalizedContact[];
   companyDomains: readonly string[];
   seenLinkedins: Set<string>;
@@ -2923,7 +2923,7 @@ async function saveLushaOtherDomainCandidates(input: {
       title: merged?.title ?? contact.jobTitle ?? null,
       seniority: merged?.seniority ?? contact.seniority ?? null,
       department: merged?.department ?? contact.department ?? null,
-      country: input.countryCode,
+      country: input.countryFor(contact),
       linkedin_url: merged?.linkedin_url ?? contact.linkedinUrl ?? null,
       // Sin correo hasta «Buscar correo»; sólo el anterior si es EXACTAMENTE de esta empresa.
       email: merged?.email ?? null,

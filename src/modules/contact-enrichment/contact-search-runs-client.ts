@@ -34,10 +34,16 @@ import {
   type ContactSearchRunsStore,
 } from './contact-search-runs-store';
 
-async function executeContactSearch(requestId: string): Promise<ContactSearchRunResponse> {
+async function executeContactSearch(requestId: string, searchCountryCodes?: readonly string[]): Promise<ContactSearchRunResponse> {
   let response: Response;
   try {
-    response = await fetch(contactSearchRunPath(requestId), { method: 'POST', cache: 'no-store' });
+    response = await fetch(contactSearchRunPath(requestId), {
+      method: 'POST',
+      cache: 'no-store',
+      ...(searchCountryCodes?.length
+        ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ searchCountryCodes }) }
+        : {}),
+    });
   } catch {
     return { ok: false, code: 'network', message: 'No pudimos conectar con el servidor.' };
   }

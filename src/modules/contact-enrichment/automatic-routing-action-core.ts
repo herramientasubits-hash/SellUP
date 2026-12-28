@@ -231,13 +231,19 @@ export async function runAutomaticContactEnrichmentForRequestCore(
   triggeredBy: string,
   evaluatedAt: string,
   deps: AutomaticRoutingOrchestratorDeps = {},
+  searchCountryCodes: readonly string[] = [],
 ): Promise<RunAutomaticContactEnrichmentForRequestResult> {
   if (typeof requestId !== 'string' || !requestId.trim()) {
     return invalidRequestIdResult();
   }
 
   const result = await runAutomaticContactEnrichmentFallbackForRequest(
-    { requestId: requestId.trim(), triggeredBy, evaluatedAt },
+    {
+      requestId: requestId.trim(),
+      triggeredBy,
+      evaluatedAt,
+      ...(searchCountryCodes.length > 0 ? { searchCountryCodes } : {}),
+    },
     deps,
   );
 

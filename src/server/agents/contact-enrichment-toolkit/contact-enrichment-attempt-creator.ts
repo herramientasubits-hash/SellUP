@@ -164,6 +164,8 @@ export async function createContactEnrichmentAttempt(
     attemptOrder: 1 | 2;
     intendedProvider: IntendedProvider;
     triggeredBy: string;
+    /** Países elegidos (28-12): quedan en el summary de la corrida para que ambos proveedores los lean. */
+    searchCountryCodes?: readonly string[];
   },
   deps: AttemptCreatorDeps = {}
 ): Promise<AttemptCreationResult> {
@@ -184,10 +186,15 @@ export async function createContactEnrichmentAttempt(
     return { status: 'invalid_request', attemptId: null, agentRunId: null, reason: 'request_not_found' };
   }
 
-  const existingContactsSnapshot = await buildExistingContactsSnapshot(
+  const contactsSnapshot = await buildExistingContactsSnapshot(
     request.account_id,
     request.hubspot_company_id
   );
+  // El RPC guarda este snapshot tal cual en `summary` dentro del mismo INSERT: es el único sitio
+  // donde caben varios países sin migración (`company_country_code` admite uno).
+  const existingContactsSnapshot = input.searchCountryCodes?.length
+    ? { ...contactsSnapshot, search_country_codes: [...input.searchCountryCodes] }
+    : contactsSnapshot;
 
   const { data, error } = await callRpc({
     requestId,

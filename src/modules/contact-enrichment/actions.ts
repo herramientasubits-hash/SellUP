@@ -74,6 +74,7 @@ import {
 import { buildIncumbentContactBootstrap } from './existing-contact-merge-core';
 import { mergeCandidateIntoExistingContact } from './existing-contact-merge-persistence';
 import { resolveOrCreateAccountForHubSpotCandidate } from './hubspot-account-resolver';
+import { resolveRequestSearchCountry } from './search-country-core';
 import { resolveAccountForEnrichmentRequest } from './request-account-resolution-core';
 import {
   buildHubSpotAccountResolutionDeps,
@@ -2330,9 +2331,14 @@ export interface CreateContactEnrichmentRequestActionResult {
  * contactos existentes, no llama Apollo/Lusha. El attempt (con snapshot) se
  * crea al ejecutar runContactEnrichmentApolloForRequestAction /
  * runContactEnrichmentLushaForRequestAction.
+ *
+ * `searchCountryCodes`: en qué países buscar (28-12, caso Gensler). El pedido guarda el principal
+ * y la lista completa viaja al lanzar la búsqueda. La cuenta se resuelve siempre con el país
+ * propio de la empresa, para no tocar la ficha.
  */
 export async function createContactEnrichmentRequestAction(
   confirmedCompany: CompanyCandidate,
+  options: { searchCountryCodes?: string[] | null } = {},
 ): Promise<CreateContactEnrichmentRequestActionResult> {
   try {
     const { internalUserId } = await requireActiveUserForEnrichment();
@@ -2372,11 +2378,20 @@ export async function createContactEnrichmentRequestAction(
     // otro equipo: buscar contactos en ella sólo si es suya o de su equipo (en cascada).
     if (accountResolution.accountId) await requireAccountInScope(accountResolution.accountId, 'search_contacts');
 
+    const accountId = accountResolution.accountId ?? confirmedCompany.sellupAccountId ?? null;
+    const searchCountry = resolveRequestSearchCountry({
+      chosen: options.searchCountryCodes,
+      companyCountryCode: confirmedCompany.countryCode ?? null,
+      accountId,
+      hubspotCompanyId: confirmedCompany.hubspotCompanyId ?? null,
+    });
+    if (!searchCountry.ok) return { success: false, error: searchCountry.error };
+
     const result = await createContactEnrichmentRequest({
-      accountId: accountResolution.accountId ?? confirmedCompany.sellupAccountId ?? null,
+      accountId,
       companyName: confirmedCompany.name,
       companyDomain: confirmedCompany.domain ?? null,
-      companyCountryCode: confirmedCompany.countryCode ?? null,
+      companyCountryCode: searchCountry.countryCode,
       hubspotCompanyId: confirmedCompany.hubspotCompanyId ?? null,
       companyResolutionSource: confirmedCompany.source as CompanyResolutionSource,
       triggeredBy: internalUserId,

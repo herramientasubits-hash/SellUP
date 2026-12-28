@@ -22,6 +22,9 @@ export interface ApolloPersonEntry {
   fromLocationAttempt: boolean;
 }
 
+/** El país buscado, o varios (28-12); como los nombra Apollo. */
+export type ApolloLocations = string | readonly string[] | null;
+
 function normalize(value: string | null | undefined): string {
   return (value ?? '')
     .normalize('NFD')
@@ -38,7 +41,7 @@ function escapeRegExp(value: string): string {
 }
 
 /** True si la persona pertenece al país buscado o a su región. */
-export function isLocalToSearch(entry: ApolloPersonEntry, apolloLocation: string | null): boolean {
+export function isLocalToSearch(entry: ApolloPersonEntry, apolloLocation: ApolloLocations): boolean {
   if (entry.fromLocationAttempt) return true;
   return isLocalProfile(entry.person, apolloLocation);
 }
@@ -50,19 +53,21 @@ export interface LocalityProfile {
 }
 
 /** True si el país del perfil es el buscado o su cargo nombra la región/el país. */
-export function isLocalProfile(profile: LocalityProfile, apolloLocation: string | null): boolean {
-  const location = normalize(apolloLocation);
-  if (location && normalize(profile.country) === location) return true;
+export function isLocalProfile(profile: LocalityProfile, apolloLocation: ApolloLocations): boolean {
+  const locations = (typeof apolloLocation === 'string' ? [apolloLocation] : apolloLocation ?? [])
+    .map((location) => normalize(location))
+    .filter(Boolean);
+  if (locations.includes(normalize(profile.country))) return true;
   const roleText = normalize([profile.title, profile.headline].filter(Boolean).join(' '));
   if (!roleText) return false;
   if (REGION_PATTERN.test(roleText)) return true;
-  return !!location && new RegExp(`\\b${escapeRegExp(location)}\\b`).test(roleText);
+  return locations.some((location) => new RegExp(`\\b${escapeRegExp(location)}\\b`).test(roleText));
 }
 
 /** Copia ordenada: revisables → locales → más senior → orden original. */
 export function prioritizeApolloPeople(
   entries: readonly ApolloPersonEntry[],
-  apolloLocation: string | null,
+  apolloLocation: ApolloLocations,
   isReviewable: (person: ApolloPerson) => boolean,
 ): ApolloPerson[] {
   return entries
