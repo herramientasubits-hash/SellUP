@@ -51,6 +51,7 @@ export function CompanySearchCountryConfirm({
       submitLabel={searchesOnConfirm ? 'Buscar contactos' : 'Confirmar empresa'}
       {...(companyCodes.length === 0 ? { onSkip: () => onConfirm([]), skipLabel: 'Cualquier país' } : {})}
       onBack={onReset}
+      backLabel={searchesOnConfirm ? 'Cambiar empresa' : 'Volver'}
       filterPlaceholder="Buscar país"
     />
   );

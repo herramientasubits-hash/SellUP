@@ -26,6 +26,7 @@ import {
   summarizeContactSearch,
   type ContactSearchSummary,
 } from '@/modules/contact-enrichment/contact-search-summary';
+import { companySearchCountryCodes, searchCountryNames } from '@/modules/contact-enrichment/search-country-core';
 
 // ── Copy ──────────────────────────────────────────────────────────────────────
 
@@ -33,8 +34,8 @@ const GREETING =
   'Hola. Puedo ayudarte a preparar una búsqueda de contactos para una empresa.\n\nPara empezar, dime el nombre, dominio o HubSpot ID de la empresa. También sirve el correo de alguien que trabaje allí.';
 
 /**
- * Bryan 01-12 — abierto desde una empresa ya se sabe cuál es: Rumbo busca de una vez (antes
- * pedía «Confirmar empresa» y luego «Buscar contactos con IA»). Sin tarjeta de créditos: buscar
+ * Bryan 01-12 — abierto desde una empresa ya se sabe cuál es: no pide «Confirmar empresa» ni
+ * «Buscar contactos con IA». Dueña 28-12: sí pregunta en qué países, y con eso busca. Sin tarjeta de créditos: buscar
  * perfiles en Apollo no cuesta y completar correo o teléfono tiene tope por corrida y presupuesto
  * por usuario.
  */
@@ -397,9 +398,11 @@ export function planExtraDataResolution(
 
 // ── Initial state ──────────────────────────────────────────────────────────────
 
-/** La ficha dice un país que el equipo no atiende: se pregunta antes de buscar (28-12). */
-export function searchCountryQuestion(companyName: string, companyCountryName: string): string {
-  return `La ficha de «${companyName}» está en ${companyCountryName}, y tu equipo no atiende ese país. Elige dónde busco los contactos.`;
+/** Abierta desde una empresa, lo único que falta saber: en qué países se busca (28-12). */
+export function searchCountryQuestion(companyCountryName: string | null): string {
+  return companyCountryName
+    ? `Elige en qué países busco. Ya marqué ${companyCountryName}, el país de la empresa.`
+    : 'Esta empresa no tiene país. Elige en cuáles busco, o busca en cualquiera.';
 }
 
 /** Lo que la persona «dijo» al confirmar, con el país de la búsqueda cuando se sabe. */
@@ -439,7 +442,7 @@ export function createInitialContactEnrichmentChatState(
       hubspotCompanyId: initialCompany.hubspotCompanyId ?? undefined,
       matchConfidence: 1,
     };
-    // Bryan 01-12: se busca de una vez. El asistente crea el pedido y lanza la búsqueda al montar.
+    // Al montar, el asistente mira si ya hay una búsqueda en curso; si no, pregunta los países.
     return {
       ...base,
       step: 'creating_run',
@@ -895,7 +898,7 @@ export function contactEnrichmentChatReducer(
         ...state,
         step: 'confirming',
         ...appendMessages(state, [
-          { role: 'assistant', content: searchCountryQuestion(state.selectedCandidate.name, action.companyCountryName) },
+          { role: 'assistant', content: searchCountryQuestion(searchCountryNames(companySearchCountryCodes(state.selectedCandidate.countryCode))) },
         ]),
       };
     }

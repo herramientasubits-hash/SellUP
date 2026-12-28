@@ -5,31 +5,35 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  NO_TEAM_SEARCH_COUNTRY,
+  EACH_COMPANY_COUNTRY,
   companySearchCountryCodes,
+  groupSearchCountryNames,
+  parseGroupSearchCountries,
   parseSearchCountryCodes,
   resolveRequestSearchCountry,
+  searchCountryCodesForCompany,
   searchCountryNames,
   searchCountryOptions,
-  shouldAskSearchCountry,
-  teamSearchCountryFromGroupPath,
 } from '../search-country-core';
 
-const MEXICO = teamSearchCountryFromGroupPath(['México · Andrés Bohorquez', 'México', 'Mid Market']);
-const CHILE = teamSearchCountryFromGroupPath(['Chile', 'Mid Market']);
-
-describe('cuándo se pregunta al abrir desde una empresa', () => {
-  it('países del equipo: gana el grupo más cercano que nombre alguno', () => {
-    assert.deepEqual(MEXICO, { countryCodes: ['MX'] });
-    assert.deepEqual(CHILE, { countryCodes: ['CL', 'AR'] });
-    assert.deepEqual(teamSearchCountryFromGroupPath(['Mid Market']), NO_TEAM_SEARCH_COUNTRY);
+describe('varias empresas a la vez (lote, masiva y Slack)', () => {
+  it('sin elegir nada, el país de cada empresa', () => {
+    assert.deepEqual(parseGroupSearchCountries(undefined), [EACH_COMPANY_COUNTRY]);
+    assert.deepEqual(parseGroupSearchCountries([]), [EACH_COMPANY_COUNTRY]);
+    assert.deepEqual(parseGroupSearchCountries([EACH_COMPANY_COUNTRY, 'mx']), [EACH_COMPANY_COUNTRY, 'MX']);
   });
-  it('sólo si la ficha está en un país que el equipo no atiende', () => {
-    assert.equal(shouldAskSearchCountry('US', MEXICO), true);
-    assert.equal(shouldAskSearchCountry('mx', MEXICO), false);
-    assert.equal(shouldAskSearchCountry('AR', CHILE), false);
-    assert.equal(shouldAskSearchCountry('US', NO_TEAM_SEARCH_COUNTRY), false);
-    assert.equal(shouldAskSearchCountry(null, MEXICO), false);
+  it('rechaza lo que no está en la lista y más de tres en total', () => {
+    for (const bad of ['MX', ['ZZ'], [7], [EACH_COMPANY_COUNTRY, 'MX', 'CO', 'CL']]) assert.equal(parseGroupSearchCountries(bad), null);
+  });
+  it('cada empresa busca en el suyo más los elegidos, sin repetir', () => {
+    assert.deepEqual(searchCountryCodesForCompany([EACH_COMPANY_COUNTRY, 'MX'], 'US'), ['US', 'MX']);
+    assert.deepEqual(searchCountryCodesForCompany([EACH_COMPANY_COUNTRY, 'MX'], 'MX'), ['MX']);
+    assert.deepEqual(searchCountryCodesForCompany(['MX'], 'US'), ['MX']);
+    assert.deepEqual(searchCountryCodesForCompany([EACH_COMPANY_COUNTRY], null), []);
+  });
+  it('lo dice en palabras', () => {
+    assert.equal(groupSearchCountryNames([EACH_COMPANY_COUNTRY, 'MX']), 'el país de cada empresa y México');
+    assert.equal(groupSearchCountryNames([]), 'el país de cada empresa');
   });
 });
 

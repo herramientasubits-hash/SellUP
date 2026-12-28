@@ -2,6 +2,12 @@
 // Hito 17A.10C — Ejecución controlada por cuenta
 
 import { createClient as createAdminClient } from '@supabase/supabase-js';
+import {
+  EACH_COMPANY_COUNTRY,
+  parseGroupSearchCountries,
+  resolveRequestSearchCountry,
+  searchCountryCodesForCompany,
+} from './search-country-core';
 import { BULK_AUTOMATIC_ROUTING_DISABLED_COPY, type ContactEnrichmentBulkStatus } from './bulk-enrichment-types';
 
 function getAdminClient() {
@@ -40,6 +46,8 @@ export interface BulkRunnerDeps {
     status: string;
     eligible_account_ids: string[];
     triggered_by: string;
+    /** `search_countries`: los países elegidos al confirmar (28-12). */
+    metadata?: Record<string, unknown> | null;
   } | null>;
 
   loadAccount: (id: string) => Promise<{
@@ -88,6 +96,8 @@ export interface BulkRunnerDeps {
     hubspotCompanyId: string | null;
     triggeredBy: string;
     bulkRunId: string;
+    /** En qué países se buscan los contactos de ESTA empresa. */
+    searchCountryCodes: string[];
   }) => Promise<{ runId: string | null; failed: boolean; candidatesCreated: number; error?: string }>;
 }
 
@@ -100,7 +110,7 @@ export function buildDefaultBulkRunnerDeps(): BulkRunnerDeps {
     async loadBulkRun(id) {
       const { data, error } = await admin
         .from('contact_enrichment_bulk_runs')
-        .select('id, status, eligible_account_ids, triggered_by')
+        .select('id, status, eligible_account_ids, triggered_by, metadata')
         .eq('id', id)
         .maybeSingle();
       if (error) throw new Error(`loadBulkRun: ${error.message}`);
@@ -140,17 +150,25 @@ export function buildDefaultBulkRunnerDeps(): BulkRunnerDeps {
       return getContactEnrichmentRoutingConfigV1().automaticRoutingEnabled;
     },
 
-    async runAutomaticForAccount({ accountId, name, domain, countryCode, hubspotCompanyId, triggeredBy, bulkRunId }) {
+    async runAutomaticForAccount({ accountId, name, domain, countryCode, hubspotCompanyId, triggeredBy, bulkRunId, searchCountryCodes }) {
       const { createContactEnrichmentRequest } = await import(
         '@/server/agents/contact-enrichment-toolkit/contact-enrichment-request-creator'
       );
       const { runAutomaticContactEnrichmentForRequestCore } = await import('./automatic-routing-action-core');
 
+      const searchCountry = resolveRequestSearchCountry({
+        chosen: searchCountryCodes,
+        companyCountryCode: countryCode,
+        accountId,
+        hubspotCompanyId,
+      });
+      if (!searchCountry.ok) return { runId: null, failed: true, candidatesCreated: 0, error: searchCountry.error };
+
       const created = await createContactEnrichmentRequest({
         accountId,
         companyName: name,
         companyDomain: domain,
-        companyCountryCode: countryCode,
+        companyCountryCode: searchCountry.countryCode,
         hubspotCompanyId,
         companyResolutionSource: 'sellup',
         triggeredBy,
@@ -163,6 +181,8 @@ export function buildDefaultBulkRunnerDeps(): BulkRunnerDeps {
         created.request.id,
         triggeredBy,
         new Date().toISOString(),
+        {},
+        searchCountryCodes,
       );
       // Las corridas de la solicitud quedan ligadas a la búsqueda masiva.
       await admin.from('contact_enrichment_runs').update({ bulk_run_id: bulkRunId }).eq('request_id', created.request.id);
@@ -270,6 +290,8 @@ export async function executeBulkContactEnrichmentRun(
 
   // 4. Procesar cada cuenta secuencialmente
   const accountResults: BulkRunAccountResult[] = [];
+  // Corridas de antes no lo traen: el país de cada empresa, como siempre.
+  const searchCountries = parseGroupSearchCountries(bulkRun.metadata?.search_countries) ?? [EACH_COMPANY_COUNTRY];
   let totalCandidatesCreated = 0;
 
   for (const accountId of eligibleAccountIds) {
@@ -297,6 +319,7 @@ export async function executeBulkContactEnrichmentRun(
         hubspotCompanyId: account.hubspot_company_id,
         triggeredBy: triggeredByUserId,
         bulkRunId,
+        searchCountryCodes: searchCountryCodesForCompany(searchCountries, account.country_code),
       });
       runId = automatic.runId;
       totalCandidatesCreated += automatic.failed ? 0 : automatic.candidatesCreated;

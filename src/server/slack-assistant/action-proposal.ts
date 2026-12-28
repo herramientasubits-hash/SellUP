@@ -6,6 +6,7 @@
 // sesión de esa persona (mismas acciones y permisos que la pantalla).
 // ============================================================
 
+import { groupSearchCountryNames, parseGroupSearchCountries } from '@/modules/contact-enrichment/search-country-core';
 import { DISCARD_REASONS, type DiscardReasonKey } from '@/modules/prospect-batches/types';
 
 export type ActionKind =
@@ -77,6 +78,8 @@ export interface ActionProposal {
   stage?: MovableStage;
   /** Rumbo: canales. */
   channels?: RumboChannel[];
+  /** Buscar contactos: en qué países; sin ellos, el de cada empresa. */
+  searchCountries?: string[];
   /** Vence (segundos epoch). */
   expiresAt: number;
   /** Identificador único de esta propuesta (para ejecutarla una sola vez). */
@@ -97,6 +100,8 @@ interface ButtonPayload {
   r?: string;
   st?: string;
   ch?: string[];
+  /** Países de la búsqueda de contactos. */
+  co?: string[];
   e: number;
   /** nonce (UUID) de la propuesta. */
   n?: string;
@@ -137,6 +142,7 @@ export function encodeActionValue(proposal: ActionProposal): string {
     ...(proposal.reason ? { r: proposal.reason } : {}),
     ...(proposal.stage ? { st: proposal.stage } : {}),
     ...(proposal.channels?.length ? { ch: proposal.channels } : {}),
+    ...(proposal.searchCountries?.length ? { co: proposal.searchCountries } : {}),
     e: proposal.expiresAt,
     ...(proposal.nonce ? { n: proposal.nonce } : {}),
   };
@@ -156,6 +162,8 @@ export interface DecodedAction {
   reason: string | null;
   stage: MovableStage | null;
   channels: RumboChannel[];
+  /** Vacío = el país de cada empresa. */
+  searchCountries: string[];
   expiresAt: number;
   /** nonce de la propuesta (`null` en botones de antes). */
   nonce: string | null;
@@ -191,6 +199,8 @@ export function decodeActionValue(raw: unknown): DecodedAction | null {
   const channels = Array.isArray(p.ch) ? p.ch.filter((c): c is RumboChannel => (RUMBO_CHANNELS as readonly string[]).includes(c)) : [];
   if (kind === 'rumbo' && (ids.length !== 1 || channels.length === 0)) return null;
   if (kind === 'find_contacts' && ids.length > MAX_FIND_CONTACTS_ACCOUNTS) return null;
+  const searchCountries = p.co === undefined ? [] : parseGroupSearchCountries(p.co);
+  if (!searchCountries) return null;
   return {
     kind,
     ids: [...new Set(ids)],
@@ -202,6 +212,7 @@ export function decodeActionValue(raw: unknown): DecodedAction | null {
     reason: p.r ?? null,
     stage: (MOVABLE_STAGES as readonly string[]).includes(p.st ?? '') ? (p.st as MovableStage) : null,
     channels,
+    searchCountries,
     expiresAt: p.e,
     nonce: p.n ?? null,
   };
@@ -226,7 +237,7 @@ function itemLine(item: ActionItem): string {
 }
 
 /** El texto de la propuesta (lo que la persona confirma). */
-export function proposalSummary(proposal: Pick<ActionProposal, 'kind' | 'items' | 'targetName' | 'reason' | 'stage' | 'channels'>): string {
+export function proposalSummary(proposal: Pick<ActionProposal, 'kind' | 'items' | 'targetName' | 'reason' | 'stage' | 'channels' | 'searchCountries'>): string {
   const n = proposal.items.length;
   const plural = n === 1 ? '' : 's';
   const extra = otherSummary(proposal, n, plural);
@@ -245,7 +256,7 @@ export function proposalSummary(proposal: Pick<ActionProposal, 'kind' | 'items' 
   return `${head}\n${proposal.items.map(itemLine).join('\n')}${warn}`;
 }
 
-function otherSummary(proposal: Pick<ActionProposal, 'kind' | 'items' | 'targetName' | 'reason' | 'stage' | 'channels'>, n: number, plural: string): string | null {
+function otherSummary(proposal: Pick<ActionProposal, 'kind' | 'items' | 'targetName' | 'reason' | 'stage' | 'channels' | 'searchCountries'>, n: number, plural: string): string | null {
   const list = proposal.items.map((i) => `• ${i.nombre}`).join('\n');
   switch (proposal.kind) {
     case 'remind':
@@ -261,7 +272,7 @@ function otherSummary(proposal: Pick<ActionProposal, 'kind' | 'items' | 'targetN
     case 'rumbo':
       return `*Preparar el primer contacto de ${proposal.items[0]?.nombre ?? ''} con Rumbo* (${(proposal.channels ?? ['call']).map((c) => RUMBO_CHANNEL_LABELS[c]).join(', ')}; objetivo: conseguir una reunión; con sus contactos principales). Usa IA (Claude y Tavily) y queda en la pestaña Primer contacto de la empresa. Tarda unos minutos.`;
     case 'find_contacts':
-      return `*Buscar contactos de ${n} empresa${plural} con Rumbo* (Apollo y, si no alcanza, Lusha: gasta créditos). Los candidatos quedan en Contactos › Por revisar y te aviso al terminar.\n${list}`;
+      return `*Buscar contactos de ${n} empresa${plural} con Rumbo* (Apollo y, si no alcanza, Lusha: gasta créditos). Los candidatos quedan en Contactos › Por revisar y te aviso al terminar.\nPaíses: ${groupSearchCountryNames(proposal.searchCountries ?? [])}.\n${list}`;
     default:
       return null;
   }

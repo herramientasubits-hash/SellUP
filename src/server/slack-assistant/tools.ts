@@ -45,6 +45,7 @@ import {
   type RumboChannel,
 } from './action-proposal';
 import { ASSIGN_ONLY_SELF_MESSAGE, canAssignTo } from '@/modules/assignment/assignment-core';
+import { MAX_SEARCH_COUNTRIES, parseGroupSearchCountries, SEARCH_COUNTRY_INVALID_COPY } from '@/modules/contact-enrichment/search-country-core';
 import { PersonFilterProblem } from './query-helpers';
 import { composeDiscardReason, validateDiscardReason } from '@/modules/prospect-review/discard-reason';
 
@@ -59,6 +60,8 @@ export interface ProposedAction {
   reason?: string;
   stage?: MovableStage;
   channels?: RumboChannel[];
+  /** Buscar contactos: en qué países; sin ellos, el de cada empresa. */
+  searchCountries?: string[];
 }
 
 /** Acciones con confirmación: se resuelve qué y se PROPONE; nunca se ejecuta aquí. */
@@ -368,10 +371,18 @@ export const COMMERCIAL_TOOLS = [
   {
     name: 'proponer_buscar_contactos',
     description:
-      'PROPONE buscar contactos (decisores) de hasta 3 empresas aprobadas con Apollo y, si no alcanza, Lusha (gasta créditos). Los candidatos quedan en Contactos › Por revisar. No ejecuta: deja un botón «Confirmar».',
+      'PROPONE buscar contactos (decisores) de hasta 3 empresas aprobadas con Apollo y, si no alcanza, Lusha (gasta créditos). Los candidatos quedan en Contactos › Por revisar. Si no dijeron en qué países, se busca en el de cada empresa: dilo y ofrece cambiarlo. No ejecuta: deja un botón «Confirmar».',
     input_schema: {
       type: 'object',
-      properties: { empresas: { type: 'array', items: { type: 'string' }, maxItems: MAX_FIND_CONTACTS_ACCOUNTS } },
+      properties: {
+        empresas: { type: 'array', items: { type: 'string' }, maxItems: MAX_FIND_CONTACTS_ACCOUNTS },
+        paises: {
+          type: 'array',
+          items: { type: 'string' },
+          maxItems: MAX_SEARCH_COUNTRIES,
+          description: 'Dónde buscar a las personas, en código ISO de 2 letras (MX, CO). Sólo si lo dijeron; por defecto, el país de cada empresa. No cambia el país de la empresa.',
+        },
+      },
       required: ['empresas'],
       additionalProperties: false,
     },
@@ -745,9 +756,16 @@ async function proposeSpend(actions: AssistantActionContext, name: string, args:
     actions.propose(proposal);
     return ok(proposalResult(proposal, resolution));
   }
+  const paises = stringList(args.paises);
+  const searchCountries = parseGroupSearchCountries(paises);
+  if (!searchCountries) return fail(SEARCH_COUNTRY_INVALID_COPY);
   const resolution = await actions.resolver.resolveAccounts({ nombres: stringList(args.empresas).slice(0, MAX_FIND_CONTACTS_ACCOUNTS) });
   if (resolution.items.length === 0) return ok(nothingToPropose(resolution));
-  const proposal: ProposedAction = { kind: 'find_contacts', items: resolution.items.slice(0, MAX_FIND_CONTACTS_ACCOUNTS) };
+  const proposal: ProposedAction = {
+    kind: 'find_contacts',
+    items: resolution.items.slice(0, MAX_FIND_CONTACTS_ACCOUNTS),
+    ...(paises.length > 0 ? { searchCountries } : {}),
+  };
   actions.propose(proposal);
   return ok(proposalResult(proposal, resolution));
 }

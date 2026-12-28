@@ -56,6 +56,7 @@ import {
   type HubSpotIdBatchConversation,
   type HubSpotIdBatchConversationState,
 } from './hubspot-id-batch-conversation';
+import { GroupSearchCountryPanel } from './group-search-country-panel';
 import type { ContactEnrichmentChatWizardHandle } from './contact-enrichment-chat-wizard';
 
 export {
@@ -72,9 +73,12 @@ export {
 // ── La conversación del navegador (una sola, fuera del panel) ─────────────────
 
 /** Una empresa: preparar en el servidor y buscar por la ruta, como una empresa sola. */
-async function runBatchItem(hubspotCompanyId: string): Promise<HubSpotIdBatchItemResult> {
+async function runBatchItem(
+  hubspotCompanyId: string,
+  searchCountries: readonly string[],
+): Promise<HubSpotIdBatchItemResult> {
   return processHubSpotIdBatchItem(hubspotCompanyId, {
-    prepare: (id) => prepareHubSpotIdBatchItemAction(id),
+    prepare: (id) => prepareHubSpotIdBatchItemAction(id, [...searchCountries]),
     async search(prepared) {
       const store = getContactSearchRunsStore();
       if (!store) return { ok: false, message: 'La búsqueda sólo corre en el navegador.' };
@@ -83,6 +87,7 @@ async function runBatchItem(hubspotCompanyId: string): Promise<HubSpotIdBatchIte
         requestId: prepared.requestId,
         accountId: prepared.accountId,
         companyName: prepared.name,
+        searchCountryCodes: prepared.searchCountryCodes,
         // Sale en el Centro de procesos; el aviso es uno solo, al final del lote.
         quiet: true,
       });
@@ -286,6 +291,12 @@ export function ContactEnrichmentHubSpotIdBatch({
 
       <div className={cn(isPanel ? 'shrink-0 px-4 pb-4 pt-2' : 'sticky bottom-0 mt-auto bg-background pb-2 pt-3')}>
         {modeOptions && composerUnlocked && !isRevealing && <div className="mb-3">{modeOptions}</div>}
+        {step === 'choose_countries' && !isRevealing ? (
+          <GroupSearchCountryPanel
+            onConfirm={(searchCountries) => void store.chooseCountries(searchCountries)}
+            onBack={() => store.backToIds()}
+          />
+        ) : (
         <ChatComposer
           compact
           value={composerUnlocked ? composerText : ''}
@@ -298,12 +309,15 @@ export function ContactEnrichmentHubSpotIdBatch({
                 ? HUBSPOT_ID_BATCH_NEXT_PLACEHOLDER
                 : step === 'cancelling'
                   ? 'Cancelando…'
+                  : step === 'choose_countries'
+                    ? 'Elige los países'
                   : 'Buscando empresas…'
           }
           disabled={!composerUnlocked}
           maxLength={400}
           inputRef={composerInputRef}
         />
+        )}
       </div>
     </div>
   );

@@ -38,6 +38,22 @@ describe('búsqueda masiva — camino automático', () => {
     assert.equal(result.status, 'completed');
   });
 
+  it('busca en los países elegidos al confirmar; las corridas de antes, en el de cada empresa', async () => {
+    const seen: string[][] = [];
+    const run = (metadata?: Record<string, unknown>) =>
+      executeBulkContactEnrichmentRun({ bulkRunId: 'b1', triggeredByUserId: 'u1' }, deps({
+        loadBulkRun: async () => ({ id: 'b1', status: 'created', eligible_account_ids: ['a1'], triggered_by: 'u1', metadata }),
+        runAutomaticForAccount: async ({ searchCountryCodes }) => {
+          seen.push(searchCountryCodes);
+          return { runId: 'r', failed: false, candidatesCreated: 0 };
+        },
+      }).d);
+    await run({ search_countries: ['COMPANY', 'MX'] });
+    await run({ search_countries: ['MX'] });
+    await run();
+    assert.deepEqual(seen, [['CO', 'MX'], ['MX'], ['CO']]);
+  });
+
   it('un fallo guarda el motivo real', async () => {
     const { d } = deps({
       runAutomaticForAccount: async () => ({ runId: 'r1', failed: true, candidatesCreated: 0, error: 'Falló Apollo (attempt1_provider_not_called)' }),

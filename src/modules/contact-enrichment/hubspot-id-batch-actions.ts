@@ -11,6 +11,7 @@
 import { createClient as createServiceRoleClient } from '@supabase/supabase-js';
 import { resolveCompanyForContactEnrichment } from '@/server/agents/contact-enrichment-toolkit/company-resolver-core';
 import { createContactEnrichmentRequestAction, requireActiveUserForEnrichment } from './actions';
+import { parseGroupSearchCountries, SEARCH_COUNTRY_INVALID_COPY } from './search-country-core';
 import { prepareHubSpotIdBatchItem, type HubSpotIdBatchPrepared } from './hubspot-id-batch-core';
 
 function getServiceRoleClient() {
@@ -20,15 +21,23 @@ function getServiceRoleClient() {
   return createServiceRoleClient(url, key);
 }
 
-export async function prepareHubSpotIdBatchItemAction(hubspotCompanyId: unknown): Promise<HubSpotIdBatchPrepared> {
+export async function prepareHubSpotIdBatchItemAction(
+  hubspotCompanyId: unknown,
+  /** Los países elegidos para el lote (28-12); llegan del navegador y se validan aquí. */
+  searchCountries?: unknown,
+): Promise<HubSpotIdBatchPrepared> {
   await requireActiveUserForEnrichment();
   const id = typeof hubspotCompanyId === 'string' ? hubspotCompanyId : '';
+  const countries = parseGroupSearchCountries(searchCountries);
+  if (!countries) {
+    return { status: 'error', hubspotCompanyId: id, name: null, country: null, accountId: null, errorMessage: SEARCH_COUNTRY_INVALID_COPY };
+  }
   const admin = getServiceRoleClient();
 
   return prepareHubSpotIdBatchItem(id, {
     resolveCompany: (companyId) => resolveCompanyForContactEnrichment({ hubspotCompanyId: companyId }),
 
-    createRequest: (candidate) => createContactEnrichmentRequestAction(candidate),
+    createRequest: (candidate, searchCountryCodes) => createContactEnrichmentRequestAction(candidate, { searchCountryCodes }),
 
     async loadRequestAccountId(requestId) {
       const { data, error } = await admin
@@ -39,5 +48,5 @@ export async function prepareHubSpotIdBatchItemAction(hubspotCompanyId: unknown)
       if (error) throw new Error(`loadRequestAccountId: ${error.message}`);
       return (data?.account_id as string | null | undefined) ?? null;
     },
-  });
+  }, countries);
 }

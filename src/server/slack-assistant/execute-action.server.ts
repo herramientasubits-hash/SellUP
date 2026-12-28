@@ -31,6 +31,7 @@ import { buildLiveFirstCallDeps } from '@/server/agents/first-call/run-first-cal
 import { recordFirstContactRunFinish, recordFirstContactRunStart } from '@/server/agents/first-call/run-registry.server';
 import { createContactEnrichmentRequestAction } from '@/modules/contact-enrichment/actions';
 import { runAutomaticContactEnrichmentForRequestCore } from '@/modules/contact-enrichment/automatic-routing-action-core';
+import { searchCountryCodesForCompany } from '@/modules/contact-enrichment/search-country-core';
 import { completeContactSearch } from '@/modules/contact-enrichment/contact-search-follow-up.server';
 import { reminderText } from './digests/reminders';
 import { getSlackUserEmail, respondToSlackInteraction } from '@/server/services/slack-connection';
@@ -341,6 +342,9 @@ async function runSpendActions(action: DecodedAction, userId: string, failures: 
 
   const { data: accounts } = await admin.from('accounts').select('id, name, domain, country_code').in('id', action.ids);
   for (const account of (accounts ?? []) as Array<{ id: string; name: string; domain: string | null; country_code: string | null }>) {
+    const searchCountryCodes = action.searchCountries.length
+      ? searchCountryCodesForCompany(action.searchCountries, account.country_code)
+      : [];
     const created = await createContactEnrichmentRequestAction({
       source: 'sellup',
       sellupAccountId: account.id,
@@ -348,12 +352,12 @@ async function runSpendActions(action: DecodedAction, userId: string, failures: 
       domain: account.domain,
       countryCode: account.country_code,
       matchConfidence: 1,
-    });
+    }, { searchCountryCodes });
     if (!created.success || !created.requestId) {
       failures.set(account.id, created.error ?? 'no se pudo crear la búsqueda');
       continue;
     }
-    const routed = await runAutomaticContactEnrichmentForRequestCore(created.requestId, userId, new Date().toISOString());
+    const routed = await runAutomaticContactEnrichmentForRequestCore(created.requestId, userId, new Date().toISOString(), {}, searchCountryCodes);
     // Varias empresas seguidas: sólo Apollo (rápido) comprueba si siguen en la empresa.
     await completeContactSearch(created.requestId, routed, { triggeredBy: userId, employmentSweepBudgetMs: 30_000 });
     failures.set(`ok:${account.id}`, 'búsqueda hecha: revisa Contactos › Por revisar');

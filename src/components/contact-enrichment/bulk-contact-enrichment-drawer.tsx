@@ -3,7 +3,6 @@
 import * as React from 'react';
 import { useRouter } from 'next/navigation';
 import {
-  Loader2,
   Users,
   CheckCircle2,
   XCircle,
@@ -18,6 +17,7 @@ import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
 import { DrawerShell } from '@/components/shared/drawer-shell';
 import { DrawerSection } from '@/components/shared/drawer-section';
+import { GroupSearchCountryPanel } from './group-search-country-panel';
 import {
   checkBulkEnrichmentEligibilityAction,
   createBulkContactEnrichmentRunAction,
@@ -169,10 +169,10 @@ export function BulkContactEnrichmentDrawer({
     applyRunStatus(statusRes);
   }, [currentBulkRunId, applyRunStatus]);
 
-  const handleConfirm = React.useCallback(async () => {
+  const handleConfirm = React.useCallback(async (searchCountries: string[]) => {
     setState('creating_bulk_run');
 
-    const createRes = await createBulkContactEnrichmentRunAction(accountIds, { origin });
+    const createRes = await createBulkContactEnrichmentRunAction(accountIds, { origin, searchCountries });
 
     if (!createRes.success || !createRes.executeUrl || !createRes.bulkRunId) {
       setExecutionError(
@@ -234,13 +234,9 @@ export function BulkContactEnrichmentDrawer({
 
   const noEligible = !tooManyAccounts && eligibility && eligibility.eligible.length === 0;
   const routingDisabled = eligibility?.routingDisabled === true;
-  const canConfirm =
-    !isLoading &&
-    state !== 'error' &&
-    !noEligible &&
-    !routingDisabled &&
-    !tooManyAccounts &&
-    !isDone;
+  // Lista para buscar: la tarjeta de países trae el botón que la lanza (28-12).
+  const canChooseCountries =
+    state === 'ready_to_confirm' && !noEligible && !routingDisabled && !tooManyAccounts;
 
   const footer = (
     <div className="flex w-full flex-wrap items-center justify-between gap-2">
@@ -278,10 +274,6 @@ export function BulkContactEnrichmentDrawer({
             disabled={isLoading}
           >
             Cancelar
-          </Button>
-          <Button size="sm" onClick={handleConfirm} disabled={!canConfirm}>
-            {isLoading && <Loader2 className="h-4 w-4 animate-spin" />}
-            Confirmar enriquecimiento del lote
           </Button>
         </>
       )}
@@ -435,6 +427,8 @@ export function BulkContactEnrichmentDrawer({
             )}
           </>
         )}
+
+        {canChooseCountries && <GroupSearchCountryPanel onConfirm={(countries) => void handleConfirm(countries)} />}
 
         {/* Loading states */}
         {!tooManyAccounts &&

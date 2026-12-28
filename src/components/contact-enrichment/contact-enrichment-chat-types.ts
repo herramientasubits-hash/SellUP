@@ -197,8 +197,8 @@ export interface ContactEnrichmentChatState {
   /** Dueña 24-11 — el perfil de LinkedIn de una persona pegado en «Por empresa». */
   personOffer?: { raw: string; canSearch: boolean; source: PersonLinkSource } | null;
   /**
-   * Bryan 01-12 — abierto desde una empresa: Rumbo busca de una vez, sin «Confirmar empresa»
-   * ni «Buscar contactos con IA».
+   * Bryan 01-12 — abierto desde una empresa: sin «Confirmar empresa» ni «Buscar contactos con
+   * IA». Dueña 28-12: sólo se eligen los países y se busca de una vez.
    */
   autoSearch?: boolean;
   /**
@@ -248,8 +248,8 @@ export type ContactEnrichmentChatAction =
   | { type: 'SUBMIT_EXTRA_DATA'; data: ExtraCompanyData }
   /** `countryName`: en qué país se busca, para dejarlo dicho en la conversación (28-12). */
   | { type: 'CONFIRM'; countryName?: string | null }
-  /** 28-12 — abierta desde una empresa cuya ficha está en un país que el equipo no atiende. */
-  | { type: 'ASK_SEARCH_COUNTRY'; companyCountryName: string }
+  /** 28-12 — abierta desde una empresa: se elige en qué países buscar antes de lanzar. */
+  | { type: 'ASK_SEARCH_COUNTRY' }
   | { type: 'RUN_SUCCEEDED'; result: ContactEnrichmentRunResult }
   | { type: 'REQUEST_CREATED'; requestId: string }
   | { type: 'RUN_FAILED'; message: string }

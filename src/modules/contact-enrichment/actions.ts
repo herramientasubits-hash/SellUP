@@ -74,7 +74,11 @@ import {
 import { buildIncumbentContactBootstrap } from './existing-contact-merge-core';
 import { mergeCandidateIntoExistingContact } from './existing-contact-merge-persistence';
 import { resolveOrCreateAccountForHubSpotCandidate } from './hubspot-account-resolver';
-import { resolveRequestSearchCountry } from './search-country-core';
+import {
+  parseGroupSearchCountries,
+  resolveRequestSearchCountry,
+  SEARCH_COUNTRY_INVALID_COPY,
+} from './search-country-core';
 import { resolveAccountForEnrichmentRequest } from './request-account-resolution-core';
 import {
   buildHubSpotAccountResolutionDeps,
@@ -1813,7 +1817,11 @@ export interface CreateBulkContactEnrichmentRunActionResult {
 export async function createBulkContactEnrichmentRunAction(
   accountIds: string[],
   /** De dónde se lanzó (p. ej. desde una búsqueda de prospectos); queda en `metadata.origin`. */
-  options: { origin?: unknown } = {},
+  options: {
+    origin?: unknown;
+    /** En qué países buscar (28-12): países y/o «el de cada empresa»; queda en `metadata.search_countries`. */
+    searchCountries?: unknown;
+  } = {},
 ): Promise<CreateBulkContactEnrichmentRunActionResult> {
   try {
     const { internalUserId } = await requireActiveUserForEnrichment();
@@ -1841,7 +1849,14 @@ export async function createBulkContactEnrichmentRunAction(
     if (uniqueIds.length === 0) throw new Error(OUT_OF_SCOPE_MESSAGE);
     const eligibility = await checkBulkContactEnrichmentEligibility(uniqueIds);
     const origin = parseBulkEnrichmentOrigin(options.origin);
-    const metadata = { hito: '17A.10C', source: 'bulk_enrichment_action', ...(origin ? { origin } : {}) };
+    const searchCountries = parseGroupSearchCountries(options.searchCountries);
+    if (!searchCountries) throw new Error(SEARCH_COUNTRY_INVALID_COPY);
+    const metadata = {
+      hito: '17A.10C',
+      source: 'bulk_enrichment_action',
+      search_countries: searchCountries,
+      ...(origin ? { origin } : {}),
+    };
 
     const admin = getServiceRoleClient();
 
